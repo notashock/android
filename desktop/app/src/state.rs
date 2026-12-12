@@ -24,6 +24,8 @@ pub struct SiteContext {
     /// Type this into the site's search when it has no title link (autosearch.js).
     pub search: String,
     pub year: String,
+    /// The site's key in the source lists, for its stats (`anant_core::ranking`).
+    pub key: String,
     /// The page's own title, updated as it navigates.
     #[serde(skip_deserializing)]
     pub page_title: String,
@@ -49,6 +51,9 @@ pub struct AppState {
     pub player: Mutex<Option<crate::player::PlayerSession>>,
     pub downloads: Mutex<Vec<crate::downloads::Download>>,
     pub warp_child: Mutex<Option<tokio::process::Child>>,
+    /// Self-learning site order, and the site attempt in progress.
+    pub ranker: Mutex<anant_core::ranking::Ranker>,
+    pub attempt: Mutex<crate::ranking::Attempt>,
 }
 
 impl AppState {
@@ -65,6 +70,8 @@ impl AppState {
             player: Mutex::new(None),
             downloads: Mutex::new(Vec::new()),
             warp_child: Mutex::new(None),
+            ranker: Mutex::new(Default::default()),
+            attempt: Mutex::new(Default::default()),
         }
     }
 

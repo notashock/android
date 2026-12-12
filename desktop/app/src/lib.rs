@@ -15,6 +15,7 @@ pub mod cast;
 pub mod downloads;
 pub mod net;
 pub mod player;
+pub mod ranking;
 pub mod sources;
 pub mod state;
 pub mod store;
@@ -110,6 +111,7 @@ pub fn run() {
             log::info!("AnantPlay {} starting, data in {}", app.package_info().version, dir.display());
             app.manage(AppState::new(store::Store::open(dir)));
             downloads::load(&app.state::<AppState>());
+            ranking::load(&app.state::<AppState>());
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let state = handle.state::<AppState>();
@@ -130,6 +132,12 @@ pub fn run() {
                     let app = w.app_handle();
                     player::stop(&app.state::<AppState>());
                     app.exit(0);
+                }
+            }
+            // the site window closed with its X: the attempt there ends (and must not fail over to the next site)
+            if w.label() == browser::LABEL {
+                if let tauri::WindowEvent::Destroyed = e {
+                    ranking::end_early(w.app_handle());
                 }
             }
         })
@@ -163,6 +171,8 @@ pub fn run() {
             player::history_list,
             player::history_remove,
             player::history_clear,
+            ranking::site_scores,
+            ranking::site_stats_reset,
             downloads::download_start,
             downloads::downloads_list,
             downloads::download_cancel,

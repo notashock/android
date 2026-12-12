@@ -77,6 +77,19 @@ const ALL_FRAMES_JS: &str = r#"
     if (e.type === 'click') { if (layer) layer.remove(); else if (covers(a)) a.remove(); console.info('[AnantPlay] blocked a pop-up click'); }
   };
   for (const ev of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'auxclick']) window.addEventListener(ev, guard, true);
+  // tell the app the user is busy on the page (picking a server, pressing play), at most every 5 s, so the site
+  // is not failed and switched away from under their clicks (src/ranking.rs)
+  let pinged = 0;
+  const busy = e => { if (!e.isTrusted || Date.now() - pinged < 5000) return; pinged = Date.now();
+    try { fetch('https://anantplay.invalid/interact', { mode: 'no-cors', cache: 'no-store' }).catch(() => {}); } catch (err) {} };
+  window.addEventListener('pointerdown', busy, true);
+  window.addEventListener('keydown', busy, true);
+  // Alt+→: this site isn't it, open the title on the next best site (works inside the player frame too)
+  window.addEventListener('keydown', e => {
+    if (!e.isTrusted || !e.altKey || e.key !== 'ArrowRight') return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    try { fetch('https://anantplay.invalid/switch', { mode: 'no-cors', cache: 'no-store' }).catch(() => {}); } catch (err) {}
+  }, true);
 })();
 "#;
 
@@ -100,6 +113,42 @@ const TOP_FRAME_JS: &str = r#"
   const mouseBack = e => { if (e.button === 3) { e.preventDefault(); e.stopPropagation(); if (e.type === 'mouseup') go('close'); } };
   window.addEventListener('mousedown', mouseBack, true);
   window.addEventListener('mouseup', mouseBack, true);
+  // "Next site" button for catalog titles (window.__apSwitch(true) from page_loaded): a small pill at the top centre
+  // (sites keep their own controls in the corners) that shows while the mouse moves over the page and fades out
+  // after 2.5 s, never over a full-screen video
+  let pill = null, hide = 0;
+  window.__apSwitch = on => {
+    if (!on || pill || !document.body) return;
+    const st = document.createElement('style');
+    st.textContent = `#__apnext{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;display:flex;align-items:center;gap:8px;
+      padding:8px 14px;border:0;border-radius:20px;background:#13111Ae6;color:#F4F2F7;font:600 13px "Segoe UI",system-ui,sans-serif;
+      box-shadow:0 4px 16px #0008;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .2s}
+      #__apnext.on{opacity:1;pointer-events:auto}#__apnext:hover{background:#FF3B5C}
+      #__apnext small{font-weight:400;opacity:.65}`;
+    document.documentElement.appendChild(st);
+    pill = document.createElement('button');
+    pill.id = '__apnext';
+    pill.title = 'This site is not working: open the title on the next best site';
+    pill.innerHTML = '⇄ Next site <small>Alt+→</small>';
+    pill.onclick = e => { e.stopPropagation(); if (!e.isTrusted) return; // a real click only: page scripts that click around must not switch sites
+    fetch('https://anantplay.invalid/switch', { mode: 'no-cors', cache: 'no-store' }).catch(() => {}); };
+    document.body.appendChild(pill);
+    const show = () => {
+      if (document.fullscreenElement) return;
+      pill.classList.add('on');
+      clearTimeout(hide);
+      hide = setTimeout(() => { if (!pill.matches(':hover')) pill.classList.remove('on'); }, 2500);
+    };
+    // only a real move: Chromium also fires mousemove under a still cursor whenever the page under it changes
+    let lx = -1, ly = -1;
+    window.addEventListener('mousemove', e => {
+      if (e.screenX === lx && e.screenY === ly) return;
+      lx = e.screenX; ly = e.screenY;
+      show();
+    }, { passive: true });
+    pill.addEventListener('mouseleave', show);
+    show();
+  };
   // history.back() from the page (a player's back arrow), or any other step back through history
   try {
     navigation.addEventListener('navigate', e => {
@@ -130,6 +179,17 @@ pub fn open(app: &AppHandle, url: &str, ctx: SiteContext) -> Result<(), String> 
         let mut c = state.site.lock();
         *c = ctx;
         c.page_url = url.to_string();
+    }
+    // a catalog title: time this site, so the site order learns from it and a dead site hands over to the next
+    let (title_id, site_key, searching) = {
+        let c = state.site.lock();
+        let key = if c.key.is_empty() { anant_core::util::site_name(&anant_core::util::host_of(&c.site_url)) } else { c.key.clone() };
+        (c.id.clone(), key, !c.search.is_empty())
+    };
+    if title_id.is_empty() {
+        crate::ranking::end_early(app);
+    } else {
+        crate::ranking::begin(app, site_key, searching);
     }
     *state.sniffer.lock() = anant_core::sniffer::Sniffer::new();
     state.searches.store(0, std::sync::atomic::Ordering::Relaxed);
@@ -333,7 +393,14 @@ fn eval(app: &AppHandle, js: &str) {
 
 fn page_loaded(app: &AppHandle, w: &tauri::WebviewWindow) {
     let state = app.state::<AppState>();
-    state.site.lock().loaded = true;
+    let titled = {
+        let mut c = state.site.lock();
+        c.loaded = true;
+        !c.id.is_empty()
+    };
+    if titled {
+        let _ = w.eval("window.__apSwitch && window.__apSwitch(true)");
+    }
     // a title with no link on this site: type its name into the site's search, then pick the result
     let (q, year) = {
         let c = state.site.lock();
@@ -348,7 +415,19 @@ fn page_loaded(app: &AppHandle, w: &tauri::WebviewWindow) {
     }
 }
 
+/// "Next site" (the page's button or Alt+→): this site counts as given up on, and the UI opens the next best one.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn switch_site(app: &AppHandle) {
+    if app.state::<AppState>().site.lock().id.is_empty() {
+        return;
+    }
+    log::info!("next site asked for");
+    crate::ranking::end_early(app);
+    let _ = app.emit("site-switch", ());
+}
+
 pub fn close(app: &AppHandle) {
+    crate::ranking::end_early(app);
     if let Some(w) = app.get_webview_window(LABEL) {
         let _ = w.destroy();
     }
@@ -363,6 +442,9 @@ pub fn on_request(app: &AppHandle, url: &str, headers: BTreeMap<String, String>)
         let mut s = state.sniffer.lock();
         s.request(url, &headers, |h| state.blocked(h))
     };
+    if matches!(seen, Seen::Armed | Seen::Added) {
+        crate::ranking::worked(app);
+    }
     match seen {
         Seen::Armed => schedule_handoff(app),
         Seen::ProbeMp4 => {
@@ -373,6 +455,7 @@ pub fn on_request(app: &AppHandle, url: &str, headers: BTreeMap<String, String>)
                 if crate::net::content_length(&state, &url, &headers).await.unwrap_or(0) > WHOLE_MOVIE_BYTES {
                     let seen = state.sniffer.lock().manifest(&url, false, headers, |_| false);
                     if seen == Seen::Armed {
+                        crate::ranking::worked(&app);
                         schedule_handoff(&app);
                     }
                 }
@@ -541,6 +624,18 @@ mod hooks {
                     }
                     let state = app.state::<AppState>();
                     let host = anant_core::util::host_of(&uri);
+                    // the page's "the user is clicking here" ping (ALL_FRAMES_JS): answered locally, never sent out
+                    if host == CONTROL_HOST {
+                        if uri.contains("/switch") {
+                            let app = app.clone();
+                            tauri::async_runtime::spawn(async move { switch_site(&app) });
+                        } else {
+                            crate::ranking::interacted(&app);
+                        }
+                        let resp = env.CreateWebResourceResponse(None, 204, &HSTRING::from("No Content"), &HSTRING::new())?;
+                        args.SetResponse(&resp)?;
+                        return Ok(());
+                    }
                     if state.blocked(&host) {
                         let resp = env.CreateWebResourceResponse(None, 403, &HSTRING::from("Blocked"), &HSTRING::new())?;
                         args.SetResponse(&resp)?;

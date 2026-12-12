@@ -77,6 +77,29 @@ the `AnantPlay_x.y.z_x64_en-US.msi` installer as the run's artifact (the .msi it
   with the page's headers and rewrites HLS playlists so the TV can play it.
 - **WARP:** Settings → Cloudflare WARP; no VPN driver, no admin rights.
 
+## Site switching and the self-learning site order
+
+Every time a catalog title opens on a site, the app times it (`app/src/ranking.rs`): the site *worked* when the
+page starts a video (the sniffer sees a stream), *failed* when nothing plays within 30 s (45 s when it has to
+search; while you click or type on the page the limit moves to 45 s after your last input, up to 3 min),
+and was *abandoned* when you leave after 8 s or more without a video (half a failure). A failed site hands
+the title to the next best site by itself, up to 5 sites (Settings → Switch sites by themselves). To switch by
+hand, use the **⇄ Next site** button that shows at the top right of the page while the mouse moves, or **Alt+→**.
+
+Each site keeps decayed successes and failures, an average time-to-video and its failures in a row, saved in
+`%LOCALAPPDATA%\AnantPlay\site-stats.json`. The order of the Watch on list is (`core/src/ranking.rs`):
+
+```text
+score       = reliability × speed × penalty + exploration
+reliability = (ok + 1) / (ok + fail + 2)        smoothed success rate, a new site starts at 0.5
+speed       = 0.6 + 0.4 × e^(−avg_ms / 15000)
+penalty     = 0.6^fails_in_a_row × (0.5 if it failed in the last 30 min)
+exploration = 0.15 × √(ln(N + 1) / (n + 1))      UCB1: rarely tried sites still get tried
+```
+
+Results halve in weight every 14 days, so the order follows how sites behave now. The title page adds a small
+bonus for sites that open the title directly, that you pick often, and that have no human check.
+
 ## Not the same as on Android (yet)
 
 - English only (the Android app has 7 languages).

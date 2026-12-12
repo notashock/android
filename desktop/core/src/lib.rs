@@ -7,6 +7,7 @@
 pub mod adblock;
 pub mod history;
 pub mod m3u;
+pub mod ranking;
 pub mod sites;
 pub mod sniffer;
 pub mod sources;

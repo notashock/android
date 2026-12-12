@@ -34,7 +34,7 @@ dependencies = [
 
 [[package]]
 name = "anant-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "percent-encoding",
  "regex",
@@ -45,7 +45,7 @@ dependencies = [
 
 [[package]]
 name = "anantplay"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anant-core",
  "dirs 6.0.0",

@@ -6,9 +6,25 @@ import { animeIds } from './catalog.js';
 import * as sync from './sync.js';
 
 export let siteData = { rows: [], languages: {} };
-export async function loadSites() { siteData = await invoke('sites'); return siteData; }
+/** What the app learned about each site (src/ranking.rs): { key: { score, rate, avgMs, tries } }. */
+export let scores = {};
+export async function loadSites() {
+  siteData = await invoke('sites');
+  await loadScores();
+  return siteData;
+}
+async function loadScores() {
+  const keys = [...new Set(siteData.rows.flatMap(r => r.sites.map(s => s.key)))];
+  scores = await invoke('site_scores', { sites: keys }).catch(() => ({}));
+}
 
-/** Sites to watch a title on: ones with a link for it first, then the most used, then the rest of its kind. */
+/** How good a site looks for a title right now: the learned score, plus a nudge for sites that open the title
+ * directly (no search step), that the user picks often, or that do not start with a human check. */
+function rankValue(s, uses) {
+  return (scores[s.key]?.score ?? 0.5) + (s.linked ? 0.2 : 0) + Math.min(uses[s.key] || 0, 20) * 0.005 - (s.cloudflare ? 0.1 : 0);
+}
+
+/** Sites to watch a title on, best first (see rankValue). */
 export function sitesFor(t) {
   const want = t.anime ? ['Anime', 'TV', 'Movies'] : t.type === 'series' ? ['TV', 'Movies'] : ['Movies', 'TV'];
   const key = t.anime ? 'anime' : t.type === 'series' ? (t.episodes?.length ? 'episode' : 'tv') : 'movie';
@@ -20,11 +36,18 @@ export function sitesFor(t) {
     out.push({ ...s, linked: s.links.includes(key) || (key === 'episode' && s.links.includes('tv')) });
   }
   const uses = pref('siteUses', {});
-  return out.sort((a, b) => (b.linked - a.linked) || ((uses[b.key] || 0) - (uses[a.key] || 0)) || (a.cloudflare - b.cloudflare) || (b.pick - a.pick));
+  return out.sort((a, b) => (rankValue(b, uses) - rankValue(a, uses)) || (b.pick - a.pick));
 }
 
-/** Opens title `t` (episode `ep` for a series) on site `s`: its own page when the title links know it, else the site's search. */
-export async function watchOn(t, s, ep = null) {
+/** The sites tried for the title being opened, so a site that shows no video hands over to the next one. */
+let chain = null;
+const MAX_SITES = 5;
+
+/** Opens title `t` (episode `ep` for a series) on site `s`: its own page when the title links know it, else the site's search.
+ * `auto` marks a hand-over from a site that did not work. */
+export async function watchOn(t, s, ep = null, auto = false) {
+  if (auto && chain) chain.tried.push(s.key);
+  else chain = { t, ep, tried: [s.key] };
   const uses = pref('siteUses', {});
   uses[s.key] = (uses[s.key] || 0) + 1;
   setPref('siteUses', uses);
@@ -39,7 +62,7 @@ export async function watchOn(t, s, ep = null) {
   if (!url && key === 'episode') url = await invoke('deeplink', { siteUrl: s.url, key: 'tv', vars });
   const ctx = {
     site: s.name, siteUrl: s.url, title: t.name, id: t.id, kind: t.type, image: t.background || t.poster,
-    season: ep?.season || 0, episode: ep?.episode || 0, search: url ? '' : t.name, year: t.year,
+    season: ep?.season || 0, episode: ep?.episode || 0, search: url ? '' : t.name, year: t.year, key: s.key,
   };
   await invoke('open_site', { url: url || s.url, ctx });
 }
@@ -154,6 +177,27 @@ export function init(go) {
   listen('player-download', ({ req }) => download(req));
   listen('player-subtitles', ({ req }) => subtitlePicker(req));
   listen('error', e => toast(String(e)));
+  // site switching: the site showed no video in time, so the next best site gets the title
+  listen('site-failed', ({ site }) => {
+    const c = chain;
+    const name = c && sitesFor(c.t).find(x => x.key === site)?.name || site;
+    if (!c || !pref('autoSwitch', true)) return toast(`${name} did not show a video`);
+    const next = c.tried.length < MAX_SITES && sitesFor(c.t).find(x => !c.tried.includes(x.key));
+    if (!next) { chain = null; return toast(`No site worked for ${c.t.name} (tried ${c.tried.length})`); }
+    toast(`${name} did not work, trying ${next.name} (${c.tried.length + 1}/${MAX_SITES})`);
+    watchOn(c.t, next, c.ep, true).catch(e => toast(String(e)));
+  });
+  // the page's "Next site" button (or Alt+→): the next best site not tried yet for this title
+  listen('site-switch', () => {
+    const c = chain;
+    if (!c) return;
+    const next = sitesFor(c.t).find(x => !c.tried.includes(x.key));
+    if (!next) return toast(`No other site for ${c.t.name}`);
+    toast(`Trying ${next.name}`);
+    watchOn(c.t, next, c.ep, true).catch(e => toast(String(e)));
+  });
+  listen('site-closed', () => { chain = null; });
+  listen('site-stats', () => loadScores());
 }
 
 /** Remembers a title opened from the catalog, so the player can find its episodes and ids later. */
