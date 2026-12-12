@@ -34,6 +34,10 @@
     <string name="web_smooth_off_toast">Smooth video off</string>
     <string name="web_smooth_on_toast">Smooth video on</string>
     <string name="web_back_home">Back to home</string>
+    <string name="web_next_site">Next site</string>
+    <string name="web_site_next">%1$s did not work, trying %2$s</string>
+    <string name="web_site_no_video">%1$s did not show a video</string>
+    <string name="web_no_next_site">No other site for this title</string>
     <string name="web_cf_blocked">Cloudflare blocked WARP, loading %1$s direct</string>
     <string name="web_cf_check_tv">Cloudflare check: hold OK 5 s for pointer mode, then tick the box</string>
     <string name="web_cf_check">Cloudflare check: tick the box</string>

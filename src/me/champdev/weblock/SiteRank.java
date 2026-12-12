@@ -1,0 +1,135 @@
+package me.champdev.weblock;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Which site to try first: a small self-learning score per site, from what happened the last times a title was opened there
+ * (the same algorithm as the Windows app, desktop/core/src/ranking.rs). Plain Java, no Android: test/SiteRankTest.java runs it.
+ *
+ * <pre>
+ * score       = reliability × speed × penalty + exploration
+ * reliability = (ok + 1) / (ok + fail + 2)        Laplace-smoothed success rate: a new site starts at 0.5
+ * speed       = 0.6 + 0.4 × e^(−avgMs / 15000)    a site that plays in 3 s beats one that takes 30 s
+ * penalty     = 0.6 ^ failsInARow × (0.5 if it failed in the last 30 min)
+ * exploration = 0.15 × √(ln(N + 1) / (n + 1))      UCB1: sites with few tries still get tried now and then
+ * </pre>
+ *
+ * Before a new result is added, ok and fail are multiplied by ½^(days since the last result / 14): old results fade, so the
+ * order follows how the sites behave now. Saved as text in the "siteStats" pref (one site per line).
+ */
+final class SiteRank {
+    static final double HALF_LIFE_SECS = 14 * 86400.0;
+    static final long COOLDOWN_SECS = 30 * 60;
+
+    enum Outcome { WORKED, FAILED, ABANDONED }
+
+    static final class Stats {
+        double ok, fail, avgMs;
+        int failsInARow;
+        long last, lastFail;   // unix seconds, 0 = never
+
+        Stats copy() {
+            Stats c = new Stats();
+            c.ok = ok; c.fail = fail; c.avgMs = avgMs; c.failsInARow = failsInARow; c.last = last; c.lastFail = lastFail;
+            return c;
+        }
+
+        void decay(long now) {
+            if (last > 0 && now > last) {
+                double k = Math.pow(0.5, (now - last) / HALF_LIFE_SECS);
+                ok *= k;
+                fail *= k;
+            }
+        }
+
+        double tries() { return ok + fail; }
+    }
+
+    final Map<String, Stats> sites = new HashMap<>();
+
+    void record(String site, Outcome o, long ms, long now) {
+        if (site == null || site.isEmpty()) return;
+        Stats s = sites.get(site);
+        if (s == null) sites.put(site, s = new Stats());
+        s.decay(now);
+        if (o == Outcome.WORKED) {
+            s.avgMs = s.ok < 0.5 ? ms : 0.7 * s.avgMs + 0.3 * ms;
+            s.ok += 1;
+            s.failsInARow = 0;
+        } else {
+            s.fail += o == Outcome.FAILED ? 1 : 0.5;
+            s.failsInARow++;
+            s.lastFail = now;
+        }
+        s.last = now;
+    }
+
+    double score(String site, long now) {
+        double total = 0;
+        for (Stats x : sites.values()) { Stats d = x.copy(); d.decay(now); total += d.tries(); }
+        Stats raw = sites.get(site);
+        if (raw == null) return 0.5 * 0.8 + explore(total, 0);
+        Stats s = raw.copy();
+        s.decay(now);
+        double reliability = (s.ok + 1) / (s.ok + s.fail + 2);
+        double speed = s.ok > 0 ? 0.6 + 0.4 * Math.exp(-s.avgMs / 15000) : 0.8;
+        double penalty = Math.pow(0.6, Math.min(s.failsInARow, 6));
+        if (s.lastFail > 0 && now - s.lastFail < COOLDOWN_SECS) penalty *= 0.5;
+        return reliability * speed * penalty + explore(total, s.tries());
+    }
+
+    /** Success rate in percent for a site with results, else -1. */
+    int rate(String site, long now) {
+        Stats raw = sites.get(site);
+        if (raw == null) return -1;
+        Stats s = raw.copy();
+        s.decay(now);
+        return s.tries() < 0.5 ? -1 : (int) Math.round(s.ok / s.tries() * 100);
+    }
+
+    /** The given sites, best first (ties keep their order). */
+    List<String> rank(List<String> keys, long now) {
+        List<String> out = new ArrayList<>(keys);
+        final Map<String, Double> sc = new HashMap<>();
+        for (String k : out) sc.put(k, score(k, now));
+        final List<String> given = new ArrayList<>(keys);
+        out.sort((a, b) -> {
+            int c = Double.compare(sc.get(b), sc.get(a));
+            return c != 0 ? c : Integer.compare(given.indexOf(a), given.indexOf(b));
+        });
+        return out;
+    }
+
+    static double explore(double total, double n) {
+        return 0.15 * Math.sqrt(Math.log(total + 1) / (n + 1));
+    }
+
+    String toText() {
+        StringBuilder b = new StringBuilder();
+        for (Map.Entry<String, Stats> e : sites.entrySet()) {
+            Stats s = e.getValue();
+            b.append(e.getKey().replace('\t', ' ').replace('\n', ' ')).append('\t').append(s.ok).append('\t').append(s.fail).append('\t')
+                .append(s.avgMs).append('\t').append(s.failsInARow).append('\t').append(s.last).append('\t').append(s.lastFail).append('\n');
+        }
+        return b.toString();
+    }
+
+    static SiteRank fromText(String text) {
+        SiteRank r = new SiteRank();
+        if (text == null) return r;
+        for (String line : text.split("\n")) {
+            String[] p = line.split("\t");
+            if (p.length < 7) continue;
+            try {
+                Stats s = new Stats();
+                s.ok = Double.parseDouble(p[1]); s.fail = Double.parseDouble(p[2]); s.avgMs = Double.parseDouble(p[3]);
+                s.failsInARow = Integer.parseInt(p[4]); s.last = Long.parseLong(p[5]); s.lastFail = Long.parseLong(p[6]);
+                r.sites.put(p[0], s);
+            } catch (NumberFormatException ignored) { }
+        }
+        return r;
+    }
+}

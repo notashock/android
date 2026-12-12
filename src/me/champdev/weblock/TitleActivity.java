@@ -621,7 +621,10 @@ public class TitleActivity extends Home {
             // each site's rank worked out once: the sort asks for it thousands of times, and on the screen's thread that took a second
             // and the sites you played the most titles on before all of that
             java.util.Map<Sites.Site, Integer> rank = new java.util.HashMap<>();
-            for (Sites.Site s : row) rank.put(s, Sites.cloudflare(s.url) ? Integer.MAX_VALUE : -(Sites.plays(s) * 100 + (Sites.stable(s.url) ? 32 : 0) + support(s.url, kinds) * 2 + (s.tagList.contains("4K") ? 1 : 0)));
+            // and first of all how well each site worked lately (SiteRank: success rate, speed, recent failures; it learns as you watch)
+            SiteRank learned = WebActivity.siteRanks();
+            long now = System.currentTimeMillis() / 1000;
+            for (Sites.Site s : row) rank.put(s, Sites.cloudflare(s.url) ? Integer.MAX_VALUE : -((int) Math.round(learned.score(s.key(), now) * 200) + Math.min(Sites.plays(s), 20) + (Sites.stable(s.url) ? 32 : 0) + support(s.url, kinds) * 2 + (s.tagList.contains("4K") ? 1 : 0)));
             row.sort(java.util.Comparator.comparingInt(rank::get));
         }
         List<Sites.Site> out = new ArrayList<>();
@@ -831,6 +834,13 @@ public class TitleActivity extends Home {
             for (Catalog.Episode x : t.episodes)
                 if (at != null ? x.season == at[0] && x.number == at[1] : e == null || x.season < e.season || (x.season == e.season && x.number < e.number)) e = x;
         }
+        // the next best sites, for when this one shows no video (WebActivity.nextSite)
+        WebActivity.nextSites.clear();
+        for (Sites.Site o : options())
+            if (!o.url.equals(s.url) && WebActivity.nextSites.size() < WebActivity.MAX_SITES)
+                WebActivity.nextSites.add(withTitle(titleIntent(o)).putExtra("season", e == null ? 0 : e.season).putExtra("episode", e == null ? 0 : e.number));
+        WebActivity.chainFor = t.id;
+        WebActivity.triedSites = 1;
         startActivity(withTitle(titleIntent(s))
             .putExtra("season", e == null ? 0 : e.season).putExtra("episode", e == null ? 0 : e.number));
     }
