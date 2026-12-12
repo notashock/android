@@ -113,13 +113,14 @@ const TOP_FRAME_JS: &str = r#"
   const mouseBack = e => { if (e.button === 3) { e.preventDefault(); e.stopPropagation(); if (e.type === 'mouseup') go('close'); } };
   window.addEventListener('mousedown', mouseBack, true);
   window.addEventListener('mouseup', mouseBack, true);
-  // "Next site" button for catalog titles (window.__apSwitch(true) from page_loaded): a small pill at the top right
-  // that shows while the mouse moves over the page and fades out after 2.5 s, never over a full-screen video
+  // "Next site" button for catalog titles (window.__apSwitch(true) from page_loaded): a small pill at the top centre
+  // (sites keep their own controls in the corners) that shows while the mouse moves over the page and fades out
+  // after 2.5 s, never over a full-screen video
   let pill = null, hide = 0;
   window.__apSwitch = on => {
     if (!on || pill || !document.body) return;
     const st = document.createElement('style');
-    st.textContent = `#__apnext{position:fixed;top:14px;right:14px;z-index:2147483647;display:flex;align-items:center;gap:8px;
+    st.textContent = `#__apnext{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;display:flex;align-items:center;gap:8px;
       padding:8px 14px;border:0;border-radius:20px;background:#13111Ae6;color:#F4F2F7;font:600 13px "Segoe UI",system-ui,sans-serif;
       box-shadow:0 4px 16px #0008;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .2s}
       #__apnext.on{opacity:1;pointer-events:auto}#__apnext:hover{background:#FF3B5C}
@@ -137,7 +138,13 @@ const TOP_FRAME_JS: &str = r#"
       clearTimeout(hide);
       hide = setTimeout(() => { if (!pill.matches(':hover')) pill.classList.remove('on'); }, 2500);
     };
-    window.addEventListener('mousemove', show, { passive: true });
+    // only a real move: Chromium also fires mousemove under a still cursor whenever the page under it changes
+    let lx = -1, ly = -1;
+    window.addEventListener('mousemove', e => {
+      if (e.screenX === lx && e.screenY === ly) return;
+      lx = e.screenX; ly = e.screenY;
+      show();
+    }, { passive: true });
     pill.addEventListener('mouseleave', show);
     show();
   };
