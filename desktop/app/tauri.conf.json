@@ -18,7 +18,9 @@
         "minHeight": 600,
         "maximized": true,
         "backgroundColor": "#0E0C13",
-        "theme": "Dark"
+        "theme": "Dark",
+        "decorations": false,
+        "shadow": true
       }
     ],
     "security": {

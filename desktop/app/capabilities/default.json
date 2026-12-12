@@ -3,5 +3,14 @@
   "identifier": "default",
   "description": "The app's own UI (local files only). Site pages never get IPC: the site window is not listed here.",
   "windows": ["main"],
-  "permissions": ["core:default", "opener:default", "dialog:default"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "opener:default",
+    "dialog:default"
+  ]
 }
