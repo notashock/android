@@ -1,0 +1,484 @@
+//! The site window: opens a streaming site in WebView2, blocks ads and pop-ups, spots the video the page starts and
+//! hands it to AnantPlayer (port of `WebActivity.java`).
+//!
+//! On Android, `WebViewClient.shouldInterceptRequest` sees every request a page makes. The WebView2 equivalent is the
+//! `WebResourceRequested` event, which Tauri does not expose, so on Windows we reach the raw `ICoreWebView2` through
+//! `with_webview` and register our own handler (see [`hooks`]). Every request goes to the [`Sniffer`]; ad hosts get
+//! an empty 403 instead of the real answer.
+//!
+//! Site pages never get Tauri IPC (the window is not in any capability), so they cannot call the app. The keyboard
+//! shortcuts (Esc, P) talk to Rust by navigating to `https://anantplay.invalid/<action>`, which
+//! [`on_navigation`] catches and cancels.
+
+use crate::player::{self, PlayRequest, Sub};
+use crate::state::{AppState, SiteContext};
+use anant_core::sniffer::{Hit, Seen, HANDOFF_DELAY_MS, WHOLE_MOVIE_BYTES};
+use std::collections::BTreeMap;
+use tauri::webview::{NewWindowResponse, PageLoadEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+
+pub const LABEL: &str = "site";
+const CONTROL_HOST: &str = "anantplay.invalid";
+const AUTOSEARCH: &str = include_str!("autosearch.js");
+
+/// Runs in every frame before the page's own scripts: no pop-up windows, no "are you sure you want to leave" traps.
+const ALL_FRAMES_JS: &str = r#"
+(() => {
+  try {
+    window.open = function () { return null; };
+    window.onbeforeunload = null;
+    Object.defineProperty(window, 'onbeforeunload', { set() {}, get() { return null; } });
+  } catch (e) {}
+})();
+"#;
+
+/// Runs in the top frame: keyboard shortcuts of the Android site screen, with nothing drawn over the page.
+/// The site is only for playing, not browsing: any way of going back (Esc, Alt+Left, Backspace, the mouse's back
+/// button, or the site's own back arrow calling `history.back()`) closes the window and returns to AnantPlay.
+/// P hands the video to AnantPlayer.
+const TOP_FRAME_JS: &str = r#"
+(() => {
+  if (window.top !== window || window.__ap) return;
+  window.__ap = true;
+  let leaving = false;
+  const go = a => { if (a === 'close') { if (leaving) return; leaving = true; } location.href = 'https://anantplay.invalid/' + a; };
+  const typing = t => /INPUT|TEXTAREA|SELECT/.test((t || {}).tagName || '') || (t || {}).isContentEditable;
+  document.addEventListener('keydown', e => {
+    const back = (e.key === 'Escape' && !document.fullscreenElement) || e.key === 'BrowserBack'
+      || (e.altKey && e.key === 'ArrowLeft') || (e.key === 'Backspace' && !typing(e.target));
+    if (back) { e.preventDefault(); e.stopPropagation(); go('close'); return; }
+    if (!typing(e.target) && (e.key === 'p' || e.key === 'P')) go('play');
+  }, true);
+  const mouseBack = e => { if (e.button === 3) { e.preventDefault(); e.stopPropagation(); if (e.type === 'mouseup') go('close'); } };
+  window.addEventListener('mousedown', mouseBack, true);
+  window.addEventListener('mouseup', mouseBack, true);
+  // history.back() from the page (a player's back arrow), or any other step back through history
+  try {
+    navigation.addEventListener('navigate', e => {
+      if (e.navigationType !== 'traverse') return;
+      const cur = navigation.currentEntry ? navigation.currentEntry.index : 0;
+      if (e.destination.index < cur) { if (e.cancelable) e.preventDefault(); go('close'); }
+    });
+  } catch (err) {}
+})();
+"#;
+
+/// Clicks the page's Next (or Previous) episode button, for the player's ⏭ button on sites without title links.
+const EPISODE_JS: &str = r#"
+((next) => {
+  const want = next ? /^\s*(next( episode| ep\.?)?|›|»|⏭|>>)\s*$/i : /^\s*(prev(ious)?( episode| ep\.?)?|‹|«|⏮|<<)\s*$/i;
+  const hint = next ? /next/i : /prev/i;
+  const els = [...document.querySelectorAll('a,button,[role=button]')];
+  const el = els.find(e => want.test(e.innerText || '')) || els.find(e => hint.test((e.getAttribute('aria-label') || '') + ' ' + (e.title || '') + ' ' + (typeof e.className == 'string' ? e.className : '')));
+  if (el) el.click();
+})
+"#;
+
+/// Opens a site (or a title's page on it). The window is reused: one site at a time, like the Android site screen.
+pub fn open(app: &AppHandle, url: &str, ctx: SiteContext) -> Result<(), String> {
+    log::info!("open site {url} (title {:?})", ctx.title);
+    let state = app.state::<AppState>();
+    {
+        let mut c = state.site.lock();
+        *c = ctx;
+        c.page_url = url.to_string();
+    }
+    *state.sniffer.lock() = anant_core::sniffer::Sniffer::new();
+    state.searches.store(0, std::sync::atomic::Ordering::Relaxed);
+    let parsed: url::Url = url.parse().map_err(|_| "Not a web address".to_string())?;
+    let warp = state.warp();
+    // WebView2 fixes its proxy when the window is made: a window made before WARP changed is made again
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let made_with = state.site_warp.load(std::sync::atomic::Ordering::Relaxed);
+        if made_with == warp {
+            w.navigate(parsed).map_err(|e| e.to_string())?;
+            show(&w);
+            return Ok(());
+        }
+        let _ = w.destroy();
+    }
+    state.site_warp.store(warp, std::sync::atomic::Ordering::Relaxed);
+    let nav_app = app.clone();
+    let load_app = app.clone();
+    let title_app = app.clone();
+    let mut b = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(parsed))
+        .title("AnantPlay")
+        .inner_size(1280.0, 800.0)
+        .maximized(true)
+        .background_color(tauri::window::Color(14, 12, 19, 255))
+        .initialization_script_for_all_frames(ALL_FRAMES_JS)
+        .initialization_script(TOP_FRAME_JS)
+        // a separate profile per proxy setting: WebView2 refuses two windows with different proxies on one profile
+        .data_directory(state.store.dir.join(if warp > 0 { "web-warp" } else { "web" }))
+        .on_navigation(move |u| on_navigation(&nav_app, u))
+        .on_new_window(|_, _| NewWindowResponse::Deny) // pop-ups and pop-unders
+        .on_document_title_changed(move |_, t| {
+            let s = title_app.state::<AppState>();
+            s.site.lock().page_title = t.clone();
+            if let Some(w) = title_app.get_webview_window(LABEL) {
+                let _ = w.set_title(&format!("{t} · AnantPlay"));
+            }
+        })
+        .on_page_load(move |w, p| {
+            if p.event() == PageLoadEvent::Started {
+                let s = load_app.state::<AppState>();
+                s.site.lock().page_url = p.url().to_string();
+                s.sniffer.lock().page(p.url().as_str());
+            } else {
+                page_loaded(&load_app, &w);
+            }
+        });
+    if warp > 0 {
+        b = b.proxy_url(format!("http://127.0.0.1:{warp}").parse().unwrap());
+    }
+    let w = b.build().map_err(|e| {
+        log::error!("site window: {e}");
+        e.to_string()
+    })?;
+    #[cfg(windows)]
+    {
+        let hook_app = app.clone();
+        let _ = w.with_webview(move |pw| hooks::install(hook_app, pw));
+    }
+    #[cfg(not(windows))]
+    let _ = &w;
+    Ok(())
+}
+
+fn show(w: &tauri::WebviewWindow) {
+    let _ = w.show();
+    let _ = w.unminimize();
+    let _ = w.set_focus();
+}
+
+/// Back to the site page after the player closed.
+pub fn restore(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(LABEL) {
+        mute(app, false);
+        show(&w);
+    } else {
+        player::focus_main(app);
+    }
+}
+
+pub fn click_episode(app: &AppHandle, next: bool) {
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let _ = w.eval(format!("({EPISODE_JS})({next})"));
+    }
+}
+
+fn mute(app: &AppHandle, on: bool) {
+    #[cfg(windows)]
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let _ = w.with_webview(move |pw| hooks::mute(pw, on));
+    }
+    #[cfg(not(windows))]
+    let _ = (app, on);
+}
+
+fn on_navigation(app: &AppHandle, u: &url::Url) -> bool {
+    // AniList / MyAnimeList sign-in came back: hand the address (with its token or code) to sync.js
+    if u.host_str() == Some("anantplay.github.io") && (u.path().starts_with("/android/anilist") || u.path().starts_with("/android/mal")) {
+        let _ = app.emit("oauth", u.to_string());
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { close(&app) });
+        return false;
+    }
+    if u.host_str() != Some(CONTROL_HOST) {
+        // a whole page from an ad host (a redirect) is refused too
+        let state = app.state::<AppState>();
+        if u.host_str().is_some_and(|h| state.blocked(h)) {
+            return false;
+        }
+        // once a video has played, a site's back link up to its home or a parent page means "done watching"
+        let current = state.site.lock().page_url.clone();
+        if state.sniffer.lock().has() && goes_up(&current, u) {
+            log::info!("leaving the video page for {u}: closing the site");
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move { close(&app) });
+            return false;
+        }
+        return true;
+    }
+    let app = app.clone();
+    let action = u.path().trim_matches('/').to_string();
+    tauri::async_runtime::spawn(async move {
+        match action.as_str() {
+            "play" => {
+                let hit = app.state::<AppState>().sniffer.lock().last_seen();
+                match hit {
+                    Some(h) => handoff(&app, h),
+                    None => eval(&app, "alert('No video on this page yet: start it in the page first.')"),
+                }
+            }
+            "close" => close(&app),
+            _ => {}
+        }
+    });
+    false
+}
+
+/// True when `to` is the same site's home page or a parent folder of `from` (`/tv/show/s1/e2` → `/tv/show`).
+fn goes_up(from: &str, to: &url::Url) -> bool {
+    let Ok(from) = url::Url::parse(from) else { return false };
+    if from.host_str() != to.host_str() {
+        return false;
+    }
+    let (a, b) = (from.path().trim_end_matches('/'), to.path().trim_end_matches('/'));
+    a != b && (b.is_empty() || a.starts_with(&format!("{b}/")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::goes_up;
+    fn up(a: &str, b: &str) -> bool {
+        goes_up(a, &b.parse().unwrap())
+    }
+    #[test]
+    fn back_links() {
+        assert!(up("https://s.to/tv/show/s1/e2", "https://s.to/"));
+        assert!(up("https://s.to/tv/show/s1/e2", "https://s.to/tv/show"));
+        assert!(!up("https://s.to/tv/show/s1/e2", "https://s.to/tv/show/s1/e3"));
+        assert!(!up("https://s.to/tv/show", "https://s.to/tv/show?server=2"));
+        assert!(!up("https://s.to/tv/show", "https://other.to/"));
+        assert!(!up("https://s.to/movie/abc", "https://s.to/movie/abcd"));
+    }
+}
+
+fn eval(app: &AppHandle, js: &str) {
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let _ = w.eval(js);
+    }
+}
+
+fn page_loaded(app: &AppHandle, w: &tauri::WebviewWindow) {
+    let state = app.state::<AppState>();
+    // a title with no link on this site: type its name into the site's search, then pick the result
+    let (q, year) = {
+        let c = state.site.lock();
+        (c.search.clone(), c.year.clone())
+    };
+    if !q.is_empty() {
+        let n = state.searches.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if n < 6 {
+            let js = format!("({AUTOSEARCH})({},{},{})", serde_json::json!(q), serde_json::json!(year), n > 0);
+            let _ = w.eval(js);
+        }
+    }
+}
+
+pub fn close(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let _ = w.destroy();
+    }
+    player::focus_main(app);
+    let _ = app.emit("site-closed", ());
+}
+
+/// A request the page made (WebView2's UI thread, so it must be quick).
+pub fn on_request(app: &AppHandle, url: &str, headers: BTreeMap<String, String>) {
+    let state = app.state::<AppState>();
+    let seen = {
+        let mut s = state.sniffer.lock();
+        s.request(url, &headers, |h| state.blocked(h))
+    };
+    match seen {
+        Seen::Armed => schedule_handoff(app),
+        Seen::ProbeMp4 => {
+            let app = app.clone();
+            let url = url.to_string();
+            tauri::async_runtime::spawn(async move {
+                let state = app.state::<AppState>();
+                if crate::net::content_length(&state, &url, &headers).await.unwrap_or(0) > WHOLE_MOVIE_BYTES {
+                    let seen = state.sniffer.lock().manifest(&url, false, headers, |_| false);
+                    if seen == Seen::Armed {
+                        schedule_handoff(&app);
+                    }
+                }
+            });
+        }
+        _ => {}
+    }
+}
+
+fn schedule_handoff(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(HANDOFF_DELAY_MS)).await;
+        let state = app.state::<AppState>();
+        let hit = state.sniffer.lock().found();
+        // off by default: the site's own player plays it (P still hands it over); on in Settings: AnantPlayer takes it
+        if let Some(h) = hit {
+            if state.store.bool("anantPlayer", false) {
+                handoff(&app, h);
+            }
+        }
+    });
+}
+
+/// Gives the stream to AnantPlayer: names it from the catalog title or the page, and hides the page meanwhile.
+pub fn handoff(app: &AppHandle, hit: Hit) {
+    log::info!("hand-off {} ({} headers)", hit.url, hit.headers.len());
+    let state = app.state::<AppState>();
+    let subs: Vec<Sub> = {
+        let mut s = state.sniffer.lock();
+        s.handed_off(&hit);
+        s.subtitles().iter().map(|u| Sub { url: u.clone(), label: s.sub_labels.get(u).cloned().unwrap_or_default() }).collect()
+    };
+    let c = state.site.lock().clone();
+    let raw_title = if c.title.is_empty() { c.page_title.clone() } else { c.title.clone() };
+    let title = if c.title.is_empty() { anant_core::history::clean_title(&raw_title) } else { c.title.clone() };
+    let (season, number) = if c.episode > 0 {
+        (c.season, c.episode)
+    } else {
+        anant_core::history::episode_of(&format!("{} {}", c.page_title, c.page_url)).unwrap_or((0, 0))
+    };
+    let lists = crate::sources::site_lists(&state);
+    let live = lists.live(&c.site_url);
+    let req = PlayRequest {
+        url: hit.url.clone(),
+        headers: hit.headers.clone(),
+        title,
+        episode: if number > 0 { format!("S{season} E{number}") } else { String::new() },
+        season,
+        episode_number: number,
+        site: c.site.clone(),
+        site_url: c.site_url.clone(),
+        page_url: c.page_url.clone(),
+        image: c.image.clone(),
+        id: c.id.clone(),
+        kind: c.kind.clone(),
+        subs,
+        start: -1.0,
+        live,
+        ..Default::default()
+    };
+    // the UI adds intro/credits times for catalog titles, then starts the player (see player.js)
+    if let Some(w) = app.get_webview_window(LABEL) {
+        mute(app, true);
+        let _ = w.minimize();
+    }
+    let _ = app.emit("handoff", &req);
+    if req.id.is_empty() {
+        if let Err(e) = player::play(app, req) {
+            let _ = app.emit("error", e);
+            restore(app);
+        }
+    }
+}
+
+// ---- commands ----
+
+#[tauri::command]
+pub async fn open_site(app: AppHandle, url: String, ctx: Option<SiteContext>) -> Result<(), String> {
+    let mut ctx = ctx.unwrap_or_default();
+    if ctx.site_url.is_empty() {
+        ctx.site_url = url.clone();
+    }
+    if ctx.site.is_empty() {
+        ctx.site = anant_core::util::host_of(&url);
+    }
+    open(&app, &url, ctx)
+}
+
+#[tauri::command]
+pub async fn close_site(app: AppHandle) {
+    close(&app);
+}
+
+// Window commands are async on purpose: on Windows a window made (or destroyed) inside a synchronous command
+// deadlocks WebView2 and shows a blank window (Tauri docs, "Create windows in async commands").
+
+#[tauri::command]
+pub fn site_context(state: State<'_, AppState>) -> SiteContext {
+    state.site.lock().clone()
+}
+
+#[cfg(windows)]
+mod hooks {
+    //! The raw WebView2 side. COM calls are `unsafe` because the compiler cannot check what the C++ side does;
+    //! each one here only reads strings WebView2 gives us or hands it a response object it made itself.
+    use super::*;
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    use webview2_com::{take_pwstr, WebResourceRequestedEventHandler};
+    use windows::core::{Interface, HSTRING, PWSTR};
+
+    pub fn install(app: AppHandle, pw: tauri::webview::PlatformWebview) {
+        unsafe {
+            match install_inner(app, pw) {
+                Ok(()) => log::info!("WebView2 request hook installed"),
+                Err(e) => log::error!("WebView2 hooks: {e}"),
+            }
+        }
+    }
+
+    pub fn mute(pw: tauri::webview::PlatformWebview, on: bool) {
+        unsafe {
+            if let Ok(core) = pw.controller().CoreWebView2() {
+                if let Ok(c8) = core.cast::<ICoreWebView2_8>() {
+                    let _ = c8.SetIsMuted(on);
+                }
+            }
+        }
+    }
+
+    unsafe fn header(h: &ICoreWebView2HttpRequestHeaders, name: &str) -> Option<String> {
+        let mut v = PWSTR::null();
+        unsafe { h.GetHeader(&HSTRING::from(name), &mut v).ok()? };
+        let s = take_pwstr(v);
+        if s.is_empty() {
+            None
+        } else {
+            Some(s)
+        }
+    }
+
+    unsafe fn install_inner(app: AppHandle, pw: tauri::webview::PlatformWebview) -> windows::core::Result<()> {
+        unsafe {
+            let core: ICoreWebView2 = pw.controller().CoreWebView2()?;
+            let env = pw.environment();
+            let filter = HSTRING::from("*");
+            // requests from iframes and workers too: video players almost always live in an iframe
+            match core.cast::<ICoreWebView2_22>() {
+                Ok(c22) => c22.AddWebResourceRequestedFilterWithRequestSourceKinds(
+                    &filter,
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+                    COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+                )?,
+                Err(_) => core.AddWebResourceRequestedFilter(&filter, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?,
+            }
+            let mut token = 0i64;
+            core.add_WebResourceRequested(
+                &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+                    let Some(args) = args else { return Ok(()) };
+                    let req = args.Request()?;
+                    let mut uri = PWSTR::null();
+                    req.Uri(&mut uri)?;
+                    let uri = take_pwstr(uri);
+                    if !uri.starts_with("http") {
+                        return Ok(());
+                    }
+                    let state = app.state::<AppState>();
+                    let host = anant_core::util::host_of(&uri);
+                    if state.blocked(&host) {
+                        let resp = env.CreateWebResourceResponse(None, 403, &HSTRING::from("Blocked"), &HSTRING::new())?;
+                        args.SetResponse(&resp)?;
+                        return Ok(());
+                    }
+                    let mut headers = BTreeMap::new();
+                    if let Ok(h) = req.Headers() {
+                        for name in ["Referer", "Origin", "User-Agent", "Cookie"] {
+                            if let Some(v) = header(&h, name) {
+                                headers.insert(name.to_string(), v);
+                            }
+                        }
+                    }
+                    on_request(&app, &uri, headers);
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+        }
+        Ok(())
+    }
+}

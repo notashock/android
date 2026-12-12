@@ -1,0 +1,169 @@
+// Everything between "press Play" and the player: picking a site for a title, opening the title's page there,
+// intro/credits times, subtitles, cast, downloads and the trackers (port of TitleActivity's Watch on, Skips.java,
+// Subs.java, Cast.java and the sync classes). Rust does the windows and processes; this file decides what to ask.
+import { invoke, listen, json, http, h, modal, toast, pref, setPref, closeModal, favicon } from './api.js';
+import { animeIds } from './catalog.js';
+import * as sync from './sync.js';
+
+export let siteData = { rows: [], languages: {} };
+export async function loadSites() { siteData = await invoke('sites'); return siteData; }
+
+/** Sites to watch a title on: ones with a link for it first, then the most used, then the rest of its kind. */
+export function sitesFor(t) {
+  const want = t.anime ? ['Anime', 'TV', 'Movies'] : t.type === 'series' ? ['TV', 'Movies'] : ['Movies', 'TV'];
+  const key = t.anime ? 'anime' : t.type === 'series' ? (t.episodes?.length ? 'episode' : 'tv') : 'movie';
+  const seen = new Set();
+  const out = [];
+  for (const cat of want) for (const s of (siteData.rows.find(r => r.cat === cat)?.sites || [])) {
+    if (seen.has(s.key)) continue;
+    seen.add(s.key);
+    out.push({ ...s, linked: s.links.includes(key) || (key === 'episode' && s.links.includes('tv')) });
+  }
+  const uses = pref('siteUses', {});
+  return out.sort((a, b) => (b.linked - a.linked) || ((uses[b.key] || 0) - (uses[a.key] || 0)) || (a.cloudflare - b.cloudflare) || (b.pick - a.pick));
+}
+
+/** Opens title `t` (episode `ep` for a series) on site `s`: its own page when the title links know it, else the site's search. */
+export async function watchOn(t, s, ep = null) {
+  const uses = pref('siteUses', {});
+  uses[s.key] = (uses[s.key] || 0) + 1;
+  setPref('siteUses', uses);
+  setPref('lastSite:' + t.id, s.url);
+  const vars = { tmdb: t.tmdb || '', imdb: t.id.startsWith('tt') ? t.id : '', season: String(ep?.season ?? ''), episode: String(ep?.episode ?? '') };
+  if (t.anime) {
+    const ids = await animeIds(t.id);
+    Object.assign(vars, { kitsu: t.id.replace('kitsu:', ''), mal: String(ids.myanimelist || ''), anilist: String(ids.anilist || ''), anidb: String(ids.anidb || ''), audio: pref('animeAudio', 'sub') });
+  }
+  const key = t.anime ? 'anime' : t.type === 'series' ? (ep ? 'episode' : 'tv') : 'movie';
+  let url = await invoke('deeplink', { siteUrl: s.url, key, vars });
+  if (!url && key === 'episode') url = await invoke('deeplink', { siteUrl: s.url, key: 'tv', vars });
+  const ctx = {
+    site: s.name, siteUrl: s.url, title: t.name, id: t.id, kind: t.type, image: t.background || t.poster,
+    season: ep?.season || 0, episode: ep?.episode || 0, search: url ? '' : t.name, year: t.year,
+  };
+  await invoke('open_site', { url: url || s.url, ctx });
+}
+
+export function openSite(s) {
+  return invoke('open_site', { url: s.url, ctx: { site: s.name, siteUrl: s.url } });
+}
+
+// ---- intro / credits ----
+
+/** TheIntroDB by TMDB id, AniSkip for anime by MAL id: [{kind, start, end}] in seconds. */
+export async function skips(req) {
+  const out = [];
+  try {
+    if (req.tmdb) {
+      const ep = req.episodeNumber ? `&season=${Math.max(1, req.season)}&episode=${req.episodeNumber}` : '';
+      const r = await json(`https://api.theintrodb.org/v2/media?tmdb_id=${req.tmdb}${ep}`, { cache: 7 * 86400 });
+      for (const kind of ['intro', 'recap', 'credits', 'preview'])
+        for (const p of r[kind] || []) out.push({ kind, start: (p.start_ms ?? 0) / 1000, end: (p.end_ms ?? 1e9) / 1000 });
+    }
+    if (!out.length && req.id.startsWith('kitsu:') && req.episodeNumber) {
+      const ids = await animeIds(req.id);
+      if (ids.myanimelist) {
+        const r = await json(`https://api.aniskip.com/v2/skip-times/${ids.myanimelist}/${req.episodeNumber}?types=op&types=ed&types=recap&episodeLength=0`, { cache: 7 * 86400 });
+        for (const s of r.results || []) out.push({ kind: { op: 'intro', ed: 'credits', recap: 'recap' }[s.skipType] || s.skipType, start: s.interval.startTime, end: s.interval.endTime });
+      }
+    }
+  } catch (e) { console.warn('skips', e); }
+  return out;
+}
+
+// ---- subtitles ----
+
+export async function findSubtitles(req) {
+  if (!req.id) return [];
+  const type = req.kind === 'series' || req.episodeNumber ? 'series' : 'movie';
+  const id = type === 'series' && req.episodeNumber ? `${req.id}:${req.season || 1}:${req.episodeNumber}` : req.id;
+  try {
+    const r = await json(`https://opensubtitles-v3.strem.io/subtitles/${type}/${encodeURIComponent(id)}.json`, { cache: 86400 });
+    return (r.subtitles || []).map(s => ({ url: s.url, lang: s.lang }));
+  } catch { return []; }
+}
+
+async function subtitlePicker(req) {
+  const subs = await findSubtitles(req);
+  if (!subs.length) return toast('No subtitles found for this title');
+  const mine = pref('subLang', 'eng');
+  subs.sort((a, b) => (b.lang === mine) - (a.lang === mine));
+  const box = h('div', { class: 'list' }, subs.slice(0, 60).map(s => h('div', {
+    class: 'item', onclick: async () => { await invoke('player_command', { args: ['sub-add', s.url, 'select', s.lang, s.lang] }); closeModal(); toast('Subtitles added'); },
+  }, h('div', { class: 'ico' }, s.lang.slice(0, 3).toUpperCase()), h('div', { class: 'grow' }, h('b', {}, s.lang)))));
+  modal('Subtitles', box, [{ label: 'Close' }]);
+}
+
+// ---- cast ----
+
+export async function castPicker(req, pos = 0) {
+  const box = h('div', {}, h('div', { class: 'spinner' }), h('p', { class: 'muted' }, 'Looking for TVs on your network…'));
+  modal('Cast to a TV', box, [{ label: 'Close' }]);
+  const devices = await invoke('cast_devices').catch(() => []);
+  if (!devices.length) { box.replaceChildren(h('p', {}, 'No TV found. The TV must be on the same Wi-Fi as this PC (Chromecast, or a DLNA TV / AnantPlay on Android TV).')); return; }
+  box.replaceChildren(h('div', { class: 'list' }, devices.map(d => h('div', {
+    class: 'item', onclick: async () => {
+      closeModal();
+      toast(`Casting to ${d.name}…`);
+      try { await invoke('cast_play', { device: d, url: req.url, headers: req.headers || {}, title: req.title, start: pos }); toast(`Playing on ${d.name}`); }
+      catch (e) { toast(`Could not cast: ${e}`); }
+    },
+  }, h('div', { class: 'ico' }, d.kind === 'dlna' ? 'TV' : 'CC'), h('div', { class: 'grow' }, h('b', {}, d.name), h('small', {}, d.kind === 'dlna' ? 'DLNA' : 'Chromecast'))))));
+}
+
+export async function download(req) {
+  try {
+    await invoke('download_start', { title: req.title, episode: req.episode || '', image: req.image || '', url: req.url, headers: req.headers || {} });
+    toast('Downloading: see Downloads');
+  } catch (e) { toast(String(e)); }
+}
+
+// ---- wiring to the Rust events ----
+
+let playing = null;
+export function init(go) {
+  // the site window found a stream for a catalog title: add intro times, then play
+  listen('handoff', async req => {
+    let tmdb = '';
+    const t = pref('titles', {})[req.id];
+    if (t) tmdb = t.tmdb;
+    const s = await skips({ ...req, tmdb });
+    req.skips = s;
+    await invoke('play_stream', { req }).catch(e => toast(String(e)));
+  });
+  listen('player', p => {
+    if (p.state === 'open') { playing = p; return; }
+    playing = null;
+    if (p.state === 'closed') {
+      if (!p.started && p.req.iptv) toast('That channel did not start; it is hidden now (Settings → IPTV shows it again)');
+      if (p.progress >= 0.8 && p.req.id) sync.watched(p.req).catch(e => console.warn('sync', e));
+      go(null, null, { refreshOnly: true });
+    }
+  });
+  listen('player-episode', async ({ dir, req }) => {
+    if (!req.id) return;
+    const t = pref('titles', {})[req.id];
+    if (!t?.episodes?.length) return;
+    const i = t.episodes.findIndex(e => e.season === req.season && e.episode === req.episodeNumber);
+    const ep = t.episodes[i + (dir === 'next' ? 1 : -1)];
+    if (!ep) return toast(dir === 'next' ? 'That was the last episode' : 'That is the first episode');
+    const site = sitesFor(t).find(s => s.url === req.siteUrl) || { name: req.site, url: req.siteUrl, key: req.site, links: [] };
+    watchOn(t, site, ep);
+  });
+  listen('player-cast', ({ req, pos }) => castPicker(req, pos));
+  listen('player-download', ({ req }) => download(req));
+  listen('player-subtitles', ({ req }) => subtitlePicker(req));
+  listen('error', e => toast(String(e)));
+}
+
+/** Remembers a title opened from the catalog, so the player can find its episodes and ids later. */
+export function remember(t) {
+  const all = pref('titles', {});
+  all[t.id] = { id: t.id, name: t.name, type: t.type, tmdb: t.tmdb, anime: t.anime, poster: t.poster, background: t.background, year: t.year,
+    episodes: (t.episodes || []).map(e => ({ season: e.season, episode: e.episode })) };
+  const keys = Object.keys(all);
+  if (keys.length > 300) delete all[keys[0]];
+  setPref('titles', all);
+}
+
+export { favicon, http };

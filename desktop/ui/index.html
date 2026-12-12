@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AnantPlay</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header id="titlebar">
+    <div class="tb-title"><span class="tb-dot"></span>Anant<b>Play</b></div>
+    <div class="tb-buttons">
+      <button id="tb-min" title="Minimize" aria-label="Minimize">&#xE921;</button>
+      <button id="tb-max" title="Maximize" aria-label="Maximize">&#xE922;</button>
+      <button id="tb-close" title="Close" aria-label="Close">&#xE8BB;</button>
+    </div>
+  </header>
+  <nav id="side"></nav>
+  <main id="main"></main>
+  <div id="modal"></div>
+  <div id="toast"></div>
+  <script type="module" src="js/titlebar.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

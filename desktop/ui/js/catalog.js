@@ -1,0 +1,76 @@
+// Titles, posters and episodes (port of Catalog.java). Movies and series come from Cinemeta (the catalog Stremio
+// uses, no key needed); anime from the Kitsu addon. Everything goes through Rust's http command and is cached.
+import { json } from './api.js';
+
+export const BASE = 'https://v3-cinemeta.strem.io';
+export const KITSU = 'https://anime-kitsu.strem.fun';
+export const GENRES = ['Action', 'Adventure', 'Animation', 'Biography', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family',
+  'Fantasy', 'History', 'Horror', 'Mystery', 'Romance', 'Sci-Fi', 'Sport', 'Thriller', 'War', 'Western'];
+const TTL = 6 * 3600;
+
+/** One title, the shape every view uses. */
+export function title(m, anime = false) {
+  return {
+    id: m.id, type: m.type === 'anime' ? 'series' : (m.type || 'movie'), name: m.name || '', year: String(m.releaseInfo || m.year || '').slice(0, 4),
+    rating: m.imdbRating || '', poster: m.poster || '', background: m.background || '', overview: m.description || '',
+    genres: (m.genres || m.genre || []).join(' · '), runtime: m.runtime || '', tmdb: String(m.moviedb_id || ''), anime: anime || String(m.id).startsWith('kitsu:'),
+    cast: (m.cast || []).slice(0, 8).join(', '), director: (m.director || []).join(', '), country: m.country || '', released: m.released || '',
+    trailer: (m.trailers || []).find(t => t.type === 'Trailer')?.source || '', logo: m.logo || '',
+    episodes: (m.videos || []).filter(v => v.episode != null).map(v => ({ season: v.season ?? 1, episode: v.episode, name: v.name || v.title || '', thumb: v.thumbnail || '', overview: v.overview || v.description || '', released: v.released || '' })),
+  };
+}
+
+/** Not out yet: left out of every list, as on Android. */
+export function unreleased(t) {
+  if (t.released) return new Date(t.released) > new Date();
+  return t.year && Number(t.year) > new Date().getFullYear();
+}
+
+async function list(url) {
+  try {
+    const r = await json(url, { cache: TTL });
+    return (r.metas || []).map(m => title(m, url.startsWith(KITSU))).filter(t => t.name && !unreleased(t));
+  } catch (e) {
+    console.warn(url, e);
+    return [];
+  }
+}
+
+/** A catalog row: type movie/series, genre ('' = popular, 'New' = this year), skip for paging. */
+export function catalog(type, genre = '', skip = 0) {
+  const extra = [];
+  if (genre === 'New') return list(`${BASE}/catalog/${type}/year/genre=${new Date().getFullYear()}${skip ? '&skip=' + skip : ''}.json`);
+  if (genre) extra.push('genre=' + encodeURIComponent(genre));
+  if (skip) extra.push('skip=' + skip);
+  return list(`${BASE}/catalog/${type}/top${extra.length ? '/' + extra.join('&') : ''}.json`);
+}
+
+export function anime(kind = 'trending', skip = 0) {
+  return list(`${KITSU}/catalog/anime/kitsu-anime-${kind}${skip ? '/skip=' + skip : ''}.json`);
+}
+
+export async function search(q) {
+  const e = encodeURIComponent(q);
+  const [m, s, a] = await Promise.all([
+    list(`${BASE}/catalog/movie/top/search=${e}.json`),
+    list(`${BASE}/catalog/series/top/search=${e}.json`),
+    list(`${KITSU}/catalog/anime/kitsu-anime-list/search=${e}.json`),
+  ]);
+  return [...m, ...s, ...a];
+}
+
+export async function meta(t) {
+  const url = t.anime ? `${KITSU}/meta/anime/${t.id}.json` : `${BASE}/meta/${t.type}/${t.id}.json`;
+  try {
+    const r = await json(url, { cache: TTL });
+    return r.meta ? { ...t, ...title(r.meta, t.anime), id: t.id } : t;
+  } catch { return t; }
+}
+
+/** Other ids of an anime (MAL, AniList, AniDB) from its Kitsu id: sites, AniSkip and the trackers need them. */
+export async function animeIds(kitsuId) {
+  try {
+    const id = String(kitsuId).replace('kitsu:', '');
+    return await json(`https://arm.haglund.dev/api/v2/ids?source=kitsu&id=${id}`, { cache: 7 * 86400 });
+  } catch { return {}; }
+}
