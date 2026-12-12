@@ -1,0 +1,51 @@
+// javac -d /tmp/siterank src/me/champdev/weblock/SiteRank.java test/SiteRankTest.java && java -cp /tmp/siterank me.champdev.weblock.SiteRankTest
+package me.champdev.weblock;
+
+import java.util.Arrays;
+
+public class SiteRankTest {
+    static int fails;
+    static final long DAY = 86400, T0 = 1_800_000_000L;
+
+    static void check(String name, Object got, Object want) {
+        if (!got.equals(want)) { fails++; System.out.println("FAIL " + name + ": got " + got + " want " + want); }
+    }
+
+    public static void main(String[] a) {
+        SiteRank r = new SiteRank();
+        for (int i = 0; i < 5; i++) { r.record("good", SiteRank.Outcome.WORKED, 3000, T0 + i); r.record("bad", SiteRank.Outcome.FAILED, 0, T0 + i); }
+        check("working sites rise", r.rank(Arrays.asList("bad", "good"), T0 + DAY), Arrays.asList("good", "bad"));
+        check("rate good", r.rate("good", T0 + DAY), 100);
+        check("rate bad", r.rate("bad", T0 + DAY), 0);
+
+        r = new SiteRank();
+        for (int i = 0; i < 4; i++) { r.record("fast", SiteRank.Outcome.WORKED, 2000, T0 + i); r.record("slow", SiteRank.Outcome.WORKED, 40000, T0 + i); }
+        check("faster wins", r.rank(Arrays.asList("slow", "fast"), T0 + DAY), Arrays.asList("fast", "slow"));
+
+        r = new SiteRank();
+        for (int i = 0; i < 3; i++) { r.record("a", SiteRank.Outcome.WORKED, 5000, T0 + i); r.record("b", SiteRank.Outcome.WORKED, 5000, T0 + i); }
+        r.record("a", SiteRank.Outcome.FAILED, 0, T0 + 100);
+        check("fresh failure drops", r.rank(Arrays.asList("a", "b"), T0 + 200), Arrays.asList("b", "a"));
+
+        r = new SiteRank();
+        for (int i = 0; i < 6; i++) r.record("site", SiteRank.Outcome.FAILED, 0, T0 + i);
+        double before = r.score("site", T0 + DAY);
+        r.record("site", SiteRank.Outcome.WORKED, 4000, T0 + 60 * DAY);
+        r.record("site", SiteRank.Outcome.WORKED, 4000, T0 + 60 * DAY + 10);
+        check("fixed site recovers", r.score("site", T0 + 60 * DAY + 20) > before * 2, true);
+
+        r = new SiteRank();
+        for (int i = 0; i < 20; i++) { r.record("meh", SiteRank.Outcome.WORKED, 20000, T0 + i); r.record("meh", SiteRank.Outcome.FAILED, 0, T0 + i); }
+        check("untried explored", r.rank(Arrays.asList("meh", "new"), T0 + 100), Arrays.asList("new", "meh"));
+
+        r = new SiteRank();
+        r.record("s", SiteRank.Outcome.ABANDONED, 0, T0);
+        check("abandon half", r.sites.get("s").fail, 0.5);
+        SiteRank back = SiteRank.fromText(r.toText());
+        check("round trip", back.sites.get("s").fail, 0.5);
+        check("round trip last", back.sites.get("s").last, T0);
+
+        System.out.println(fails == 0 ? "SiteRankTest: all passed" : "SiteRankTest: " + fails + " failed");
+        if (fails > 0) System.exit(1);
+    }
+}

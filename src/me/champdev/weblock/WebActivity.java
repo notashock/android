@@ -316,6 +316,7 @@ public class WebActivity extends Activity {
             show.tmdb = String.valueOf(getIntent().getStringExtra("tmdb")).replace("null", "");
             show.anime = getIntent().getBooleanExtra("anime", false);
         }
+        startAttempt();
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Home.BG);
@@ -565,6 +566,7 @@ public class WebActivity extends Activity {
     // A stream started on the page: hand it to the native player unless the user turned that off
     // A stream just appeared: look for the page's server list now, while the page is still awake
     void onSeen() {
+        attemptWorked();
         if (!resumed || isFinishing() || !drives()) return;
         // the lists are not emptied here: a site that starts two streams (Bingr) emptied them after the first scan answered, and the
         // second answer came after the player had paused the page. The first answer to this scan replaces them instead (Bridge.servers)
@@ -1126,6 +1128,7 @@ public class WebActivity extends Activity {
         items.add(App.t(R.string.web_reload));
         acts.add(web::reload);
         if (sniffer.has()) { items.add(App.t(R.string.web_play_native)); acts.add(this::playNative); }
+        if (hasNextSite()) { items.add(App.t(R.string.web_next_site)); acts.add(() -> nextSite(false)); }
         boolean nat = App.prefs.getBoolean("native", true);
         items.add(App.t(nat ? R.string.web_native_auto : R.string.web_native_off));
         acts.add(() -> {
@@ -1150,6 +1153,88 @@ public class WebActivity extends Activity {
         new AlertDialog.Builder(this).setTitle(site)
             .setItems(items.toArray(new String[0]), (d, i) -> acts.get(i).run()).show();
         return true;
+    }
+
+    // ---- Site ranking and switching (SiteRank): a catalog title that shows no video moves on to the next best site ----
+
+    /** The next best sites for the title being opened, best first (TitleActivity.watch fills it), for `chainFor`. */
+    static final List<Intent> nextSites = new ArrayList<>();
+    static String chainFor;
+    static int triedSites;
+    static final int MAX_SITES = 5;
+    long attemptStart, attemptDeadline;
+    boolean attemptDone = true, switching;
+    final Runnable attemptCheck = this::checkAttempt;
+
+    static synchronized void recordSite(String key, SiteRank.Outcome o, long ms) {
+        SiteRank r = SiteRank.fromText(App.prefs.getString("siteStats", ""));
+        r.record(key, o, ms, System.currentTimeMillis() / 1000);
+        App.prefs.edit().putString("siteStats", r.toText()).apply();
+    }
+
+    static synchronized SiteRank siteRanks() {
+        return SiteRank.fromText(App.prefs.getString("siteStats", ""));
+    }
+
+    String rankKey() {
+        return Sites.name(Sites.hostOf(siteUrl));
+    }
+
+    /** A catalog title: no video within 30 s (45 s when the site has to search) and the site failed. */
+    void startAttempt() {
+        if (show == null) return;
+        attemptStart = SystemClock.uptimeMillis();
+        attemptDeadline = attemptStart + (pendingQuery != null ? 45000 : 30000);
+        attemptDone = false;
+        App.main.postDelayed(attemptCheck, attemptDeadline - attemptStart);
+    }
+
+    void checkAttempt() {
+        if (attemptDone || isFinishing()) return;
+        long now = SystemClock.uptimeMillis();
+        if (now < attemptDeadline) { App.main.postDelayed(attemptCheck, attemptDeadline - now); return; }
+        attemptDone = true;
+        recordSite(rankKey(), SiteRank.Outcome.FAILED, 0);
+        nextSite(true);
+    }
+
+    /** The page started a video: the site worked, and how fast. */
+    void attemptWorked() {
+        if (attemptDone) return;
+        attemptDone = true;
+        App.main.removeCallbacks(attemptCheck);
+        recordSite(rankKey(), SiteRank.Outcome.WORKED, SystemClock.uptimeMillis() - attemptStart);
+    }
+
+    /** Left before the attempt ended: half a failure, unless it was within 8 s (a change of mind says nothing about the site). */
+    void endAttempt() {
+        App.main.removeCallbacks(attemptCheck);
+        if (attemptDone) return;
+        attemptDone = true;
+        if (SystemClock.uptimeMillis() - attemptStart > 8000) recordSite(rankKey(), SiteRank.Outcome.ABANDONED, 0);
+    }
+
+    // Choosing a server or pressing Play on the page: the limit moves to 45 s after the last press (at most 3 min in all)
+    @Override public void onUserInteraction() {
+        super.onUserInteraction();
+        if (!attemptDone) attemptDeadline = Math.max(attemptDeadline, Math.min(SystemClock.uptimeMillis() + 45000, attemptStart + 180000));
+    }
+
+    boolean hasNextSite() {
+        return show != null && show.id.equals(chainFor) && !nextSites.isEmpty();
+    }
+
+    /** Opens the title on the next best site: by itself after a failure (`auto`, Settings off stops it), or from the menu. */
+    void nextSite(boolean auto) {
+        endAttempt();
+        if (auto && !App.prefs.getBoolean("autoSwitch", true)) { toast(App.t(R.string.web_site_no_video, site)); return; }
+        if (!hasNextSite() || auto && triedSites >= MAX_SITES) { toast(App.t(auto ? R.string.web_site_no_video : R.string.web_no_next_site, site)); return; }
+        Intent next = nextSites.remove(0);
+        triedSites++;
+        toast(App.t(R.string.web_site_next, site, String.valueOf(next.getStringExtra("site"))));
+        switching = true;
+        startActivity(next);
+        finish();
     }
 
     String siteKey() {
@@ -1298,6 +1383,7 @@ public class WebActivity extends Activity {
     // Detach first, drop every callback that points back here, then destroy.
     @Override protected void onDestroy() {
         if (active == this) active = null;
+        endAttempt();
         Warp.route(true);
         App.main.removeCallbacks(capture);
         App.main.removeCallbacks(openingGiveUp);

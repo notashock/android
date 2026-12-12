@@ -2,6 +2,13 @@
 
 Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes.
 
+## 2.32.0
+
+### ✨ New
+- **Sites switch by themselves**: when a site shows no video for a title within 30 s (45 s when it has to search), the title opens on the next best site, up to 5 sites. While you press things on the page (a server, Play) it waits 45 s after your last press, up to 3 minutes.
+- **Next site**: Menu on a site page opens the title on the next best site right away.
+- **Watch on learns**: sites are ordered by how well they worked for you lately: how often they started a video, how fast, and recent failures. Old results fade over a couple of weeks, and rarely tried sites still get a turn now and then. Your own order (hold a site, Move) still comes first.
+
 ## 2.31.0
 
 ### ✨ New
