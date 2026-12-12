@@ -130,7 +130,8 @@ const TOP_FRAME_JS: &str = r#"
     pill.id = '__apnext';
     pill.title = 'This site is not working: open the title on the next best site';
     pill.innerHTML = '⇄ Next site <small>Alt+→</small>';
-    pill.onclick = e => { e.stopPropagation(); fetch('https://anantplay.invalid/switch', { mode: 'no-cors', cache: 'no-store' }).catch(() => {}); };
+    pill.onclick = e => { e.stopPropagation(); if (!e.isTrusted) return; // a real click only: page scripts that click around must not switch sites
+    fetch('https://anantplay.invalid/switch', { mode: 'no-cors', cache: 'no-store' }).catch(() => {}); };
     document.body.appendChild(pill);
     const show = () => {
       if (document.fullscreenElement) return;
