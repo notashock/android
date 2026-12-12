@@ -33,17 +33,33 @@ const ALL_FRAMES_JS: &str = r#"
 "#;
 
 /// Runs in the top frame: keyboard shortcuts of the Android site screen, with nothing drawn over the page.
-/// Esc goes back to AnantPlay (unless a video is full screen), P hands the video to AnantPlayer.
+/// The site is only for playing, not browsing: any way of going back (Esc, Alt+Left, Backspace, the mouse's back
+/// button, or the site's own back arrow calling `history.back()`) closes the window and returns to AnantPlay.
+/// P hands the video to AnantPlayer.
 const TOP_FRAME_JS: &str = r#"
 (() => {
   if (window.top !== window || window.__ap) return;
   window.__ap = true;
-  const go = a => { location.href = 'https://anantplay.invalid/' + a; };
+  let leaving = false;
+  const go = a => { if (a === 'close') { if (leaving) return; leaving = true; } location.href = 'https://anantplay.invalid/' + a; };
+  const typing = t => /INPUT|TEXTAREA|SELECT/.test((t || {}).tagName || '') || (t || {}).isContentEditable;
   document.addEventListener('keydown', e => {
-    if (/INPUT|TEXTAREA/.test((e.target || {}).tagName || '') || (e.target || {}).isContentEditable) return;
-    if (e.key === 'Escape' && !document.fullscreenElement) go('close');
-    if (e.key === 'p' || e.key === 'P') go('play');
+    const back = (e.key === 'Escape' && !document.fullscreenElement) || e.key === 'BrowserBack'
+      || (e.altKey && e.key === 'ArrowLeft') || (e.key === 'Backspace' && !typing(e.target));
+    if (back) { e.preventDefault(); e.stopPropagation(); go('close'); return; }
+    if (!typing(e.target) && (e.key === 'p' || e.key === 'P')) go('play');
   }, true);
+  const mouseBack = e => { if (e.button === 3) { e.preventDefault(); e.stopPropagation(); if (e.type === 'mouseup') go('close'); } };
+  window.addEventListener('mousedown', mouseBack, true);
+  window.addEventListener('mouseup', mouseBack, true);
+  // history.back() from the page (a player's back arrow), or any other step back through history
+  try {
+    navigation.addEventListener('navigate', e => {
+      if (e.navigationType !== 'traverse') return;
+      const cur = navigation.currentEntry ? navigation.currentEntry.index : 0;
+      if (e.destination.index < cur) { if (e.cancelable) e.preventDefault(); go('close'); }
+    });
+  } catch (err) {}
 })();
 "#;
 
@@ -171,7 +187,18 @@ fn on_navigation(app: &AppHandle, u: &url::Url) -> bool {
     if u.host_str() != Some(CONTROL_HOST) {
         // a whole page from an ad host (a redirect) is refused too
         let state = app.state::<AppState>();
-        return !u.host_str().is_some_and(|h| state.blocked(h));
+        if u.host_str().is_some_and(|h| state.blocked(h)) {
+            return false;
+        }
+        // once a video has played, a site's back link up to its home or a parent page means "done watching"
+        let current = state.site.lock().page_url.clone();
+        if state.sniffer.lock().has() && goes_up(&current, u) {
+            log::info!("leaving the video page for {u}: closing the site");
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move { close(&app) });
+            return false;
+        }
+        return true;
     }
     let app = app.clone();
     let action = u.path().trim_matches('/').to_string();
@@ -189,6 +216,33 @@ fn on_navigation(app: &AppHandle, u: &url::Url) -> bool {
         }
     });
     false
+}
+
+/// True when `to` is the same site's home page or a parent folder of `from` (`/tv/show/s1/e2` → `/tv/show`).
+fn goes_up(from: &str, to: &url::Url) -> bool {
+    let Ok(from) = url::Url::parse(from) else { return false };
+    if from.host_str() != to.host_str() {
+        return false;
+    }
+    let (a, b) = (from.path().trim_end_matches('/'), to.path().trim_end_matches('/'));
+    a != b && (b.is_empty() || a.starts_with(&format!("{b}/")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::goes_up;
+    fn up(a: &str, b: &str) -> bool {
+        goes_up(a, &b.parse().unwrap())
+    }
+    #[test]
+    fn back_links() {
+        assert!(up("https://s.to/tv/show/s1/e2", "https://s.to/"));
+        assert!(up("https://s.to/tv/show/s1/e2", "https://s.to/tv/show"));
+        assert!(!up("https://s.to/tv/show/s1/e2", "https://s.to/tv/show/s1/e3"));
+        assert!(!up("https://s.to/tv/show", "https://s.to/tv/show?server=2"));
+        assert!(!up("https://s.to/tv/show", "https://other.to/"));
+        assert!(!up("https://s.to/movie/abc", "https://s.to/movie/abcd"));
+    }
 }
 
 fn eval(app: &AppHandle, js: &str) {
