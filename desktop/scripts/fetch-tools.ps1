@@ -61,8 +61,11 @@ if ($go) {
   New-Item -ItemType Directory -Force $warpDir | Out-Null
   Push-Location (Join-Path (Split-Path -Parent $root) 'warp')
   $env:CGO_ENABLED = '0'; $env:GOOS = 'windows'; $env:GOARCH = 'amd64'
+  # needs Go 1.27 or later on Windows (see warp/goversion_windows.go)
   go build -trimpath -ldflags '-s -w -H windowsgui' -o (Join-Path $warpDir 'warp.exe') .
+  $ok = $LASTEXITCODE -eq 0
   Pop-Location
+  if (-not $ok) { throw 'Building warp.exe failed (Go 1.27 or later is needed: winget upgrade GoLang.Go)' }
 } else {
   Write-Warning 'Go is not installed: WARP will be missing (winget install GoLang.Go)'
 }

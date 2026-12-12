@@ -36,7 +36,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: desktop }
       - uses: actions/setup-go@v5
-        with: { go-version-file: warp/go.mod, cache-dependency-path: warp/go.sum }
+        # the Windows WARP helper needs Go 1.27+ (warp/goversion_windows.go)
+        with: { go-version: '1.27.x', cache-dependency-path: warp/go.sum }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Fetch mpv, uosc, ffmpeg; build warp.exe
