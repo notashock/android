@@ -107,6 +107,7 @@ fn args(state: &AppState, req: &PlayRequest, start: f64, pipe: &str) -> Vec<Stri
         format!("--force-media-title={}{}", req.title, if req.episode.is_empty() { String::new() } else { format!(" · {}", req.episode) }),
         format!("--speed={}", state.store.get("speed").and_then(|v| v.as_f64()).unwrap_or(1.0)),
     ];
+    a.push(format!("--log-file={}", state.store.dir.join("mpv.log").display()));
     if state.store.bool("fullscreen", true) {
         a.push("--fs".into());
     }
@@ -173,7 +174,9 @@ pub fn play(app: &AppHandle, mut req: PlayRequest) -> Result<(), String> {
         req.title = anant_core::util::host_of(&req.url);
     }
     let pipe = pipe_name();
-    let mut cmd = tokio::process::Command::new(mpv_path(app));
+    let mpv = mpv_path(app);
+    log::info!("play {} with {} (start {start:.0}s)", req.url, mpv.display());
+    let mut cmd = tokio::process::Command::new(&mpv);
     cmd.args(args(&state, &req, start, &pipe)).kill_on_drop(true);
     #[cfg(windows)]
     {
@@ -239,7 +242,7 @@ async fn connect(pipe: &str) -> Option<(Box<dyn tokio::io::AsyncRead + Unpin + S
 
 async fn ipc_loop(app: AppHandle, pipe: String, mut rx: mpsc::UnboundedReceiver<String>) {
     let Some((r, mut w)) = connect(&pipe).await else {
-        log::warn!("mpv IPC did not come up");
+        log::warn!("mpv IPC did not come up on {pipe}");
         return;
     };
     for (i, p) in ["time-pos", "duration", "pause", "eof-reached"].iter().enumerate() {
@@ -384,7 +387,7 @@ fn closed(app: &AppHandle, pid: u32) {
 // ---- commands for the UI ----
 
 #[tauri::command]
-pub fn play_stream(app: AppHandle, req: PlayRequest) -> Result<(), String> {
+pub async fn play_stream(app: AppHandle, req: PlayRequest) -> Result<(), String> {
     play(&app, req)
 }
 

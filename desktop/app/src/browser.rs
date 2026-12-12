@@ -73,6 +73,7 @@ const EPISODE_JS: &str = r#"
 
 /// Opens a site (or a title's page on it). The window is reused: one site at a time, like the Android site screen.
 pub fn open(app: &AppHandle, url: &str, ctx: SiteContext) -> Result<(), String> {
+    log::info!("open site {url} (title {:?})", ctx.title);
     let state = app.state::<AppState>();
     {
         let mut c = state.site.lock();
@@ -127,7 +128,10 @@ pub fn open(app: &AppHandle, url: &str, ctx: SiteContext) -> Result<(), String> 
     if warp > 0 {
         b = b.proxy_url(format!("http://127.0.0.1:{warp}").parse().unwrap());
     }
-    let w = b.build().map_err(|e| e.to_string())?;
+    let w = b.build().map_err(|e| {
+        log::error!("site window: {e}");
+        e.to_string()
+    })?;
     #[cfg(windows)]
     {
         let hook_app = app.clone();
@@ -278,6 +282,7 @@ fn schedule_handoff(app: &AppHandle) {
 
 /// Gives the stream to AnantPlayer: names it from the catalog title or the page, and hides the page meanwhile.
 pub fn handoff(app: &AppHandle, hit: Hit) {
+    log::info!("hand-off {} ({} headers)", hit.url, hit.headers.len());
     let state = app.state::<AppState>();
     let subs: Vec<Sub> = {
         let mut s = state.sniffer.lock();
@@ -329,7 +334,7 @@ pub fn handoff(app: &AppHandle, hit: Hit) {
 // ---- commands ----
 
 #[tauri::command]
-pub fn open_site(app: AppHandle, url: String, ctx: Option<SiteContext>) -> Result<(), String> {
+pub async fn open_site(app: AppHandle, url: String, ctx: Option<SiteContext>) -> Result<(), String> {
     let mut ctx = ctx.unwrap_or_default();
     if ctx.site_url.is_empty() {
         ctx.site_url = url.clone();
@@ -341,9 +346,12 @@ pub fn open_site(app: AppHandle, url: String, ctx: Option<SiteContext>) -> Resul
 }
 
 #[tauri::command]
-pub fn close_site(app: AppHandle) {
+pub async fn close_site(app: AppHandle) {
     close(&app);
 }
+
+// Window commands are async on purpose: on Windows a window made (or destroyed) inside a synchronous command
+// deadlocks WebView2 and shows a blank window (Tauri docs, "Create windows in async commands").
 
 #[tauri::command]
 pub fn site_context(state: State<'_, AppState>) -> SiteContext {
@@ -361,8 +369,9 @@ mod hooks {
 
     pub fn install(app: AppHandle, pw: tauri::webview::PlatformWebview) {
         unsafe {
-            if let Err(e) = install_inner(app, pw) {
-                log::error!("WebView2 hooks: {e}");
+            match install_inner(app, pw) {
+                Ok(()) => log::info!("WebView2 request hook installed"),
+                Err(e) => log::error!("WebView2 hooks: {e}"),
             }
         }
     }

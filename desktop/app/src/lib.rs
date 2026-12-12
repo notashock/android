@@ -71,12 +71,43 @@ async fn load_blocklist(app: AppHandle) {
     }
 }
 
+/// Writes `log::` lines to `%LOCALAPPDATA%\AnantPlay\anantplay.log` (and stderr), for bug reports.
+struct FileLog(parking_lot::Mutex<Option<std::fs::File>>);
+impl log::Log for FileLog {
+    fn enabled(&self, m: &log::Metadata) -> bool {
+        m.level() <= log::Level::Info || m.target().starts_with("anantplay")
+    }
+    fn log(&self, r: &log::Record) {
+        if !self.enabled(r.metadata()) {
+            return;
+        }
+        let line = format!("{} {:<5} {}: {}\n", store::now(), r.level(), r.target(), r.args());
+        eprint!("{line}");
+        if let Some(f) = self.0.lock().as_mut() {
+            use std::io::Write;
+            let _ = f.write_all(line.as_bytes());
+        }
+    }
+    fn flush(&self) {}
+}
+
+fn init_log(dir: &std::path::Path) {
+    let _ = std::fs::create_dir_all(dir);
+    let f = std::fs::OpenOptions::new().create(true).write(true).truncate(true).open(dir.join("anantplay.log")).ok();
+    let logger: &'static FileLog = Box::leak(Box::new(FileLog(parking_lot::Mutex::new(f))));
+    if log::set_logger(logger).is_ok() {
+        log::set_max_level(log::LevelFilter::Debug);
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("AnantPlay");
+            init_log(&dir);
+            log::info!("AnantPlay {} starting, data in {}", app.package_info().version, dir.display());
             app.manage(AppState::new(store::Store::open(dir)));
             downloads::load(&app.state::<AppState>());
             let handle = app.handle().clone();

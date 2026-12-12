@@ -91,7 +91,7 @@ fn hms(t: &str) -> Option<f64> {
 }
 
 #[tauri::command]
-pub fn download_start(app: AppHandle, title: String, episode: String, image: String, url: String, headers: BTreeMap<String, String>) -> Result<String, String> {
+pub async fn download_start(app: AppHandle, title: String, episode: String, image: String, url: String, headers: BTreeMap<String, String>) -> Result<String, String> {
     let s = app.state::<AppState>();
     let name = safe_name(&if episode.is_empty() { title.clone() } else { format!("{title} {episode}") });
     let dir = folder(&s);
@@ -228,7 +228,7 @@ pub fn download_remove(app: AppHandle, id: String, delete_file: bool) {
 
 /// Plays a finished download in AnantPlayer, resuming like any other title.
 #[tauri::command]
-pub fn download_play(app: AppHandle, id: String) -> Result<(), String> {
+pub async fn download_play(app: AppHandle, id: String) -> Result<(), String> {
     let d = app.state::<AppState>().downloads.lock().iter().find(|d| d.id == id).cloned().ok_or("Gone")?;
     crate::player::play(&app, crate::player::PlayRequest { url: d.file, title: d.title, episode: d.episode, image: d.image, start: -1.0, ..Default::default() })
 }
