@@ -21,14 +21,62 @@ pub const LABEL: &str = "site";
 const CONTROL_HOST: &str = "anantplay.invalid";
 const AUTOSEARCH: &str = include_str!("autosearch.js");
 
-/// Runs in every frame before the page's own scripts: no pop-up windows, no "are you sure you want to leave" traps.
+/// Runs in every frame before the page's own scripts: the in-page half of the pop-up blocker.
+/// - `window.open` does nothing (pop-ups and pop-unders); new windows are refused in Rust too.
+/// - no "are you sure you want to leave" traps.
+/// - invisible click layers: ad scripts lay a see-through box with a huge z-index over the page or player, so the
+///   first click opens an ad. A click that lands on such a box removes it and is swallowed; the next click reaches
+///   the player. Player's own click layers are left alone (they sit next to a <video>, or hold one).
+/// - links to another website that open a new tab or cover the page are swallowed.
 const ALL_FRAMES_JS: &str = r#"
 (() => {
+  if (window.__apGuard) return;
+  window.__apGuard = true;
   try {
     window.open = function () { return null; };
     window.onbeforeunload = null;
     Object.defineProperty(window, 'onbeforeunload', { set() {}, get() { return null; } });
   } catch (e) {}
+  const base = h => { const p = (h || '').toLowerCase().split('.'); const n = p.length;
+    if (n <= 2) return p.join('.');
+    const two = p[n - 1].length === 2 && /^(co|com|net|org|gov|edu|ac|or|ne|go)$/.test(p[n - 2]);
+    return p.slice(two ? -3 : -2).join('.'); };
+  const here = base(location.hostname);
+  const media = 'video,iframe,canvas,object,embed';
+  const covers = el => { const r = el.getBoundingClientRect(); return r.width * r.height >= innerWidth * innerHeight * 0.4; };
+  const see = el => {
+    const cs = getComputedStyle(el);
+    if (parseFloat(cs.opacity) < 0.1) return false;
+    const bg = cs.backgroundColor.match(/[\d.]+/g);
+    const clearBg = cs.backgroundImage === 'none' && (!bg || (bg.length > 3 && parseFloat(bg[3]) < 0.1));
+    return !(clearBg && !el.innerText.trim() && !el.querySelector('img,svg,picture'));
+  };
+  const zOf = el => { for (let e = el; e && e !== document.body; e = e.parentElement) { const z = parseInt(getComputedStyle(e).zIndex, 10); if (z > 0) return z; } return 0; };
+  const trap = start => {
+    for (let el = start; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+      const pos = getComputedStyle(el).position;
+      if (pos !== 'fixed' && pos !== 'absolute') continue;
+      if (!covers(el) || el.querySelector(media) || see(el)) continue;
+      const parent = el.parentElement;
+      if (parent && parent !== document.body && parent.querySelector('video')) continue; // the player's own layer
+      if (zOf(el) < 1000 && parent !== document.body) continue;
+      return el;
+    }
+    return null;
+  };
+  const offsite = a => { try { return base(new URL(a.href, location.href).hostname) !== here; } catch (e) { return false; } };
+  const guard = e => {
+    if (!e.isTrusted) return;
+    const t = e.target instanceof Element ? e.target : null;
+    if (!t) return;
+    const a = t.closest('a[href]');
+    const layer = trap(t);
+    const badLink = a && offsite(a) && (a.target === '_blank' || covers(a) || (getComputedStyle(a).position === 'fixed'));
+    if (!layer && !badLink) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.type === 'click') { if (layer) layer.remove(); else if (covers(a)) a.remove(); console.info('[AnantPlay] blocked a pop-up click'); }
+  };
+  for (const ev of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'auxclick']) window.addEventListener(ev, guard, true);
 })();
 "#;
 
@@ -188,7 +236,19 @@ fn on_navigation(app: &AppHandle, u: &url::Url) -> bool {
         // a whole page from an ad host (a redirect) is refused too
         let state = app.state::<AppState>();
         if u.host_str().is_some_and(|h| state.blocked(h)) {
+            log::info!("pop-up guard: blocked ad page {u}");
             return false;
+        }
+        // once the page has loaded, a jump to another website is a pop-up redirect (a click hijack, or an ad frame
+        // taking over the page). Loading itself may cross sites (the site's own redirects), and the site's home
+        // address is always fine.
+        {
+            let mut c = state.site.lock();
+            if c.loaded && is_redirect_ad(&c.page_url, &c.site_url, u) {
+                log::info!("pop-up guard: blocked redirect from {} to {u}", c.page_url);
+                return false;
+            }
+            c.loaded = false;
         }
         // once a video has played, a site's back link up to its home or a parent page means "done watching"
         let current = state.site.lock().page_url.clone();
@@ -228,9 +288,29 @@ fn goes_up(from: &str, to: &url::Url) -> bool {
     a != b && (b.is_empty() || a.starts_with(&format!("{b}/")))
 }
 
+/// A navigation to a different website than both the current page and the site the user opened.
+fn is_redirect_ad(page: &str, site: &str, to: &url::Url) -> bool {
+    use anant_core::util::base_domain;
+    let Some(dest) = to.host_str().map(base_domain) else { return false };
+    if !matches!(to.scheme(), "http" | "https") {
+        return false;
+    }
+    let same = |u: &str| url::Url::parse(u).ok().and_then(|u| u.host_str().map(base_domain)).is_some_and(|h| h == dest);
+    !same(page) && !same(site)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::goes_up;
+    use super::{goes_up, is_redirect_ad};
+    #[test]
+    fn redirects() {
+        let ad = |p: &str, s: &str, t: &str| is_redirect_ad(p, s, &t.parse().unwrap());
+        assert!(ad("https://bingr.to/movie/1", "https://bingr.to", "https://win-prize.example/x"));
+        assert!(!ad("https://bingr.to/movie/1", "https://bingr.to", "https://bingr.to/movie/2"));
+        assert!(!ad("https://bingr.to/movie/1", "https://bingr.to", "https://cdn.bingr.to/x"));
+        assert!(!ad("https://mirror.cc/movie/1", "https://bingr.to", "https://bingr.to/"));
+        assert!(!ad("https://bingr.to/movie/1", "https://bingr.to", "about:blank"));
+    }
     fn up(a: &str, b: &str) -> bool {
         goes_up(a, &b.parse().unwrap())
     }
@@ -253,6 +333,7 @@ fn eval(app: &AppHandle, js: &str) {
 
 fn page_loaded(app: &AppHandle, w: &tauri::WebviewWindow) {
     let state = app.state::<AppState>();
+    state.site.lock().loaded = true;
     // a title with no link on this site: type its name into the site's search, then pick the result
     let (q, year) = {
         let c = state.site.lock();

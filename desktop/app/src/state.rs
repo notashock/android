@@ -29,6 +29,9 @@ pub struct SiteContext {
     pub page_title: String,
     #[serde(skip_deserializing)]
     pub page_url: String,
+    /// The current page finished loading: from then on a jump to another website is a pop-up redirect.
+    #[serde(skip)]
+    pub loaded: bool,
 }
 
 pub struct AppState {
