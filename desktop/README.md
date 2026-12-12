@@ -83,7 +83,8 @@ Every time a catalog title opens on a site, the app times it (`app/src/ranking.r
 page starts a video (the sniffer sees a stream), *failed* when nothing plays within 30 s (45 s when it has to
 search; while you click or type on the page the limit moves to 45 s after your last input, up to 3 min),
 and was *abandoned* when you leave after 8 s or more without a video (half a failure). A failed site hands
-the title to the next best site by itself, up to 5 sites (Settings → Switch sites by themselves).
+the title to the next best site by itself, up to 5 sites (Settings → Switch sites by themselves). To switch by
+hand, use the **⇄ Next site** button that shows at the top right of the page while the mouse moves, or **Alt+→**.
 
 Each site keeps decayed successes and failures, an average time-to-video and its failures in a row, saved in
 `%LOCALAPPDATA%\AnantPlay\site-stats.json`. The order of the Watch on list is (`core/src/ranking.rs`):

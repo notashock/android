@@ -187,6 +187,15 @@ export function init(go) {
     toast(`${name} did not work, trying ${next.name} (${c.tried.length + 1}/${MAX_SITES})`);
     watchOn(c.t, next, c.ep, true).catch(e => toast(String(e)));
   });
+  // the page's "Next site" button (or Alt+→): the next best site not tried yet for this title
+  listen('site-switch', () => {
+    const c = chain;
+    if (!c) return;
+    const next = sitesFor(c.t).find(x => !c.tried.includes(x.key));
+    if (!next) return toast(`No other site for ${c.t.name}`);
+    toast(`Trying ${next.name}`);
+    watchOn(c.t, next, c.ep, true).catch(e => toast(String(e)));
+  });
   listen('site-closed', () => { chain = null; });
   listen('site-stats', () => loadScores());
 }

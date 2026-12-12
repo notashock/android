@@ -84,6 +84,12 @@ const ALL_FRAMES_JS: &str = r#"
     try { fetch('https://anantplay.invalid/interact', { mode: 'no-cors', cache: 'no-store' }).catch(() => {}); } catch (err) {} };
   window.addEventListener('pointerdown', busy, true);
   window.addEventListener('keydown', busy, true);
+  // Alt+→: this site isn't it, open the title on the next best site (works inside the player frame too)
+  window.addEventListener('keydown', e => {
+    if (!e.isTrusted || !e.altKey || e.key !== 'ArrowRight') return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    try { fetch('https://anantplay.invalid/switch', { mode: 'no-cors', cache: 'no-store' }).catch(() => {}); } catch (err) {}
+  }, true);
 })();
 "#;
 
@@ -107,6 +113,34 @@ const TOP_FRAME_JS: &str = r#"
   const mouseBack = e => { if (e.button === 3) { e.preventDefault(); e.stopPropagation(); if (e.type === 'mouseup') go('close'); } };
   window.addEventListener('mousedown', mouseBack, true);
   window.addEventListener('mouseup', mouseBack, true);
+  // "Next site" button for catalog titles (window.__apSwitch(true) from page_loaded): a small pill at the top right
+  // that shows while the mouse moves over the page and fades out after 2.5 s, never over a full-screen video
+  let pill = null, hide = 0;
+  window.__apSwitch = on => {
+    if (!on || pill || !document.body) return;
+    const st = document.createElement('style');
+    st.textContent = `#__apnext{position:fixed;top:14px;right:14px;z-index:2147483647;display:flex;align-items:center;gap:8px;
+      padding:8px 14px;border:0;border-radius:20px;background:#13111Ae6;color:#F4F2F7;font:600 13px "Segoe UI",system-ui,sans-serif;
+      box-shadow:0 4px 16px #0008;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .2s}
+      #__apnext.on{opacity:1;pointer-events:auto}#__apnext:hover{background:#FF3B5C}
+      #__apnext small{font-weight:400;opacity:.65}`;
+    document.documentElement.appendChild(st);
+    pill = document.createElement('button');
+    pill.id = '__apnext';
+    pill.title = 'This site is not working: open the title on the next best site';
+    pill.innerHTML = '⇄ Next site <small>Alt+→</small>';
+    pill.onclick = e => { e.stopPropagation(); fetch('https://anantplay.invalid/switch', { mode: 'no-cors', cache: 'no-store' }).catch(() => {}); };
+    document.body.appendChild(pill);
+    const show = () => {
+      if (document.fullscreenElement) return;
+      pill.classList.add('on');
+      clearTimeout(hide);
+      hide = setTimeout(() => { if (!pill.matches(':hover')) pill.classList.remove('on'); }, 2500);
+    };
+    window.addEventListener('mousemove', show, { passive: true });
+    pill.addEventListener('mouseleave', show);
+    show();
+  };
   // history.back() from the page (a player's back arrow), or any other step back through history
   try {
     navigation.addEventListener('navigate', e => {
@@ -351,7 +385,14 @@ fn eval(app: &AppHandle, js: &str) {
 
 fn page_loaded(app: &AppHandle, w: &tauri::WebviewWindow) {
     let state = app.state::<AppState>();
-    state.site.lock().loaded = true;
+    let titled = {
+        let mut c = state.site.lock();
+        c.loaded = true;
+        !c.id.is_empty()
+    };
+    if titled {
+        let _ = w.eval("window.__apSwitch && window.__apSwitch(true)");
+    }
     // a title with no link on this site: type its name into the site's search, then pick the result
     let (q, year) = {
         let c = state.site.lock();
@@ -364,6 +405,17 @@ fn page_loaded(app: &AppHandle, w: &tauri::WebviewWindow) {
             let _ = w.eval(js);
         }
     }
+}
+
+/// "Next site" (the page's button or Alt+→): this site counts as given up on, and the UI opens the next best one.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn switch_site(app: &AppHandle) {
+    if app.state::<AppState>().site.lock().id.is_empty() {
+        return;
+    }
+    log::info!("next site asked for");
+    crate::ranking::end_early(app);
+    let _ = app.emit("site-switch", ());
 }
 
 pub fn close(app: &AppHandle) {
@@ -566,7 +618,12 @@ mod hooks {
                     let host = anant_core::util::host_of(&uri);
                     // the page's "the user is clicking here" ping (ALL_FRAMES_JS): answered locally, never sent out
                     if host == CONTROL_HOST {
-                        crate::ranking::interacted(&app);
+                        if uri.contains("/switch") {
+                            let app = app.clone();
+                            tauri::async_runtime::spawn(async move { switch_site(&app) });
+                        } else {
+                            crate::ranking::interacted(&app);
+                        }
                         let resp = env.CreateWebResourceResponse(None, 204, &HSTRING::from("No Content"), &HSTRING::new())?;
                         args.SetResponse(&resp)?;
                         return Ok(());
