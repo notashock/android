@@ -53,7 +53,8 @@ npx --yes @tauri-apps/cli@2 build           # installers in desktop\target\relea
 ```
 
 GitHub Actions (`.github/workflows/windows-desktop.yml`) does the same on `windows-latest` and uploads
-`AnantPlay_x.y.z_x64-setup.exe` and the `.msi` as build artifacts; pushing a `desktop-vX.Y.Z` tag publishes a release.
+the `AnantPlay_x.y.z_x64_en-US.msi` installer as the run's artifact (the .msi itself, not a zip); pushing a
+`desktop-vX.Y.Z` tag publishes it as a release.
 
 ## What works how (feature map)
 
