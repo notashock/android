@@ -131,6 +131,17 @@ pub fn open(app: &AppHandle, url: &str, ctx: SiteContext) -> Result<(), String> 
         *c = ctx;
         c.page_url = url.to_string();
     }
+    // a catalog title: time this site, so the site order learns from it and a dead site hands over to the next
+    let (title_id, site_key, searching) = {
+        let c = state.site.lock();
+        let key = if c.key.is_empty() { anant_core::util::site_name(&anant_core::util::host_of(&c.site_url)) } else { c.key.clone() };
+        (c.id.clone(), key, !c.search.is_empty())
+    };
+    if title_id.is_empty() {
+        crate::ranking::end_early(app);
+    } else {
+        crate::ranking::begin(app, site_key, searching);
+    }
     *state.sniffer.lock() = anant_core::sniffer::Sniffer::new();
     state.searches.store(0, std::sync::atomic::Ordering::Relaxed);
     let parsed: url::Url = url.parse().map_err(|_| "Not a web address".to_string())?;
@@ -349,6 +360,7 @@ fn page_loaded(app: &AppHandle, w: &tauri::WebviewWindow) {
 }
 
 pub fn close(app: &AppHandle) {
+    crate::ranking::end_early(app);
     if let Some(w) = app.get_webview_window(LABEL) {
         let _ = w.destroy();
     }
@@ -363,6 +375,9 @@ pub fn on_request(app: &AppHandle, url: &str, headers: BTreeMap<String, String>)
         let mut s = state.sniffer.lock();
         s.request(url, &headers, |h| state.blocked(h))
     };
+    if matches!(seen, Seen::Armed | Seen::Added) {
+        crate::ranking::worked(app);
+    }
     match seen {
         Seen::Armed => schedule_handoff(app),
         Seen::ProbeMp4 => {
@@ -373,6 +388,7 @@ pub fn on_request(app: &AppHandle, url: &str, headers: BTreeMap<String, String>)
                 if crate::net::content_length(&state, &url, &headers).await.unwrap_or(0) > WHOLE_MOVIE_BYTES {
                     let seen = state.sniffer.lock().manifest(&url, false, headers, |_| false);
                     if seen == Seen::Armed {
+                        crate::ranking::worked(&app);
                         schedule_handoff(&app);
                     }
                 }

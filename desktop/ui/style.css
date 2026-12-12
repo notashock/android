@@ -106,6 +106,10 @@ h2 small { color: var(--muted); font-weight: 400; font-size: 18px; }
 .site small { color: var(--muted); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .site > div { min-width: 0; flex: 1; }
 .site .badge { color: var(--accent); font-size: 12px; }
+.site .stat { display: block; font-size: 11.5px; margin-top: 2px; }
+.site .stat.good { color: var(--ok); }
+.site .stat.mid { color: #F5B83D; }
+.site .stat.bad { color: var(--muted); }
 .sites-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; padding-right: 40px; }
 
 /* chips */

@@ -55,7 +55,16 @@ function siteCard(s, onclick = () => watch.openSite(s)) {
   const img = h('img', { src: favicon(s.url), onerror: e => e.target.replaceWith(letter) });
   return h('div', { class: 'site', tabindex: 0, onclick, oncontextmenu: e => { e.preventDefault(); siteMenu(s); } }, img,
     h('div', {}, h('b', {}, s.name), h('small', {}, s.tags?.length ? s.tags.join(' · ') : s.url.replace(/^https?:\/\//, '')),
-      s.linked ? h('span', { class: 'badge' }, 'Opens the title') : s.cloudflare ? h('span', { class: 'badge muted' }, 'Human check first') : null));
+      s.linked ? h('span', { class: 'badge' }, 'Opens the title') : s.cloudflare ? h('span', { class: 'badge muted' }, 'Human check first') : null,
+      stat(s)));
+}
+
+/** "Worked 9 of 10 · ~4 s" from what the app learned about the site (watch.scores). */
+function stat(s) {
+  const sc = watch.scores[s.key];
+  if (!sc || sc.rate == null) return null;
+  const secs = sc.avgMs ? ` · ~${Math.max(1, Math.round(sc.avgMs / 1000))} s` : '';
+  return h('span', { class: 'stat ' + (sc.rate >= 70 ? 'good' : sc.rate >= 40 ? 'mid' : 'bad'), title: 'How often this site started a video lately, and how fast' }, `${sc.rate}% worked${secs}`);
 }
 
 function siteMenu(s) {
@@ -273,7 +282,9 @@ const VIEWS = {
       ep = t.episodes.find(e => last && e.season === +last[1] && e.episode === +last[2]) || t.episodes.find(e => e.season === season);
     }
     const lastSite = pref('lastSite:' + t.id, '');
-    const best = sites.find(s => s.url === lastSite) || sites[0];
+    // resume on the last site unless it has been failing lately; else the best-ranked site
+    const last = sites.find(s => s.url === lastSite);
+    const best = last && (watch.scores[last.key]?.score ?? 0.5) >= 0.3 ? last : sites[0];
     const watchBtn = h('button', { class: 'btn primary', onclick: () => best ? watch.watchOn(t, best, ep) : go('settings', 'sources') }, svg('play'), best ? `${hist ? 'Resume' : 'Watch'} on ${best.name}` : 'Add sources to watch');
     m.append(h('div', { class: 'hero', style: { backgroundImage: t.background ? `url("${t.background}")` : '', minHeight: '220px' } }),
       h('div', { class: 'title-page', style: { marginTop: '-160px', position: 'relative' } },
@@ -358,6 +369,8 @@ const VIEWS = {
 
     // Sites and network
     s.append(h('h2', {}, 'Sites and network'));
+    s.append(toggle('autoSwitch', true, 'Switch sites by themselves', 'When a site shows no video within 30 s (45 s if it has to search), the title opens on the next best site, up to 5 sites'));
+    s.append(row('Site ranking', 'The Watch on list learns which sites work and how fast. Forget it and start over', h('button', { class: 'btn small', onclick: async () => { await invoke('site_stats_reset'); await watch.loadSites(); toast('Site ranking reset'); } }, 'Reset')));
     s.append(toggle('adblock', true, 'Block ads, pop-ups and redirects', 'HaGeZi Pro mini + pop-up ads lists, refreshed weekly'));
     s.append(toggle('warp', false, 'Cloudflare WARP', 'For sites your network blocks: only AnantPlay goes through it, no VPN driver', async on => { toast(on ? 'Connecting WARP…' : 'WARP off'); try { await invoke('warp_set', { on }); if (on) toast('WARP on'); } catch (e) { toast('WARP: ' + e); setPref('warp', false); } updateWarpDot(); }));
     s.append(row('WARP DNS', 'Optional DNS servers asked first (your router\'s), comma-separated', h('input', { class: 'text', value: pref('warpDns', ''), onchange: e => setPref('warpDns', e.target.value.trim()) })));
