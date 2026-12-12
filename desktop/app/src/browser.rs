@@ -6,8 +6,8 @@
 //! `with_webview` and register our own handler (see [`hooks`]). Every request goes to the [`Sniffer`]; ad hosts get
 //! an empty 403 instead of the real answer.
 //!
-//! Site pages never get Tauri IPC (the window is not in any capability), so they cannot call the app. The floating
-//! "Play in AnantPlayer" button talks to Rust by navigating to `https://anantplay.invalid/<action>`, which
+//! Site pages never get Tauri IPC (the window is not in any capability), so they cannot call the app. The keyboard
+//! shortcuts (Esc, P) talk to Rust by navigating to `https://anantplay.invalid/<action>`, which
 //! [`on_navigation`] catches and cancels.
 
 use crate::player::{self, PlayRequest, Sub};
@@ -32,30 +32,17 @@ const ALL_FRAMES_JS: &str = r#"
 })();
 "#;
 
-/// Runs in the top frame: the floating AnantPlayer button and the Back / Home bar of the Android site screen.
+/// Runs in the top frame: keyboard shortcuts of the Android site screen, with nothing drawn over the page.
+/// Esc goes back to AnantPlay (unless a video is full screen), P hands the video to AnantPlayer.
 const TOP_FRAME_JS: &str = r#"
 (() => {
   if (window.top !== window || window.__ap) return;
   window.__ap = true;
   const go = a => { location.href = 'https://anantplay.invalid/' + a; };
-  const css = `#__apbar{position:fixed;z-index:2147483647;right:18px;bottom:18px;display:flex;gap:8px;font:600 14px Segoe UI,system-ui,sans-serif}
-    #__apbar button{border:0;border-radius:22px;padding:10px 16px;cursor:pointer;color:#fff;background:#1A1721e6;box-shadow:0 4px 18px #0008}
-    #__apbar button.play{background:#FF3B5C;display:none}#__apbar button.play.on{display:block}`;
-  const mount = () => {
-    if (document.getElementById('__apbar') || !document.body) return;
-    const s = document.createElement('style'); s.textContent = css; document.documentElement.appendChild(s);
-    const bar = document.createElement('div'); bar.id = '__apbar';
-    bar.innerHTML = '<button class="play" title="Play in AnantPlayer (P)">▶ AnantPlayer</button><button data-a="back" title="Back (Alt+Left)">‹ Back</button><button data-a="home" title="Back to AnantPlay (Esc)">⌂ AnantPlay</button>';
-    bar.querySelector('.play').onclick = () => go('play');
-    bar.querySelector('[data-a=back]').onclick = () => history.back();
-    bar.querySelector('[data-a=home]').onclick = () => go('close');
-    document.body.appendChild(bar);
-  };
-  window.__apShow = () => { mount(); const b = document.querySelector('#__apbar .play'); if (b) b.classList.add('on'); };
-  document.addEventListener('DOMContentLoaded', mount);
   document.addEventListener('keydown', e => {
+    if (/INPUT|TEXTAREA/.test((e.target || {}).tagName || '') || (e.target || {}).isContentEditable) return;
     if (e.key === 'Escape' && !document.fullscreenElement) go('close');
-    if ((e.key === 'p' || e.key === 'P') && !/INPUT|TEXTAREA/.test((e.target || {}).tagName || '')) go('play');
+    if (e.key === 'p' || e.key === 'P') go('play');
   }, true);
 })();
 "#;
@@ -212,9 +199,6 @@ fn eval(app: &AppHandle, js: &str) {
 
 fn page_loaded(app: &AppHandle, w: &tauri::WebviewWindow) {
     let state = app.state::<AppState>();
-    if state.sniffer.lock().has() {
-        let _ = w.eval("window.__apShow && window.__apShow()");
-    }
     // a title with no link on this site: type its name into the site's search, then pick the result
     let (q, year) = {
         let c = state.site.lock();
@@ -246,7 +230,6 @@ pub fn on_request(app: &AppHandle, url: &str, headers: BTreeMap<String, String>)
     };
     match seen {
         Seen::Armed => schedule_handoff(app),
-        Seen::Added => eval(app, "window.__apShow && window.__apShow()"),
         Seen::ProbeMp4 => {
             let app = app.clone();
             let url = url.to_string();
@@ -265,15 +248,14 @@ pub fn on_request(app: &AppHandle, url: &str, headers: BTreeMap<String, String>)
 }
 
 fn schedule_handoff(app: &AppHandle) {
-    eval(app, "window.__apShow && window.__apShow()");
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(HANDOFF_DELAY_MS)).await;
         let state = app.state::<AppState>();
         let hit = state.sniffer.lock().found();
-        // AnantPlayer off in Settings: the site's own player plays it, the button stays for a manual hand-off
+        // off by default: the site's own player plays it (P still hands it over); on in Settings: AnantPlayer takes it
         if let Some(h) = hit {
-            if state.store.bool("anantPlayer", true) {
+            if state.store.bool("anantPlayer", false) {
                 handoff(&app, h);
             }
         }

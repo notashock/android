@@ -350,7 +350,7 @@ const VIEWS = {
 
     // Player
     s.append(h('h2', {}, 'Player'));
-    s.append(toggle('anantPlayer', true, 'AnantPlayer', 'Play the video a site starts in the native player. Off: the site plays it, and the ▶ button on the page still hands it over'));
+    s.append(toggle('anantPlayer', false, 'AnantPlayer', 'Hand the video a site starts to the native player. Off: the site plays it in its own player (press P on the page to hand it over anyway)'));
     s.append(toggle('fullscreen', true, 'Start full screen'));
     s.append(toggle('autoSkip', false, 'Skip intros and recaps by themselves', 'Off: the player offers it (press S)'));
     s.append(row('Subtitle language', 'Picked first when a stream has several (ISO 639-2: eng, hin, spa…)', h('input', { class: 'text', value: pref('subLang', 'eng'), onchange: e => setPref('subLang', e.target.value.trim()) })));
