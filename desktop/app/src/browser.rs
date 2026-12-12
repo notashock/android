@@ -77,6 +77,13 @@ const ALL_FRAMES_JS: &str = r#"
     if (e.type === 'click') { if (layer) layer.remove(); else if (covers(a)) a.remove(); console.info('[AnantPlay] blocked a pop-up click'); }
   };
   for (const ev of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'auxclick']) window.addEventListener(ev, guard, true);
+  // tell the app the user is busy on the page (picking a server, pressing play), at most every 5 s, so the site
+  // is not failed and switched away from under their clicks (src/ranking.rs)
+  let pinged = 0;
+  const busy = e => { if (!e.isTrusted || Date.now() - pinged < 5000) return; pinged = Date.now();
+    try { fetch('https://anantplay.invalid/interact', { mode: 'no-cors', cache: 'no-store' }).catch(() => {}); } catch (err) {} };
+  window.addEventListener('pointerdown', busy, true);
+  window.addEventListener('keydown', busy, true);
 })();
 "#;
 
@@ -557,6 +564,13 @@ mod hooks {
                     }
                     let state = app.state::<AppState>();
                     let host = anant_core::util::host_of(&uri);
+                    // the page's "the user is clicking here" ping (ALL_FRAMES_JS): answered locally, never sent out
+                    if host == CONTROL_HOST {
+                        crate::ranking::interacted(&app);
+                        let resp = env.CreateWebResourceResponse(None, 204, &HSTRING::from("No Content"), &HSTRING::new())?;
+                        args.SetResponse(&resp)?;
+                        return Ok(());
+                    }
                     if state.blocked(&host) {
                         let resp = env.CreateWebResourceResponse(None, 403, &HSTRING::from("Blocked"), &HSTRING::new())?;
                         args.SetResponse(&resp)?;

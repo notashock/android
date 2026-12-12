@@ -81,7 +81,8 @@ the `AnantPlay_x.y.z_x64_en-US.msi` installer as the run's artifact (the .msi it
 
 Every time a catalog title opens on a site, the app times it (`app/src/ranking.rs`): the site *worked* when the
 page starts a video (the sniffer sees a stream), *failed* when nothing plays within 30 s (45 s when it has to
-search), and was *abandoned* when you leave after 8 s or more without a video (half a failure). A failed site hands
+search; while you click or type on the page the limit moves to 45 s after your last input, up to 3 min),
+and was *abandoned* when you leave after 8 s or more without a video (half a failure). A failed site hands
 the title to the next best site by itself, up to 5 sites (Settings → Switch sites by themselves).
 
 Each site keeps decayed successes and failures, an average time-to-video and its failures in a row, saved in
