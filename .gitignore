@@ -19,3 +19,9 @@ jni/
 # private extras never go in the public repo
 private/
 .claude/
+
+# desktop (Rust / Tauri)
+desktop/target/
+desktop/app/gen/
+desktop/app/resources/*
+!desktop/app/resources/README.txt
