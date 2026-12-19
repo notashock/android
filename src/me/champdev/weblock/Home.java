@@ -2683,8 +2683,8 @@ public class Home extends Activity {
         tapOnce = this::tapAbout;
         section(App.t(R.string.home_about), R.drawable.ic_info, true);
         secBox.addView(settingRow(R.drawable.ic_language, App.t(R.string.home_about_site), "anantplay.github.io/android", null, v -> openLink("https://anantplay.github.io/android/")));
-        secBox.addView(settingRow(R.drawable.ic_code, App.t(R.string.home_about_source), "github.com/AnantPlay/android", null, v -> openLink("https://github.com/AnantPlay/android")));
-        secBox.addView(settingRow(R.drawable.ic_info, App.t(R.string.home_about_bug), "github.com/AnantPlay/android/issues", null, v -> openLink("https://github.com/AnantPlay/android/issues")));
+        secBox.addView(settingRow(R.drawable.ic_code, App.t(R.string.home_about_source), "github.com/notashock/android", null, v -> openLink("https://github.com/notashock/android")));
+        secBox.addView(settingRow(R.drawable.ic_info, App.t(R.string.home_about_bug), "github.com/notashock/android/issues", null, v -> openLink("https://github.com/notashock/android/issues")));
         TextView about = text(App.t(App.tv ? R.string.home_about_tv : R.string.home_about_phone, ver), sp(12, 11), MUTED, false);
         about.setPadding(u(52, 50), dp(6), dp(14), dp(12));
         about.setVisibility(secOpen ? View.VISIBLE : View.GONE);
