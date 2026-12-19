@@ -84,7 +84,7 @@ final class Pointer {
         dot = new Dot(a, density);
         dot.setVisibility(View.GONE);
         // The mode sticks between sites and app restarts
-        on = App.prefs.getBoolean("pointer", true);
+        on = App.prefs.getBoolean("pointer", false);
         if (on) dot.setVisibility(View.VISIBLE);
         ring = new Ring(a, density, this::switchMode);
         ring.setVisibility(View.GONE);
