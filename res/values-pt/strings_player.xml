@@ -121,7 +121,6 @@
     <string name="player_sub_dub">Legendado / Dublado: %1$s</string>
     <string name="player_home">Início</string>
     <string name="player_site_player">Usar o player do site</string>
-    <string name="player_site_player_toast">AnantPlayer desligado: os vídeos ficam no site. Configurações, Player liga de novo</string>
     <string name="player_more">Mais</string>
     <string name="player_channels">Canais</string>
     <string name="player_more_watch">Mais para assistir</string>

@@ -121,7 +121,6 @@
     <string name="player_sub_dub">सब / डब: %1$s</string>
     <string name="player_home">होम</string>
     <string name="player_site_player">साइट का प्लेयर इस्तेमाल करें</string>
-    <string name="player_site_player_toast">AnantPlayer बंद: वीडियो साइट पर ही चलेंगे। सेटिंग्स, प्लेयर से फिर चालू करें</string>
     <string name="player_more">और</string>
     <string name="player_channels">चैनल</string>
     <string name="player_more_watch">और देखें</string>

@@ -121,7 +121,6 @@
     <string name="player_sub_dub">Subtitulado / Doblado: %1$s</string>
     <string name="player_home">Inicio</string>
     <string name="player_site_player">Usar el reproductor del sitio</string>
-    <string name="player_site_player_toast">AnantPlayer desactivado: los videos se quedan en el sitio. Ajustes, Reproductor lo vuelve a activar</string>
     <string name="player_more">Más</string>
     <string name="player_channels">Canales</string>
     <string name="player_more_watch">Más para ver</string>
