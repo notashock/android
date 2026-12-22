@@ -529,6 +529,8 @@ if (!window.__fpDeep) window.__fpDeep = (sel, root) => {
           const t = this.responseType;
           if (t === '' || t === 'text') sniff(this.responseURL, String(this.responseText).slice(0, 64));
           else if (t === 'arraybuffer' && this.response && this.response.byteLength < 4e6) sniff(this.responseURL, new TextDecoder().decode(new Uint8Array(this.response, 0, 32)));
+          // a player that asks for its playlist as a Blob (then reads it itself)
+          else if (t === 'blob' && this.response && this.response.size < 4e6 && this.response.slice) { const u = this.responseURL; this.response.slice(0, 32).text().then(h => sniff(u, h)).catch(() => { }); }
         } catch (e) { }
       });
       return xo.apply(this, arguments);
@@ -538,6 +540,10 @@ if (!window.__fpDeep) window.__fpDeep = (sel, root) => {
       const p = fo.apply(this, arguments);
       p.then(r => {
         const ct = r.headers.get('content-type') || '', len = +(r.headers.get('content-length') || 0);
+        // the server says what it is ("audio/mpegurl", "application/vnd.apple.mpegurl", "application/dash+xml"): no need to read it.
+        // Before, the "audio" in audio/mpegurl hid those playlists, and a site that served one under a plain address stayed in its own player
+        if (/mpegurl/i.test(ct)) { report(r.url, false); return; }
+        if (/dash\+xml/i.test(ct)) { report(r.url, true); return; }
         if (/video|audio|image|font|css|javascript/i.test(ct) || len > 4e6 || !r.body) return;
         const rd = r.clone().body.getReader();
         rd.read().then(c => { rd.cancel(); if (c.value) sniff(r.url, new TextDecoder().decode(c.value.slice(0, 32))); }).catch(() => { });
@@ -547,6 +553,22 @@ if (!window.__fpDeep) window.__fpDeep = (sel, root) => {
   } catch (e) { }
   };
   if (strict && document.readyState === 'loading') addEventListener('DOMContentLoaded', hook, { once: true }); else hook();
+
+  // A page whose <video> plays a plain file (MP4, WebM, MKV: no playlist goes by, and its address may have no extension at all):
+  // once it has played a few seconds and is long enough to be the film (over 10 minutes, or live), the app takes that address.
+  // A video fed by the page's script (blob:, MediaSource) says nothing here: its playlist was caught above
+  const filesTold = new Set();
+  addEventListener('timeupdate', e => {
+    try {
+      const v = e.target;
+      if (!(v instanceof HTMLVideoElement) || v.currentTime < 2) return;
+      const src = v.currentSrc || v.src || '';
+      if (!/^https?:/i.test(src) || filesTold.has(src) || /\.(m3u8|mpd)(\?|#|$)/i.test(src)) return;
+      if (!(v.duration > 600 || v.duration === Infinity)) return;
+      filesTold.add(src);
+      window.AnantPlay && AnantPlay.file && AnantPlay.file(src, location.href, new URL(src).origin !== location.origin ? location.origin : '');
+    } catch (err) { }
+  }, true);
 
   // An episode in the page's own list: the season first (a <select>, tab or button that says "Season 2" / "S2"), then the entry
   // that says 3 / "Ep 3" / "Episode 3 - Name" (or carries data-episode / data-number 3) among 3+ such entries under one parent

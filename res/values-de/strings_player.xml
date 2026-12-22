@@ -121,7 +121,6 @@
     <string name="player_sub_dub">Untertitel / Synchro: %1$s</string>
     <string name="player_home">Startseite</string>
     <string name="player_site_player">Player der Seite nutzen</string>
-    <string name="player_site_player_toast">AnantPlayer aus: Videos bleiben auf der Seite. Einstellungen, Player schaltet ihn wieder ein</string>
     <string name="player_more">Mehr</string>
     <string name="player_channels">Sender</string>
     <string name="player_more_watch">Mehr zum Ansehen</string>

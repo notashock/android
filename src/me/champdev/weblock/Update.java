@@ -23,7 +23,7 @@ import java.util.function.Consumer;
 
 /** Looks for a newer release on GitHub and installs its APK over this app (same signing key, so Android takes it as an update). */
 final class Update {
-    static final String API = "https://api.github.com/repos/AnantPlay/android/releases?per_page=15";   // newest first
+    static final String API = "https://api.github.com/repos/notashock/android/releases?per_page=30";   // newest first (this fork's own releases)
     static final long EVERY = 3600L * 1000;   // an hour (and at every boot, below)
     static final int HOURLY = 7001, AT_BOOT = 7002;
     private static volatile boolean busy;
@@ -79,6 +79,8 @@ final class Update {
             for (int i = 0; i < all.length(); i++) {
                 JSONObject x = all.getJSONObject(i);
                 if (x.optBoolean("draft") || x.optBoolean("prerelease")) continue;
+                // the same repository also publishes the Windows app (desktop-v0.x tags): only the APK releases (v2.x) count here
+                if (!x.optString("tag_name").matches("v?\\d+(\\.\\d+)*")) continue;
                 if (r == null) r = x;
                 String v = x.getString("tag_name").replaceFirst("^v", "");
                 if (!newer(v, installed())) break;

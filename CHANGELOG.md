@@ -2,6 +2,19 @@
 
 Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes.
 
+## 2.33.0
+
+### ✨ New
+- **AnantPlayer is the default again**: turned back on once for everyone who had switched it off. "Use the site's player" in the player now keeps only that one site on its own player (Menu on that site's page turns AnantPlayer back on there); Settings still turns it off everywhere.
+- **More videos reach AnantPlayer**: playlists a site serves under plain addresses as `audio/mpegurl` or `application/dash+xml`, playlists fetched as a Blob, streams fetched by a site's service worker, and films a page's `<video>` plays as a plain file (MP4, WebM, MKV, also with no extension, over 10 minutes so ads are left out).
+- **A server that refused AnantPlayer gets another try after a day**, instead of staying on the site's player for the whole version.
+- **Playback settings** (player, More): every choice in one list, also when the stream has a single option: quality (with its bitrate), Auto quality mode, highest quality, audio track (with its codec), default audio language, subtitles, speed, zoom, sound boost, servers.
+- **Auto quality mode** (Settings and Playback settings): Adaptive, Always best, or Data saver.
+- **The quality you pick is remembered**: the next videos start in it (or the nearest below), until you pick Auto.
+- **Quality list shows the bitrate** of each choice.
+- **Sites switch sooner**: a site that does not load (no connection to it, or an error page like 502 or 404) moves to the next best site at once, and so does a title whose stream AnantPlayer cannot play, instead of falling back to the site's own player.
+- **TV: the remote drives site pages**: arrows move a highlight between the site's buttons and links, OK presses, and on a video OK pauses and left / right seek. Hold OK 5 s (or Settings, Cursor on sites) for the cursor.
+
 ## 2.32.0
 
 ### ✨ New

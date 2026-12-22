@@ -125,8 +125,13 @@
     <string name="player_sub_dub">Sub / Dub: %1$s</string>
     <string name="player_home">Home</string>
     <string name="player_site_player">Use the site\'s player</string>
-    <string name="player_site_player_toast">AnantPlayer off: videos stay on the site. Settings, Player turns it back on</string>
+    <string name="player_site_player_toast">This site keeps its own player now. The page\'s Menu turns AnantPlayer back on for it</string>
     <string name="player_more">More</string>
+    <string name="player_settings">Playback settings</string>
+    <string name="player_qmode">Auto quality</string>
+    <string name="player_qmode_adaptive">Adaptive (follows the connection)</string>
+    <string name="player_qmode_best">Always best</string>
+    <string name="player_qmode_saver">Data saver</string>
     <string name="player_channels">Channels</string>
     <string name="player_more_watch">More to watch</string>
     <string name="player_auto_up_to">Auto · up to %1$s</string>
