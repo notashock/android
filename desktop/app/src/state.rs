@@ -54,6 +54,8 @@ pub struct AppState {
     /// Self-learning site order, and the site attempt in progress.
     pub ranker: Mutex<anant_core::ranking::Ranker>,
     pub attempt: Mutex<crate::ranking::Attempt>,
+    /// The last real click on the site page, and the website of the link it was on ("" when not a link).
+    pub last_click: Mutex<Option<(std::time::Instant, String)>>,
 }
 
 impl AppState {
@@ -72,6 +74,7 @@ impl AppState {
             warp_child: Mutex::new(None),
             ranker: Mutex::new(Default::default()),
             attempt: Mutex::new(Default::default()),
+            last_click: Mutex::new(None),
         }
     }
 

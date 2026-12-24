@@ -77,6 +77,15 @@ const ALL_FRAMES_JS: &str = r#"
     if (e.type === 'click') { if (layer) layer.remove(); else if (covers(a)) a.remove(); console.info('[AnantPlay] blocked a pop-up click'); }
   };
   for (const ev of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'auxclick']) window.addEventListener(ev, guard, true);
+  // a real click that the guard let through: tell the app, with the link's site if it is a link, so the page it opens on
+  // another website (a site's Watch / Play button that goes to its player's site) is not taken for a pop-up redirect
+  window.addEventListener('click', e => {
+    if (!e.isTrusted || e.defaultPrevented) return;
+    const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
+    let to = '';
+    try { if (a) to = new URL(a.href, location.href).hostname; } catch (err) {}
+    try { fetch('https://anantplay.invalid/clicked?to=' + encodeURIComponent(to), { mode: 'no-cors', cache: 'no-store' }).catch(() => {}); } catch (err) {}
+  }, true);
   // tell the app the user is busy on the page (picking a server, pressing play), at most every 5 s, so the site
   // is not failed and switched away from under their clicks (src/ranking.rs)
   let pinged = 0;
@@ -305,8 +314,13 @@ fn on_navigation(app: &AppHandle, u: &url::Url) -> bool {
         {
             let mut c = state.site.lock();
             if c.loaded && is_redirect_ad(&c.page_url, &c.site_url, u) {
-                log::info!("pop-up guard: blocked redirect from {} to {u}", c.page_url);
-                return false;
+                let click = state.last_click.lock().clone();
+                if clicked_through(click.as_ref().map(|(t, h)| (t.elapsed(), h.as_str())), u) {
+                    log::info!("pop-up guard: allowed {u} (you clicked it)");
+                } else {
+                    log::info!("pop-up guard: blocked redirect from {} to {u}", c.page_url);
+                    return false;
+                }
             }
             c.loaded = false;
         }
@@ -359,9 +373,38 @@ fn is_redirect_ad(page: &str, site: &str, to: &url::Url) -> bool {
     !same(page) && !same(site)
 }
 
+/// A jump to another website right after a real click is the site's own doing when the click was on a link to that
+/// website (within 3 s), or the address looks like a player or title page (within 1.5 s): many sites keep their player
+/// on another domain, and their Watch / Play buttons go there. Ad redirects rarely look like that, and ad hosts are
+/// blocked before this check anyway.
+fn clicked_through(click: Option<(std::time::Duration, &str)>, to: &url::Url) -> bool {
+    use anant_core::util::base_domain;
+    let Some((ago, link)) = click else { return false };
+    let dest = to.host_str().map(base_domain).unwrap_or_default();
+    if !link.is_empty() && base_domain(link) == dest && ago.as_millis() < 3000 {
+        return true;
+    }
+    let player = to.path().to_ascii_lowercase().split('/').any(|p| {
+        matches!(p, "e" | "v" | "embed" | "embed-4" | "player" | "play" | "watch" | "movie" | "movies" | "tv" | "series" | "show" | "episode" | "stream" | "film" | "anime")
+    });
+    player && ago.as_millis() < 1500
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{goes_up, is_redirect_ad};
+    use super::{clicked_through, goes_up, is_redirect_ad};
+    use std::time::Duration;
+    #[test]
+    fn clicks_let_player_pages_through() {
+        let u = |s: &str| -> url::Url { s.parse().unwrap() };
+        let ms = Duration::from_millis;
+        assert!(clicked_through(Some((ms(400), "www.vidhost.to")), &u("https://vidhost.to/anything")));
+        assert!(clicked_through(Some((ms(400), "")), &u("https://player.example/embed/abc")));
+        assert!(clicked_through(Some((ms(400), "")), &u("https://other.site/movie/123-name")));
+        assert!(!clicked_through(Some((ms(400), "")), &u("https://win-prize.example/landing?id=4")));
+        assert!(!clicked_through(Some((ms(5000), "vidhost.to")), &u("https://vidhost.to/x")));
+        assert!(!clicked_through(None, &u("https://player.example/embed/abc")));
+    }
     #[test]
     fn redirects() {
         let ad = |p: &str, s: &str, t: &str| is_redirect_ad(p, s, &t.parse().unwrap());
@@ -629,6 +672,10 @@ mod hooks {
                         if uri.contains("/switch") {
                             let app = app.clone();
                             tauri::async_runtime::spawn(async move { switch_site(&app) });
+                        } else if uri.contains("/clicked") {
+                            let to = url::Url::parse(&uri).ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "to").map(|(_, v)| v.to_string())).unwrap_or_default();
+                            *state.last_click.lock() = Some((std::time::Instant::now(), to));
+                            crate::ranking::interacted(&app);
                         } else {
                             crate::ranking::interacted(&app);
                         }
