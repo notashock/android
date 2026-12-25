@@ -28,18 +28,78 @@ const stack = [];
 
 // ---------------------------------------------------------------- router
 
-export async function go(name, arg, { back = false, refreshOnly = false } = {}) {
-  if (refreshOnly) { if (['home', 'title', 'downloads'].includes(route.name)) return go(route.name, route.arg, { back: true }); return; }
-  if (!back && name !== route.name) stack.push(route);
-  route = { name, arg };
+// Every screen you open goes on a stack, with where it was scrolled to; Back (the ‹ in the title bar, Esc, Alt+←,
+// the mouse's back button) returns to the one before, scrolled where you left it. `back: true` redraws in place
+// (chips, refreshes) without adding a step.
+const sameRoute = (a, b) => a.name === b.name && JSON.stringify(a.arg ?? null) === JSON.stringify(b.arg ?? null);
+let drawing = 0;
+
+export async function go(name, arg, { back = false, refreshOnly = false, scroll = 0 } = {}) {
+  if (refreshOnly) {
+    if (['home', 'title', 'downloads'].includes(route.name)) return go(route.name, route.arg, { back: true, scroll: main().scrollTop });
+    return;
+  }
+  const next = { name, arg };
+  if (!back && !sameRoute(next, route)) {
+    stack.push({ ...route, scroll: main().scrollTop });
+    if (stack.length > 50) stack.shift();
+  }
+  route = next;
   document.querySelectorAll('.nav[data-route]').forEach(b => b.classList.toggle('on', b.dataset.route === name));
+  window.dispatchEvent(new CustomEvent('ap-nav', { detail: { canBack: stack.length > 0 } }));
   const m = main();
+  const n = ++drawing;
   m.replaceChildren(h('div', { class: 'spinner' }));
+  m.style.scrollBehavior = 'auto';
   m.scrollTop = 0;
   try { await (VIEWS[name] || VIEWS.home)(arg); }
   catch (e) { console.error(e); m.replaceChildren(h('div', { class: 'empty' }, 'Something went wrong: ' + e)); }
+  if (n === drawing && scroll) m.scrollTop = scroll;
+  m.style.scrollBehavior = '';
 }
-function goBack() { const r = stack.pop(); if (r) go(r.name, r.arg, { back: true }); }
+export function goBack() {
+  if ($('#modal').classList.contains('on')) return closeModal();
+  const r = stack.pop();
+  if (r) go(r.name, r.arg, { back: true, scroll: r.scroll || 0 });
+  else window.dispatchEvent(new CustomEvent('ap-nav', { detail: { canBack: false } }));
+}
+
+// ---------------------------------------------------------------- scrollers
+// Scroll bars are hidden everywhere, so a row of posters or chips that is wider than the window gets fades at its
+// cut-off edges, ‹ › buttons on hover, and the mouse wheel scrolls it sideways.
+function scroller(el) {
+  if (el.__scroller) return;
+  el.__scroller = true;
+  const wrap = h('div', { class: 'scroller' + (el.classList.contains('chips') ? ' for-chips' : '') });
+  el.replaceWith(wrap);
+  const left = h('button', { class: 'nudge left', title: 'Scroll left', tabindex: -1, onclick: () => el.scrollBy({ left: -el.clientWidth * 0.8, behavior: 'smooth' }) }, '‹');
+  const right = h('button', { class: 'nudge right', title: 'Scroll right', tabindex: -1, onclick: () => el.scrollBy({ left: el.clientWidth * 0.8, behavior: 'smooth' }) }, '›');
+  wrap.append(el, left, right);
+  const update = () => {
+    const max = el.scrollWidth - el.clientWidth;
+    wrap.classList.toggle('more-left', el.scrollLeft > 4);
+    wrap.classList.toggle('more-right', el.scrollLeft < max - 4);
+  };
+  el.addEventListener('scroll', update, { passive: true });
+  wrap.addEventListener('wheel', e => {   // on the wrapper, so it works over the ‹ › buttons too
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || el.scrollWidth <= el.clientWidth) return;
+    const max = el.scrollWidth - el.clientWidth;
+    if ((e.deltaY < 0 && el.scrollLeft <= 0) || (e.deltaY > 0 && el.scrollLeft >= max)) return;   // at the end: the page scrolls on
+    e.preventDefault();
+    el.scrollLeft += e.deltaY;
+  }, { passive: false });
+  const on = el.querySelector('.chip.on');   // a redrawn chip row opens on the picked chip, not at the start
+  if (on && on.offsetLeft + on.offsetWidth > el.clientWidth) {
+    el.style.scrollBehavior = 'auto';
+    el.scrollLeft = on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2;
+    el.style.scrollBehavior = '';
+  }
+  new ResizeObserver(update).observe(el);
+  new MutationObserver(update).observe(el, { childList: true });
+  update();
+}
+new MutationObserver(() => document.querySelectorAll('#main .row, #main .chips').forEach(scroller))
+  .observe(document.getElementById('main'), { childList: true, subtree: true });
 
 // ---------------------------------------------------------------- cards
 
@@ -526,9 +586,10 @@ async function start() {
   listen('downloads', () => route.name === 'downloads' && go('downloads', null, { back: true }));
   listen('warp', updateWarpDot);
   listen('site-closed', () => go(null, null, { refreshOnly: true }));
+  window.addEventListener('ap-back', goBack);
   document.addEventListener('keydown', e => {
-    if ((e.key === 'Escape' || (e.altKey && e.key === 'ArrowLeft') || e.key === 'BrowserBack') && !$('#modal').classList.contains('on')) goBack();
-    if (e.key === 'Escape') closeModal();
+    const typing = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName);
+    if (e.key === 'Escape' || (e.altKey && e.key === 'ArrowLeft') || e.key === 'BrowserBack' || (e.key === 'Backspace' && !typing)) { e.preventDefault(); goBack(); }
     if (e.ctrlKey && e.key === 'f') { e.preventDefault(); go('search'); }
   });
   document.addEventListener('mouseup', e => { if (e.button === 3) goBack(); });
