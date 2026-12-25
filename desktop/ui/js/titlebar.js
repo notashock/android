@@ -13,10 +13,15 @@ document.getElementById('tb-min').onclick = () => win.minimize();
 max.onclick = () => win.toggleMaximize();
 document.getElementById('tb-close').onclick = () => win.close();
 
+// Back: app.js keeps the screens' stack, and tells us whether there is a screen to go back to
+const back = document.getElementById('tb-back');
+back.onclick = () => window.dispatchEvent(new CustomEvent('ap-back'));
+window.addEventListener('ap-nav', e => { back.disabled = !e.detail.canBack; });
+
 const fail = e => console.error('title bar:', e);
 
 bar.addEventListener('mousedown', async e => {
-  if (e.button !== 0 || e.target.closest('button')) return;
+  if (e.button !== 0 || e.target.closest('button')) return;   // the buttons (Back, minimize, …) are not drag handles
   e.preventDefault();
   if (e.detail === 2) return win.toggleMaximize().catch(fail);
   if (e.detail !== 1) return;

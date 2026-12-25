@@ -17,13 +17,17 @@
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 15px/1.4 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; overflow: hidden; user-select: none; }
 button, input, select { font: inherit; color: inherit; }
 a { color: inherit; }
-::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: #ffffff22; border-radius: 10px; }
-::-webkit-scrollbar-track { background: transparent; }
+/* no scroll bars anywhere: the wheel, touchpad and keys still scroll; wide rows get ‹ › buttons (app.js, scroller) */
+* { scrollbar-width: none; }
+::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
 /* ---- title bar (the window has no system frame: decorations off in tauri.conf.json) ---- */
 #titlebar { position: fixed; inset: 0 0 auto 0; height: var(--tb); display: flex; align-items: center; background: var(--panel); z-index: 40; }
-.tb-title { flex: 1; height: 100%; display: flex; align-items: center; gap: 8px; padding-left: 14px; font-size: 12.5px; font-weight: 600; color: var(--muted); letter-spacing: .2px; }
+#tb-back { width: 44px; height: 100%; border: 0; background: transparent; color: var(--text); font: 11px "Segoe Fluent Icons", "Segoe MDL2 Assets"; transition: background .1s, opacity .15s; }
+#tb-back:hover:not(:disabled) { background: #ffffff14; }
+#tb-back:active:not(:disabled) { background: #ffffff0c; }
+#tb-back:disabled { opacity: .3; }
+.tb-title { flex: 1; height: 100%; display: flex; align-items: center; gap: 8px; padding-left: 4px; font-size: 12.5px; font-weight: 600; color: var(--muted); letter-spacing: .2px; }
 .tb-title b { color: var(--accent); font-weight: 600; margin-left: -8px; }
 .tb-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px #ff3b5c88; }
 .tb-buttons { display: flex; height: 100%; }
@@ -112,10 +116,31 @@ h2 small { color: var(--muted); font-weight: 400; font-size: 18px; }
 .site .stat.bad { color: var(--muted); }
 .sites-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; padding-right: 40px; }
 
-/* chips */
-.chips { display: flex; gap: 12px; overflow-x: auto; padding: 4px 40px 10px 2px; margin: 18px 0 8px; }
-.chip { flex: 0 0 auto; border: 0; border-radius: 30px; padding: 10px 22px; background: var(--card); cursor: pointer; font-size: 17px; }
-.chip.on { background: #fff; color: #111; }
+/* chips: compact pills, the picked one in the accent colour */
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 4px 40px 6px 2px; margin: 0; }
+.chip { flex: 0 0 auto; height: 36px; border: 1px solid #ffffff14; border-radius: 18px; padding: 0 16px; background: #ffffff0a;
+  color: var(--muted); cursor: pointer; font-size: 14px; font-weight: 600; letter-spacing: .1px; white-space: nowrap;
+  transition: background .15s, color .15s, border-color .15s, box-shadow .15s; }
+.chip:hover { background: #ffffff17; color: var(--text); border-color: #ffffff26; }
+.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chip.on { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 4px 14px #ff3b5c40; }
+.chip.on:hover { background: #ff5572; }
+.scroller.for-chips { margin: 18px 0 10px; }
+.scroller.for-chips + .scroller.for-chips { margin-top: 0; }
+
+/* horizontal scrollers (rows of posters, chips): fades where the row is cut off, ‹ › on hover */
+.scroller { position: relative; }
+.scroller > .row, .scroller > .chips { scroll-behavior: smooth; }
+.scroller.more-right > :first-child { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 90px), transparent); }
+.scroller.more-left > :first-child { -webkit-mask-image: linear-gradient(90deg, transparent, #000 70px); }
+.scroller.more-left.more-right > :first-child { -webkit-mask-image: linear-gradient(90deg, transparent, #000 70px, #000 calc(100% - 90px), transparent); }
+.nudge { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 50%; border: 1px solid #ffffff1f;
+  background: #1A1721ee; color: var(--text); font: 600 24px/1 "Segoe UI", system-ui, sans-serif; padding: 0 0 3px; cursor: pointer;
+  box-shadow: 0 4px 16px #0009; opacity: 0; pointer-events: none; transition: opacity .15s, background .15s; z-index: 2; }
+.nudge.left { left: 4px; } .nudge.right { right: 16px; }
+.for-chips .nudge { width: 32px; height: 32px; font-size: 20px; margin-top: -2px; }
+.scroller.more-left:hover .nudge.left, .scroller.more-right:hover .nudge.right { opacity: 1; pointer-events: auto; }
+.nudge:hover { background: var(--accent); border-color: var(--accent); }
 
 /* title page */
 .title-page { display: flex; gap: 36px; }
