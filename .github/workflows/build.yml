@@ -128,9 +128,17 @@ jobs:
       - name: Test
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          # avdmanager and the emulator do not agree on the default folder
+          export ANDROID_AVD_HOME="$HOME/avd"; mkdir -p "$ANDROID_AVD_HOME" emulator-out
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n test -k "system-images;android-34;google_apis;x86_64" -d pixel_6
-          emulator -avd test -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
-          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          emulator -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -memory 4096 > emulator-out/emulator.log 2>&1 &
+          EMU=$!
+          for _ in $(seq 150); do
+            [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            kill -0 $EMU 2>/dev/null || break
+            sleep 2
+          done
+          [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { tail -40 emulator-out/emulator.log; echo "::error::the emulator did not start"; exit 1; }
           scripts/emulator-test.sh
       - uses: actions/upload-artifact@v4
         if: always()
