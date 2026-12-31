@@ -15,11 +15,21 @@ New-Item -ItemType Directory -Force $res, $tmp | Out-Null
 $headers = @{ 'User-Agent' = 'anantplay-build' }
 if ($env:GITHUB_TOKEN) { $headers['Authorization'] = "Bearer $env:GITHUB_TOKEN" }
 
+# The newest release that has the file: a release just published may still be waiting for its files, so older ones are tried next
 function Latest-Asset($repo, $pattern) {
-  $rel = Invoke-RestMethod -Headers $headers "https://api.github.com/repos/$repo/releases/latest"
-  $a = $rel.assets | Where-Object { $_.name -match $pattern } | Select-Object -First 1
-  if (-not $a) { throw "No asset like $pattern in $repo $($rel.tag_name)" }
-  Write-Host "  $repo $($rel.tag_name): $($a.name)"
+  $latest = Invoke-RestMethod -Headers $headers "https://api.github.com/repos/$repo/releases/latest"
+  $a = $latest.assets | Where-Object { $_.name -match $pattern } | Select-Object -First 1
+  $tag = $latest.tag_name
+  if (-not $a) {
+    $recent = Invoke-RestMethod -Headers $headers "https://api.github.com/repos/$repo/releases?per_page=20"
+    foreach ($rel in $recent) {
+      if ($rel.prerelease) { continue }
+      $a = $rel.assets | Where-Object { $_.name -match $pattern } | Select-Object -First 1
+      if ($a) { $tag = $rel.tag_name; break }
+    }
+  }
+  if (-not $a) { throw "No asset like $pattern in the recent releases of $repo" }
+  Write-Host "  $repo ${tag}: $($a.name)"
   return $a.browser_download_url
 }
 function Get-File($url, $name) {
@@ -50,7 +60,7 @@ Copy-Item (Join-Path $root 'player\uosc.conf') (Join-Path $conf 'script-opts') -
 Write-Host 'ffmpeg'
 $ffDir = Join-Path $res 'ffmpeg'
 New-Item -ItemType Directory -Force $ffDir | Out-Null
-$zip = Get-File (Latest-Asset 'BtbN/FFmpeg-Builds' '^ffmpeg-master-latest-win64-gpl\.zip$') 'ffmpeg.zip'
+$zip = Get-File (Latest-Asset 'BtbN/FFmpeg-Builds' '^ffmpeg-(master-latest|N-\d+-g[0-9a-f]+)-win64-gpl\.zip$') 'ffmpeg.zip'
 Expand-Archive -Force $zip (Join-Path $tmp 'ffmpeg')
 Copy-Item (Get-ChildItem -Recurse (Join-Path $tmp 'ffmpeg') -Filter ffmpeg.exe | Select-Object -First 1).FullName $ffDir -Force
 
