@@ -268,6 +268,7 @@ public class SearchActivity extends Home {
     /** Looks through your channels, sites and matches off the main thread (there can be thousands), then draws. */
     void showResults() {
         final String q = query.trim();
+        if (q.length() < 2) { groups.clear(); localFor = titlesFor = ""; }
         if (q.length() < 2 || q.equals(localFor)) { draw(); return; }
         if (!q.equals(titlesFor)) groups.clear();
         localFor = "";
