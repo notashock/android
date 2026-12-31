@@ -67,3 +67,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ steps.msi.outputs.path }}
+          make_latest: 'false'   # "Latest" stays on the Android release: releases/latest/download/AnantPlay-*.apk point there
