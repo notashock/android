@@ -1499,57 +1499,63 @@ public class Home extends Activity {
 
     static boolean localDown;   // the language lists could not be reached: open on New until the app restarts
 
-    /** Two rows of chips, used together: the languages (All first), and under them the genres (All first; New when no language is picked). */
+    /** One line of filters, used together: the language on a button that opens the list, then the genres (All first; New when no language is picked). */
     View genreChips(String type) {
         String lang = pickedLang(), picked = genres.getOrDefault(tab, "");
-        List<String> first = new ArrayList<>(), second = new ArrayList<>();
-        String[] own = Catalog.languages(App.region());
-        if (own.length > 0) first.add("");
-        for (String l : own) first.add(l);
-        second.add("");
-        if (lang.isEmpty()) second.add(Catalog.NEW);   // a language's page has its own New row
-        second.addAll(java.util.Arrays.asList(Catalog.GENRES));   // Cinemeta's own keys, as they are
-        LinearLayout rows = new LinearLayout(this);
-        rows.setOrientation(LinearLayout.VERTICAL);
-        rows.setClipChildren(false);
-        rows.setClipToPadding(false);
-        if (!first.isEmpty()) rows.addView(chipRow(first, lang, true, u(12, 6), u(2, 2)));
-        rows.addView(chipRow(second, picked, false, first.isEmpty() ? u(12, 6) : u(6, 4), u(6, 4)));
-        return rows;
-    }
-
-    /** One row of chips. `language`: the row of languages (a pick there keeps the genre), else the row of genres. */
-    View chipRow(List<String> all, String now, boolean language, int top, int bottom) {
-        LinearLayout chips = new LinearLayout(this);
-        chips.setClipChildren(false);
-        for (String g : all) {
-            String key = (language ? "l:" : "g:") + g;   // which chip the remote returns to after the screen is drawn again
-            TextView c = chip(v -> {
-                if (language) { langs.put(tab, g); if (genres.getOrDefault(tab, "").equals(Catalog.NEW)) genres.remove(tab); }
-                else genres.put(tab, g);
-                focusGenre = key;
-                build();
-            });
-            c.setText(g.isEmpty() ? App.t(R.string.home_all) : g.equals(Catalog.NEW) ? App.t(R.string.home_new) : g);
-            c.setTextColor(g.equals(now) ? BG : TEXT);
-            c.setBackground(rounded(g.equals(now) ? TEXT : CARD, dp(22)));
-            focusable(c, dp(22));
-            if (App.tv && key.equals(focusGenre)) { focusGenre = null; c.post(c::requestFocus); }
+        List<String> own = new ArrayList<>(java.util.Arrays.asList(Catalog.languages(App.region()))), all = new ArrayList<>();
+        all.add("");
+        if (lang.isEmpty()) all.add(Catalog.NEW);   // a language's page has its own New row
+        all.addAll(java.util.Arrays.asList(Catalog.GENRES));   // Cinemeta's own keys, as they are
+        List<String> names = new ArrayList<>();
+        for (String g : all) names.add(g.isEmpty() ? App.t(R.string.home_all) : g.equals(Catalog.NEW) ? App.t(R.string.home_new) : g);
+        LinearLayout holder = new LinearLayout(this);
+        holder.setOrientation(LinearLayout.VERTICAL);
+        holder.setClipChildren(false);
+        holder.setClipToPadding(false);
+        holder.setPadding(0, u(10, 6), 0, 0);
+        LinearLayout chips = row(holder);
+        if (!own.isEmpty()) {
+            own.add(0, "");
+            List<String> shown = new ArrayList<>(own);
+            shown.set(0, App.t(R.string.home_all));
+            TextView c = facet(lang.isEmpty() ? App.t(R.string.filter_language) : lang, R.drawable.ic_down, !lang.isEmpty(), v ->
+                pickFrom(App.t(R.string.filter_language), shown, null, own.indexOf(lang), i -> {
+                    langs.put(tab, own.get(i));
+                    if (genres.getOrDefault(tab, "").equals(Catalog.NEW)) genres.remove(tab);
+                    focusGenre = "l:";
+                    build();
+                }));
+            keepRemote(c, "l:");
             chips.addView(c);
         }
-        HorizontalScrollView sc = new HorizontalScrollView(this);
-        sc.setHorizontalScrollBarEnabled(false);
-        sc.setClipToPadding(false);
-        sc.setClipChildren(false);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(-slack, 0, -slack, 0);
-        sc.setLayoutParams(lp);
-        sc.setPadding(slack, top, slack, bottom);
-        sc.addView(chips);
-        return sc;
+        java.util.function.IntConsumer pick = i -> { genres.put(tab, all.get(i)); focusGenre = "g:" + all.get(i); build(); };
+        chips.addView(facet(App.t(R.string.filter_genre), R.drawable.ic_grid, false, v -> pickFrom(App.t(R.string.filter_genre), names, null, all.indexOf(picked), pick)));
+        for (int i = 0; i < all.size(); i++) {
+            final int n = i;
+            TextView c = chip(v -> pick.accept(n));
+            c.setText(names.get(i));
+            dress(c, all.get(i).equals(picked));
+            keepRemote(c, "g:" + all.get(i));   // the chip the remote returns to after the screen is drawn again
+            chips.addView(c);
+            if (all.get(i).equals(picked) && i > 0) inView(c);
+        }
+        return holder;
     }
 
-    /** Adds one page of posters to the grid; the next one (or more, for small pages) follows as the page is scrolled (nextPage). `id` drops answers for a screen that was rebuilt. */
+    /** After the screen is drawn again the remote is back on the filter it pressed. */
+    void keepRemote(View c, String key) {
+        if (App.tv && key.equals(focusGenre)) { focusGenre = null; c.post(c::requestFocus); }
+    }
+
+    /** Scrolls a chip's row so that the chip, far along it, is on the screen. */
+    void inView(View c) {
+        c.post(() -> {
+            if (!(c.getParent() instanceof View) || !(c.getParent().getParent() instanceof HorizontalScrollView)) return;
+            HorizontalScrollView hs = (HorizontalScrollView) c.getParent().getParent();
+            if (c.getRight() + 2 * slack > hs.getScrollX() + hs.getWidth() || c.getLeft() < hs.getScrollX()) hs.scrollTo(Math.max(0, c.getLeft() - hs.getWidth() / 3), 0);
+        });
+    }
+
     void loadPage(String type, String genre, int skip, LinearLayout holder, Grid grid, int id) {
         String extra = genre.startsWith(Aio.ROW) || genre.startsWith(Catalog.BRAND) ? genre + (skip == 0 ? "" : "&skip=" + skip)   // the setup's own list, a brand's whole list
             : (genre.isEmpty() ? "" : "genre=" + genre) + (genre.isEmpty() || skip == 0 ? "" : "&") + (skip == 0 ? "" : "skip=" + skip);
@@ -1976,9 +1982,8 @@ public class Home extends Activity {
             boolean on = k.equals(matureView);
             TextView c = chip(v -> { matureView = k; focusGenre = key; build(); });
             c.setText(App.t(names[i]));
-            c.setTextColor(on ? BG : TEXT);
-            c.setBackground(rounded(on ? TEXT : CARD, dp(22)));
-            if (App.tv && key.equals(focusGenre)) { focusGenre = null; c.post(c::requestFocus); }
+            dress(c, on);
+            keepRemote(c, key);
             views.addView(c);
         }
         col.addView(views);
@@ -3402,6 +3407,118 @@ public class Home extends Activity {
         focusable(t, dp(22));
         t.setOnClickListener(click);
         return t;
+    }
+
+    /** A choice in a row of filters: the picked one is a white pill, the others plain words, so a long row stays quiet. */
+    void dress(TextView c, boolean on) {
+        c.setTextColor(on ? BG : MUTED);
+        for (android.graphics.drawable.Drawable d : c.getCompoundDrawablesRelative()) if (d != null) d.setTint(on ? BG : MUTED);
+        c.setSelected(on);   // a screen reader says which one is picked
+        c.setBackground(rounded(on ? TEXT : 0, dp(22)));
+        ((LinearLayout.LayoutParams) c.getLayoutParams()).rightMargin = u(4, 2);
+    }
+
+    /** A filter that opens its whole list (pickFrom): a button with an edge, so it does not read as one more choice. `on`: something is picked in it. */
+    TextView facet(String label, int icon, boolean on, View.OnClickListener click) {
+        TextView t = chip(click);
+        t.setText(label);
+        android.graphics.drawable.Drawable d = getDrawable(icon).mutate();
+        int size = u(18, 16);
+        d.setBounds(0, 0, size, size);
+        d.setTint(MUTED);
+        boolean after = icon == R.drawable.ic_down;
+        t.setCompoundDrawablesRelative(after ? null : d, null, after ? d : null, null);
+        t.setCompoundDrawablePadding(dp(7));
+        faceted(t, on);
+        focusable(t, dp(14));
+        return t;
+    }
+
+    void faceted(TextView t, boolean on) {
+        GradientDrawable box = rounded(CARD, dp(14));
+        box.setStroke(dp(1), on ? 0x99FFFFFF : 0x1FFFFFFF);
+        t.setBackground(box);
+    }
+
+    /** The whole list of a filter in a dialog, two across on a phone, four on a TV; `counts` (or null): how many each choice has. */
+    void pickFrom(String title, List<String> names, List<Integer> counts, int now, java.util.function.IntConsumer pick) {
+        List<Integer> shown = new ArrayList<>();
+        for (int i = 0; i < names.size(); i++) shown.add(i);
+        android.widget.GridView grid = new android.widget.GridView(this);
+        android.widget.BaseAdapter list = new android.widget.BaseAdapter() {
+            @Override public int getCount() { return shown.size(); }
+
+            @Override public Object getItem(int i) { return names.get(shown.get(i)); }
+
+            @Override public long getItemId(int i) { return shown.get(i); }
+
+            @Override public View getView(int i, View old, android.view.ViewGroup parent) {
+                TextView t = old instanceof TextView ? (TextView) old : text("", sp(15, 14), TEXT, true);
+                int at = shown.get(i), n = counts == null ? 0 : counts.get(at);
+                boolean on = at == now;
+                android.text.SpannableString s = new android.text.SpannableString(names.get(at) + (n > 0 ? "  " + n : ""));
+                s.setSpan(new android.text.style.RelativeSizeSpan(0.82f), names.get(at).length(), s.length(), 0);
+                if (!on) s.setSpan(new android.text.style.ForegroundColorSpan(MUTED), names.get(at).length(), s.length(), 0);
+                t.setText(s);
+                t.setSingleLine();
+                t.setEllipsize(TextUtils.TruncateAt.END);
+                t.setGravity(Gravity.CENTER_VERTICAL);
+                t.setPadding(dp(14), 0, dp(10), 0);
+                t.setTextColor(on ? BG : TEXT);
+                t.setBackground(rounded(on ? TEXT : CARD_HI, dp(12)));
+                t.setSelected(on);
+                t.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, dp(46)));
+                return t;
+            }
+        };
+        grid.setAdapter(list);
+        grid.setNumColumns(App.tv ? 4 : 2);
+        grid.setHorizontalSpacing(dp(8));
+        grid.setVerticalSpacing(dp(8));
+        grid.setClipToPadding(false);
+        grid.setPadding(dp(20), dp(14), dp(20), dp(8));
+        GradientDrawable ring = rounded(0, dp(12));
+        ring.setStroke(dp(3), Color.WHITE);
+        StateListDrawable sel = new StateListDrawable();
+        sel.addState(new int[]{android.R.attr.state_focused}, ring);
+        sel.addState(new int[0], new android.graphics.drawable.ColorDrawable(0));
+        grid.setSelector(sel);
+        grid.setDrawSelectorOnTop(true);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        if (!App.tv && names.size() > 40) {   // a phone types faster than it scrolls; a remote does not
+            EditText find = new EditText(this);
+            find.setHint(R.string.filter_find);
+            find.setSingleLine();
+            find.setTextColor(TEXT);
+            find.setHintTextColor(MUTED);
+            find.setTextSize(15);
+            find.setBackground(rounded(CARD_HI, dp(12)));
+            find.setPadding(dp(14), dp(10), dp(14), dp(10));
+            find.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+
+                @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+
+                @Override public void afterTextChanged(android.text.Editable e) {
+                    shown.clear();
+                    String q = Find.plain(e.toString());
+                    for (int i = 0; i < names.size(); i++) if (Find.plain(names.get(i)).contains(q)) shown.add(i);
+                    list.notifyDataSetChanged();
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.setMargins(dp(20), dp(12), dp(20), 0);
+            box.addView(find, lp);
+            box.setFocusableInTouchMode(true);   // no keyboard until the box is touched
+        }
+        box.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
+        AlertDialog d = new AlertDialog.Builder(this).setTitle(title).setView(box).create();
+        grid.setOnItemClickListener((p, v, i, id) -> { d.dismiss(); pick.accept((int) id); });
+        d.show();
+        if (App.tv) d.getWindow().setLayout(Math.min(winW(), dp(780)), -2);
+        if (now > 0) grid.setSelection(now);
+        if (App.tv) grid.requestFocus();
     }
 
     TextView heading(String s) {

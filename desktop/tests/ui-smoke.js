@@ -13,7 +13,7 @@ const MOCK = `(() => {
   const R = { prefs_get: {}, warp_status: 0, sites, site_scores: {}, history_list: [], iptv: { channels }, sources_view: { indexes: [], default_index: 'x' }, downloads_list: [], downloads_folder: 'C:/x', app_info: { version: '0.2.0', dataDir: 'C:/d', adblockHosts: 1000 }, events: [] };
   window.__calls = [];
   window.__TAURI__ = {
-    core: { invoke: async (c, a) => { __calls.push(c); if (c === 'http') { const u = a.req.url; if (window.__fail) throw 'offline'; const q = (u.match(/search=(\\w+)/) || [])[1]; if (window.__slow) await new Promise(r => setTimeout(r, 1200)); const m = metas(30); if (q) m.metas.forEach((x, i) => { x.name = 'Movie ' + q + ' ' + i; }); return { status: 200, text: JSON.stringify(u.includes('/meta/') ? series : m) }; } return c in R ? R[c] : null; } },
+    core: { invoke: async (c, a) => { __calls.push(c); if (c === 'http') { const u = a.req.url; if (window.__fail) throw 'offline'; const q = (u.match(/search=(\\w+)/) || [])[1]; if (window.__titles && q) { const k = u.includes('kitsu') ? 'anime' : u.includes('/movie/') ? 'movie' : 'series'; return { status: 200, text: JSON.stringify({ metas: window.__titles[k] || [] }) }; } if (window.__slow) await new Promise(r => setTimeout(r, 1200)); const m = metas(30); if (q) m.metas.forEach((x, i) => { x.name = 'Movie ' + q + ' ' + i; }); return { status: 200, text: JSON.stringify(u.includes('/meta/') ? series : m) }; } return c in R ? R[c] : null; } },
     event: { listen: async () => () => {} }, opener: {}, dialog: {},
     window: { getCurrentWindow: () => ({ minimize(){}, toggleMaximize(){}, close(){}, isMaximized: async () => true, onResized: async () => {}, startDragging(){}, onFocusChanged: async () => {}, onResized: async () => {}, isFocused: async () => true, outerPosition: async()=>({}), innerSize: async()=>({}) }), PhysicalPosition: function(){} },
   };
@@ -64,9 +64,13 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
   await p.keyboard.press('Alt+ArrowLeft'); await p.waitForTimeout(200); ok(await p.$eval('.nav.on', n => n.dataset.route) === 'home', 'Alt+Left goes back');
   // IPTV chips (two rows), Backspace in search input must not go back
   await p.click('.nav[data-route=iptv]'); await p.waitForSelector('.channels');
-  ok(await p.$$eval('.scroller.for-chips', s => s.length) === 2, 'IPTV has 2 chip rows');
+  ok(await p.$$eval('.filters', s => s.length) === 1 && await p.$$eval('.facet', s => s.map(x => x.textContent).join()) === 'Language,Category', 'IPTV has one filter line with both lists on buttons');
   await p.click('.chip >> text=Group 3'); ok(await p.$$eval('.channels .item', i => i.length) > 0, 'group chip filters');
-  await p.click('.chip >> text=Lang 3'); ok(await p.$$eval('.chip.on', c => c.length) === 2, 'group + language picked');
+  await p.click('.facet >> text=Language'); await p.click('.option >> text="Lang 3"');
+  ok(await p.$eval('.facet.on', f => f.textContent) === 'Lang 3' && await p.$eval('.chip.on', c => c.textContent) === 'Group 3', 'group + language picked');
+  await p.click('.facet >> text=Category'); await p.click('.option >> text="Group 24"');
+  ok(await p.$$eval('.chips .chip', c => c[1].textContent + c[1].classList.contains('on')) === 'Group 24true', 'a category from far down the list gets its own chip');
+  await p.click('.chip >> text="All"');
   await p.screenshot({ path: path.join(require('os').tmpdir(), 'anantplay-iptv.png') });
   await p.fill('.search-box input', 'ch'); await p.press('.search-box input', 'Backspace');
   ok(await p.$eval('.nav.on', n => n.dataset.route) === 'iptv', 'Backspace in a text box does not go back');
@@ -101,10 +105,21 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
   await p.evaluate(() => { window.__slow = true; }); await p.fill('.search-box input', 'slow'); await p.waitForTimeout(400);
   await p.evaluate(() => { window.__slow = false; }); await p.fill('.search-box input', 'fast'); await p.waitForTimeout(1500);
   ok(await p.$eval('.results .name', n => n.textContent) === 'Movie fast 0', 'the newest search wins');
-  await p.fill('.search-box input', ''); await p.waitForTimeout(400); ok(await p.$$eval('.results .chip', c => c[0]?.textContent) === 'fast', 'recent searches are kept');
+  await p.fill('.search-box input', ''); await p.waitForTimeout(400); ok(await p.$$eval('.results .facet', c => c[0]?.textContent) === 'fast', 'recent searches are kept');
+  // search by type of content: sections, the types with their counts, and what no type hides
+  const M = (id, type, name, more = {}) => ({ id, type, name, releaseInfo: '2019', ...more });
+  await p.evaluate(t => { window.__titles = t; }, { movie: [M('tt1', 'movie', 'Ch 1 Story'), M('tt2', 'movie', 'Deep Ch 1', { genres: ['Documentary'] })], series: [M('tt3', 'series', 'Ch 1')], anime: [M('kitsu:3', 'anime', 'Ch 1', { imdb_id: 'tt3' })] });
+  await p.fill('.search-box input', 'ch 1'); await p.waitForFunction(() => document.querySelectorAll('.results h2').length === 4);
+  ok(await p.$$eval('.results h2', x => x.map(e => e.firstChild.textContent).join()) === 'Anime,Live TV,Movies,Documentaries', 'the type that fits best comes first, the anime copy replaces the series');
+  await p.click('.kinds .chip >> text=Documentaries'); ok(await p.$$eval('.results .poster', x => x.length) === 1, 'a type shows only its own');
+  await p.click('.results .poster'); await p.waitForSelector('.title-page'); await p.click('#tb-back'); await p.waitForSelector('.results .poster');
+  ok(await p.$eval('.kinds .chip.on', c => c.firstChild.nextSibling.textContent) === 'Documentaries', 'Back returns to the picked type');
+  await p.click('.kinds .chip >> text=Sports'); ok(/No sports/.test(await p.$eval('.results', e => e.textContent)), 'an empty type says so');
+  await p.click('.results .btn.primary'); ok(await p.$$eval('.results h2', x => x.length) === 4, 'Show all goes back to every type');
+  await p.evaluate(() => { window.__titles = null; });
   // the catalog is down: the page says so and Try again brings it back
   await p.evaluate(() => { window.__fail = true; }); await p.click('.nav[data-route=tv]'); await p.waitForSelector('.chips .chip');
-  await p.click('.chip >> text=War'); await p.waitForSelector('.empty'); ok(await p.$$eval('.poster', x => x.length) === 0, 'offline: a message, no endless placeholders');
+  await p.click('.facet >> text=Genre'); await p.click('.option >> text=War'); await p.waitForSelector('.empty'); ok(await p.$$eval('.poster', x => x.length) === 0, 'offline: a message, no endless placeholders');
   await p.evaluate(() => { window.__fail = false; }); await p.click('.empty .btn.primary'); await p.waitForSelector('.poster:not(.wait)'); ok(true, 'Try again loads the list');
   // settings: one section at a time, switches save, glass can be turned off
   await p.click('.nav[data-route=settings]'); await p.click('.tabs >> text=Appearance');

@@ -143,4 +143,12 @@
     <string name="title_move">Mover</string>
     <string name="title_move_tv">Esquerda / Direita para mover, OK para colocar</string>
     <string name="title_move_phone">Toque no site antes do qual ele vai</string>
+    <string name="search_kind_live">TV ao vivo</string>
+    <string name="search_kind_sites">Sites</string>
+    <string name="search_none_kind">%1$s: nada para “%2$s”</string>
+    <string name="search_show_all">Mostrar todos os %1$d resultados</string>
+    <string name="filter_language">Idioma</string>
+    <string name="filter_genre">Gênero</string>
+    <string name="filter_category">Categoria</string>
+    <string name="filter_find">Procurar na lista</string>
 </resources>

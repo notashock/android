@@ -143,4 +143,12 @@
     <string name="title_move">نقل</string>
     <string name="title_move_tv">يسار / يمين للنقل، OK للتثبيت</string>
     <string name="title_move_phone">اضغط الموقع الذي سيوضع قبله</string>
+    <string name="search_kind_live">قنوات مباشرة</string>
+    <string name="search_kind_sites">المواقع</string>
+    <string name="search_none_kind">لا يوجد %1$s لـ «%2$s»</string>
+    <string name="search_show_all">عرض كل النتائج (%1$d)</string>
+    <string name="filter_language">اللغة</string>
+    <string name="filter_genre">النوع</string>
+    <string name="filter_category">الفئة</string>
+    <string name="filter_find">ابحث في القائمة</string>
 </resources>

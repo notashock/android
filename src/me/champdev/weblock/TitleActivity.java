@@ -356,10 +356,9 @@ public class TitleActivity extends Home {
             final int n = s;
             TextView c = chip(v -> { season = n; shownEps = PAGE; rebuild(); });
             c.setText(App.t(R.string.title_season, s));
-            c.setTextColor(s == season ? BG : TEXT);
-            c.setBackground(rounded(s == season ? TEXT : CARD, dp(22)));
-            focusable(c, dp(22));
+            dress(c, s == season);
             seasons.addView(c);
+            if (s == season) inView(c);
         }
         android.widget.HorizontalScrollView sc = new android.widget.HorizontalScrollView(this);
         sc.setHorizontalScrollBarEnabled(false);
@@ -553,9 +552,7 @@ public class TitleActivity extends Home {
         for (int i = 0; i < chips.getChildCount(); i++) {
             TextView c = (TextView) chips.getChildAt(i);
             boolean on = ("c" + siteChip).equals(c.getTag());
-            c.setTextColor(on ? BG : TEXT);
-            c.setBackground(rounded(on ? TEXT : CARD, dp(22)));
-            focusable(c, dp(22));
+            dress(c, on);
         }
     }
 

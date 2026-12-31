@@ -152,4 +152,12 @@
     <string name="title_move">Move</string>
     <string name="title_move_tv">Left / Right to move it, OK to place it</string>
     <string name="title_move_phone">Tap the site it goes before</string>
+    <string name="search_kind_live">Live TV</string>
+    <string name="search_kind_sites">Sites</string>
+    <string name="search_none_kind">No %1$s for “%2$s”</string>
+    <string name="search_show_all">Show all %1$d results</string>
+    <string name="filter_language">Language</string>
+    <string name="filter_genre">Genre</string>
+    <string name="filter_category">Category</string>
+    <string name="filter_find">Find in the list</string>
 </resources>

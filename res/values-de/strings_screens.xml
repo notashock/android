@@ -143,4 +143,12 @@
     <string name="title_move">Verschieben</string>
     <string name="title_move_tv">Links / Rechts zum Verschieben, OK zum Ablegen</string>
     <string name="title_move_phone">Tippe auf die Seite, vor die es soll</string>
+    <string name="search_kind_live">Live-TV</string>
+    <string name="search_kind_sites">Seiten</string>
+    <string name="search_none_kind">%1$s: nichts für „%2$s“</string>
+    <string name="search_show_all">Alle %1$d Ergebnisse zeigen</string>
+    <string name="filter_language">Sprache</string>
+    <string name="filter_genre">Genre</string>
+    <string name="filter_category">Kategorie</string>
+    <string name="filter_find">In der Liste suchen</string>
 </resources>

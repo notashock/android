@@ -143,4 +143,12 @@
     <string name="title_move">Pindahkan</string>
     <string name="title_move_tv">Kiri / Kanan untuk memindahkan, OK untuk menaruh</string>
     <string name="title_move_phone">Ketuk situs yang akan didahuluinya</string>
+    <string name="search_kind_live">TV langsung</string>
+    <string name="search_kind_sites">Situs</string>
+    <string name="search_none_kind">%1$s: tidak ada untuk “%2$s”</string>
+    <string name="search_show_all">Tampilkan semua %1$d hasil</string>
+    <string name="filter_language">Bahasa</string>
+    <string name="filter_genre">Genre</string>
+    <string name="filter_category">Kategori</string>
+    <string name="filter_find">Cari di daftar</string>
 </resources>
