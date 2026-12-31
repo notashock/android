@@ -252,4 +252,9 @@
     <string name="aio_help">Tautan AIOMetadata milik Anda (dari halaman Configure-nya): halaman judul memakai gambar, logo, pemeran, dan rating usianya, dan Beranda menampilkan katalognya. Kosong: pengaturan publik bawaan aplikasi.</string>
     <string name="aio_bad">Tautan ini tidak bisa dipakai. Tempel tautan manifest yang diberikan AIOMetadata setelah Anda menyimpan pengaturan.</string>
     <string name="aio_default">Bawaan</string>
+    <string name="home_watch">Tonton</string>
+    <string name="home_back">Kembali</string>
+    <string name="home_glass">Kaca cair</string>
+    <string name="home_glass_help">Bilah bening yang membiaskan halaman. Matikan jika gulir tersendat.</string>
+    <string name="home_glass_old">Perlu Android 12 atau lebih baru. Di sini bilahnya solid.</string>
 </resources>

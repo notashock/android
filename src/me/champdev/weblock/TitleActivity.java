@@ -25,6 +25,8 @@ public class TitleActivity extends Home {
 
     @Override boolean tabs() { return false; }
 
+    @Override String pageName() { return t.name; }
+
     @Override protected void onCreate(Bundle state) {
         t.id = getIntent().getStringExtra("id");
         t.type = getIntent().getStringExtra("type");
@@ -151,10 +153,10 @@ public class TitleActivity extends Home {
                 new int[]{clear | 0x80000000, clear | 0xB3000000, BG}));
             top.addView(fade, new FrameLayout.LayoutParams(-1, tall));
         }
-        hero.setPadding(side, lead, side, 0);
+        hero.setPaddingRelative(col.getPaddingStart(), lead, side, 0);
         top.addView(hero);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
-        tl.setMargins(-side, -col.getPaddingTop(), -side, 0);
+        bleed(tl);
         col.addView(top, tl);
 
         if (!App.tv && !t.overview.isEmpty()) {
@@ -354,8 +356,8 @@ public class TitleActivity extends Home {
             final int n = s;
             TextView c = chip(v -> { season = n; shownEps = PAGE; rebuild(); });
             c.setText(App.t(R.string.title_season, s));
-            c.setTextColor(s == season ? 0xFFFFFFFF : TEXT);
-            c.setBackground(rounded(s == season ? ACCENT : CARD, dp(22)));
+            c.setTextColor(s == season ? BG : TEXT);
+            c.setBackground(rounded(s == season ? TEXT : CARD, dp(22)));
             focusable(c, dp(22));
             seasons.addView(c);
         }
@@ -566,12 +568,12 @@ public class TitleActivity extends Home {
         addSites(grid, siteChips.get(siteChip), 0);
     }
 
-    /** Ten more sites from `from` as compact cards (icon and address), then More while some are left: it adds the next ten in its place. */
+    /** Ten more sites from `from` as compact cards (icon and address; a series on a phone starts with five, so its episodes are close), then More while some are left: it adds the next ten in its place. */
     void addSites(Grid grid, List<Sites.Site> sites, int from) {
         int w = cardW, h = cardH;
         cardW = grid.cell;
         cardH = App.tv ? 48 : 46;   // under 52: no tags line
-        shownSites = Math.min(sites.size(), Math.max(from + SITES_SHOWN, shownSites));
+        shownSites = Math.min(sites.size(), Math.max(from + (from == 0 && t.series() && !App.tv ? 5 : SITES_SHOWN), shownSites));
         for (Sites.Site s : sites.subList(from, shownSites)) grid.add(s);
         if (shownSites < sites.size()) {
             TextView more = (TextView) allCard(null, 0);

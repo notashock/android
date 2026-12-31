@@ -121,7 +121,6 @@
     <string name="player_sub_dub">Sub / Dub: %1$s</string>
     <string name="player_home">Beranda</string>
     <string name="player_site_player">Pakai pemutar situs</string>
-    <string name="player_site_player_toast">AnantPlayer nonaktif: video tetap di situs. Pengaturan, Pemutar menyalakannya lagi</string>
     <string name="player_more">Lainnya</string>
     <string name="player_channels">Saluran</string>
     <string name="player_more_watch">Tontonan lain</string>

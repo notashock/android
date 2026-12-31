@@ -120,16 +120,18 @@ const TOP_FRAME_JS: &str = r#"
   window.__apSwitch = on => {
     if (!on || pill || !document.body) return;
     const st = document.createElement('style');
-    st.textContent = `#__apnext{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;display:flex;align-items:center;gap:8px;
-      padding:8px 14px;border:0;border-radius:20px;background:#13111Ae6;color:#F4F2F7;font:600 13px "Segoe UI",system-ui,sans-serif;
-      box-shadow:0 4px 16px #0008;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .2s}
-      #__apnext.on{opacity:1;pointer-events:auto}#__apnext:hover{background:#FF3B5C}
-      #__apnext small{font-weight:400;opacity:.65}`;
+    st.textContent = `#__apnext{position:fixed;top:14px;left:50%;transform:translate(-50%,-8px);z-index:2147483647;display:flex;align-items:center;gap:10px;
+      height:40px;padding:0 18px;border:0;border-radius:20px;background:linear-gradient(160deg,#ffffff2e,#ffffff0f),#0b0b0e8c;color:#F5F5F7;font:600 13px "Segoe UI",system-ui,sans-serif;
+      backdrop-filter:blur(14px) saturate(1.7);box-shadow:inset 0 0 0 1px #ffffff1f,inset 1px 1px 1px -.5px #ffffff80,0 8px 26px #0007;
+      cursor:pointer;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .2s,transform .25s cubic-bezier(.2,.8,.2,1),visibility 0s .2s}
+      #__apnext.on{opacity:1;visibility:visible;transform:translate(-50%,0);pointer-events:auto;transition:opacity .2s,transform .25s cubic-bezier(.2,.8,.2,1)}
+      #__apnext:hover{background:linear-gradient(160deg,#ffffff47,#ffffff24),#0b0b0e8c}#__apnext:active{transform:translate(-50%,0) scale(.97)}
+      #__apnext small{font-weight:400;font-size:12px;opacity:.7}`;
     document.documentElement.appendChild(st);
     pill = document.createElement('button');
     pill.id = '__apnext';
     pill.title = 'This site is not working: open the title on the next best site';
-    pill.innerHTML = '⇄ Next site <small>Alt+→</small>';
+    pill.innerHTML = 'Next site <small>Alt+→</small>';
     pill.onclick = e => { e.stopPropagation(); if (!e.isTrusted) return; // a real click only: page scripts that click around must not switch sites
     fetch('https://anantplay.invalid/switch', { mode: 'no-cors', cache: 'no-store' }).catch(() => {}); };
     document.body.appendChild(pill);

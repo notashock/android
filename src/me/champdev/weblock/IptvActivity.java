@@ -41,6 +41,14 @@ public class IptvActivity extends Home {
 
     @Override boolean lazyImages() { return false; }   // the grid makes tiles only for what is on screen
 
+    @Override boolean ownBack() { return true; }
+
+    @Override void room(View content, int top, int bottom) {
+        if (list == null || content == page) { super.room(content, top, bottom); return; }
+        content.setPadding(side, top, side, 0);
+        list.setPadding(0, dp(10), 0, bottom);
+    }
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);   // Home draws its own page first; replaced below
         type = getIntent().getStringExtra("type");
@@ -52,7 +60,16 @@ public class IptvActivity extends Home {
         root.setBackgroundColor(BG);
         root.setPadding(side, App.tv ? dp(28) : dp(10), side, 0);
         TextView title = text(getIntent().getStringExtra("title"), sp(26, 22), TEXT, true);
-        root.addView(title);
+        if (App.tv) root.addView(title);
+        else {
+            LinearLayout line = new LinearLayout(this);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            android.widget.ImageView back = backButton();
+            ((LinearLayout.LayoutParams) back.getLayoutParams()).setMargins(-dp(11), 0, dp(3), 0);
+            line.addView(back);
+            line.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+            root.addView(line);
+        }
         count = text("", sp(14, 12), MUTED, false);
         count.setPadding(0, dp(2), 0, dp(8));
         root.addView(count);

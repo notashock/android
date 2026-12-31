@@ -313,7 +313,7 @@ final class Subs {
         box.setOrientation(android.widget.LinearLayout.VERTICAL);
         int pad = Home.dp(a, 20);
         box.setPadding(pad, pad, pad, Home.dp(a, 12));
-        box.setBackground(Home.rounded(0xF0181320, Home.dp(a, 18)));
+        box.setBackground(Home.rounded(0xF0151519, Home.dp(a, 18)));
         android.widget.TextView title = new android.widget.TextView(a);
         title.setText(heading);
         title.setTextColor(Home.TEXT);
@@ -369,7 +369,7 @@ final class Subs {
         box.setOrientation(android.widget.LinearLayout.VERTICAL);
         int pad = Home.dp(a, 22);
         box.setPadding(pad, pad, pad, Home.dp(a, 16));
-        box.setBackground(Home.rounded(0xF0181320, Home.dp(a, 18)));
+        box.setBackground(Home.rounded(0xF0151519, Home.dp(a, 18)));
         android.widget.TextView title = new android.widget.TextView(a);
         title.setText(heading);
         title.setTextColor(Home.TEXT);

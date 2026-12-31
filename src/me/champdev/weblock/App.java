@@ -109,8 +109,9 @@ public class App extends Application {
             prefs.edit().putBoolean("migrated", true).apply();
         }
 
-        // v2.1 makes the cursor the default way to browse a site: switch it on once for people updating from 2.0
-        if (!prefs.getBoolean("cursorDefault21", false)) prefs.edit().putBoolean("pointer", true).putBoolean("cursorDefault21", true).apply();
+        // v2.33: the remote's arrows move a highlight between the site's buttons and links (focus mode), and drive its video, instead
+        // of a cursor. Set once for everyone updating; Settings, Cursor on sites (or holding OK on a page) brings the cursor back
+        if (!prefs.getBoolean("remoteDefault233", false)) prefs.edit().putBoolean("pointer", false).putBoolean("remoteDefault233", true).apply();
 
         if (prefs.getBoolean("warp", true)) Warp.start();
         io.execute(AdBlock::load);

@@ -252,4 +252,9 @@
     <string name="aio_help">आपका अपना AIOMetadata लिंक (उसके Configure पेज से): टाइटल पेज पर उसकी तस्वीरें, लोगो, कलाकार और आयु रेटिंग, और होम पर उसके कैटलॉग दिखेंगे। खाली: ऐप का अपना सार्वजनिक सेटअप।</string>
     <string name="aio_bad">यह लिंक काम नहीं कर रहा। अपनी सेटिंग सेव करने के बाद AIOMetadata ने जो manifest लिंक दिया था, उसे पेस्ट करें।</string>
     <string name="aio_default">इन-बिल्ट</string>
+    <string name="home_watch">देखें</string>
+    <string name="home_back">वापस</string>
+    <string name="home_glass">लिक्विड ग्लास</string>
+    <string name="home_glass_help">पारदर्शी बार, जो पीछे का पेज मोड़ते हैं। स्क्रॉल अटके तो बंद करें।</string>
+    <string name="home_glass_old">Android 12 या नया चाहिए। यहाँ बार ठोस हैं।</string>
 </resources>

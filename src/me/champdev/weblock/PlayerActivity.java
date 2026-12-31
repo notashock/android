@@ -302,7 +302,7 @@ public class PlayerActivity extends Activity {
                 LinearLayout card = new LinearLayout(this);
                 card.setOrientation(LinearLayout.VERTICAL);
                 FrameLayout art = new FrameLayout(this);
-                art.setBackground(Home.rounded(0xFF282431, dp(10)));
+                art.setBackground(Home.rounded(0xFF26262D, dp(10)));
                 art.setClipToOutline(true);
                 ImageView img = new ImageView(this);
                 img.setScaleType(kind == 0 ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
@@ -360,7 +360,8 @@ public class PlayerActivity extends Activity {
         b.setPadding(pad, pad, pad, pad);
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(0x40000000);
+        bg.setColor(0x59101014);
+        bg.setStroke(Math.max(1, dp(0.75f)), 0x24FFFFFF);   // a thin bright edge: clear on a dark picture too
         b.setBackground(bg);
         b.setFocusable(false);
         b.setOnClickListener(v -> click.run());
@@ -607,7 +608,7 @@ public class PlayerActivity extends Activity {
         chipPrev = chip(R.drawable.ic_p_prev, () -> { int[] n = episodeStep(-1); if (n != null) playEpisode(n[0], n[1]); else playChannel(channelStep(-1)); });
         chipNext = chip(R.drawable.ic_p_next, () -> { int[] n = episodeStep(1); if (n != null) playEpisode(n[0], n[1]); else playChannel(channelStep(1)); });
         chipQuality = chip(R.drawable.ic_p_quality, this::pickQuality);
-        chipDub = chip(R.drawable.ic_p_language, () -> { if (audioFromPage) pickSubDub(); else pickTrack(player.getCurrentTracks(), C.TRACK_TYPE_AUDIO, App.t(R.string.player_audio), false, otherPageLanguages()); });
+        chipDub = chip(R.drawable.ic_p_language, this::pickAudio);
         chipEpisodes = chip(R.drawable.ic_p_episodes, () -> {
             if (shelfOpen) { closePanel(); return; }   // pressed again: the strip closes
             if (sibs.size() > 1) channelsShelf(); else if (seriesInfo != null) episodesPanel(); else moreShelf();
@@ -632,7 +633,7 @@ public class PlayerActivity extends Activity {
         tip.setPadding(dp(12), dp(6), dp(12), dp(6));
         GradientDrawable tbg = new GradientDrawable();
         tbg.setCornerRadius(dp(8));
-        tbg.setColor(0xFF16131C);   // solid: it can sit over the LIVE mark
+        tbg.setColor(0xFF17171C);   // solid: it can sit over the LIVE mark
         tip.setBackground(tbg);
         tip.setVisibility(View.GONE);
         overlay.addView(tip, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
@@ -1261,8 +1262,10 @@ public class PlayerActivity extends Activity {
         DataSource.Factory data = new androidx.media3.datasource.DefaultDataSource.Factory(this, pieces);   // downloaded subtitles are local files
 
         // IPTV passes its own media type ("" = let ExoPlayer read it off the URL); pages hand over HLS, DASH or a live FLV
+        // A plain file the page's <video> played (WebM, MKV, an address with no extension): no type, ExoPlayer reads the container itself
         String mime = getIntent().hasExtra("mime") ? getIntent().getStringExtra("mime") : getIntent().getBooleanExtra("dash", false) ? MimeTypes.APPLICATION_MPD
-            : Sniffer.path(url).endsWith(".flv") ? MimeTypes.VIDEO_FLV : Sniffer.path(url).endsWith(".mp4") ? MimeTypes.VIDEO_MP4 : MimeTypes.APPLICATION_M3U8;
+            : Sniffer.path(url).endsWith(".flv") ? MimeTypes.VIDEO_FLV : Sniffer.path(url).endsWith(".mp4") ? MimeTypes.VIDEO_MP4
+            : getIntent().getBooleanExtra("progressive", false) ? "" : MimeTypes.APPLICATION_M3U8;
         MediaItem.Builder item = mediaItem = new MediaItem.Builder().setUri(url);
         if (!mime.isEmpty()) item.setMimeType(mime);
         List<MediaItem.SubtitleConfiguration> subs = subList = new ArrayList<>();
@@ -1313,8 +1316,9 @@ public class PlayerActivity extends Activity {
         // Side-loaded subtitles stay off until picked on the Subtitles button. Audio: the language set in Settings or last picked on
         // the Audio button (a dub the stream offers), else the device's; "Original" keeps whatever the stream marks as its default.
         // Quality: Auto stops at what this device plays smoothly (maxHeight); a quality picked by hand is not limited
-        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-            .setPreferredAudioLanguages(audioLanguages()).setMaxVideoSize(Integer.MAX_VALUE, maxHeight(this)).build());
+        player.setTrackSelectionParameters(qualityMode(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .setPreferredAudioLanguages(audioLanguages()).setMaxVideoSize(Integer.MAX_VALUE, maxHeight(this))).build());
+        qualityRestored = false;
         player.addAnalyticsListener(stats);
         player.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int s) {
@@ -1367,7 +1371,7 @@ public class PlayerActivity extends Activity {
                 refreshChips();
             }
 
-            @Override public void onTracksChanged(Tracks t) { refreshChips(); }
+            @Override public void onTracksChanged(Tracks t) { restoreQuality(t); refreshChips(); }
 
             @Override public void onPlaybackParametersChanged(androidx.media3.common.PlaybackParameters p) { refreshChips(); }
 
@@ -1839,16 +1843,155 @@ public class PlayerActivity extends Activity {
             labels.add(names.get(en.getKey()));
             picks.add(en.getValue());
         }
-        sheet(App.t(R.string.player_quality), labels.toArray(new String[0]), (d, i) -> {
+        // what each quality costs, so two 1080p entries (or a heavy 4K on a slow line) can be told apart
+        List<String> shown = new ArrayList<>(labels);
+        int row = 1;
+        for (int key : byKey.keySet()) { int br = bitrate.get(key); if (br > 0) shown.set(row, labels.get(row) + "  \u00B7  " + mbps(br)); row++; }
+        sheet(App.t(R.string.player_quality), shown.toArray(new String[0]), (d, i) -> {
             androidx.media3.common.TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO);
             if (picks.get(i) != null) b.addOverride(picks.get(i));
             player.setTrackSelectionParameters(b.build());
+            // the next videos start in the quality picked here (the nearest one at or below it), until Auto is picked again
+            int h = picks.get(i) == null ? 0 : picks.get(i).mediaTrackGroup.getFormat(picks.get(i).trackIndices.get(0)).height;
+            App.prefs.edit().putInt("qualityPick", h).apply();
             say(labels.get(i));
         });
     }
 
     void pickTrack(Tracks tracks, int type, String name, boolean canOff) {
         pickTrack(tracks, type, name, canOff, null);
+    }
+
+    static String mbps(int bitrate) {
+        return bitrate >= 1_000_000 ? String.format(Locale.ROOT, "%.1f Mbps", bitrate / 1e6) : (bitrate / 1000) + " kbps";
+    }
+
+    // ---- Quality mode (Settings and the player's Playback settings): how Auto picks ----
+    // 0 Adaptive: follows the connection.  1 Best: always the best this device plays, even if it buffers.  2 Data saver: the lowest.
+    static final int[] QUALITY_MODES = {R.string.player_qmode_adaptive, R.string.player_qmode_best, R.string.player_qmode_saver};
+
+    static int qualityModeNow() {
+        int m = App.prefs.getInt("qualityMode", 0);
+        return m >= 0 && m < QUALITY_MODES.length ? m : 0;
+    }
+
+    static androidx.media3.common.TrackSelectionParameters.Builder qualityMode(androidx.media3.common.TrackSelectionParameters.Builder b) {
+        int m = qualityModeNow();
+        return b.setForceHighestSupportedBitrate(m == 1).setForceLowestBitrate(m == 2);
+    }
+
+    boolean qualityRestored;
+
+    /** The quality picked by hand last time: the same height, else the nearest below it, once per stream; Auto otherwise. */
+    void restoreQuality(Tracks tracks) {
+        if (qualityRestored || player == null) return;
+        int want = App.prefs.getInt("qualityPick", 0);
+        if (want <= 0) { qualityRestored = true; return; }
+        TrackSelectionOverride best = null;
+        int bestH = 0, bestBr = -1;
+        boolean any = false;
+        for (Tracks.Group g : tracks.getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_VIDEO) continue;
+            for (int t = 0; t < g.length; t++) {
+                if (!g.isTrackSupported(t)) continue;
+                any = true;
+                androidx.media3.common.Format f = g.getTrackFormat(t);
+                if (f.height <= 0 || f.height > want) continue;
+                if (f.height > bestH || f.height == bestH && f.bitrate > bestBr) { bestH = f.height; bestBr = f.bitrate; best = new TrackSelectionOverride(g.getMediaTrackGroup(), t); }
+            }
+        }
+        if (!any) return;   // the tracks are not known yet
+        qualityRestored = true;
+        if (best == null || countVideo(tracks) <= 1) return;
+        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO).addOverride(best).build());
+    }
+
+    /** Audio: the stream's tracks (also just one, to see what it is), or the page's Sub / Dub list. */
+    void pickAudio() {
+        if (audioFromPage) pickSubDub(); else pickTrack(player.getCurrentTracks(), C.TRACK_TYPE_AUDIO, App.t(R.string.player_audio), false, otherPageLanguages());
+    }
+
+    /** The audio language every video starts in (the same list as Settings), applied to this one at once. */
+    void pickAudioLanguage() {
+        List<String> codes = new ArrayList<>(java.util.Arrays.asList("", ORIGINAL));
+        codes.addAll(java.util.Arrays.asList(Home.AUDIO_LANGS));
+        String now = App.prefs.getString("audioLang", "");
+        if (!codes.contains(now)) codes.add(2, now);
+        String[] names = new String[codes.size()];
+        for (int i = 0; i < names.length; i++) names[i] = Home.audioLanguageName(codes.get(i)) + (codes.get(i).equals(now) ? "  \u2713" : "");
+        sheet(App.t(R.string.home_audio_language), names, (d, i) -> {
+            App.prefs.edit().putString("audioLang", codes.get(i)).apply();
+            player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                .setPreferredAudioLanguages(audioLanguages()).build());
+            say(Home.audioLanguageName(codes.get(i)));
+        });
+    }
+
+    /**
+     * Playback settings: every choice in one list, also the ones whose button is hidden because the stream has a single option
+     * (one quality, one audio track). Each row says what is set now.
+     */
+    void playbackSettings() {
+        List<String> labels = new ArrayList<>();
+        List<Runnable> acts = new ArrayList<>();
+        androidx.media3.common.Format vf = player.getVideoFormat(), af = player.getAudioFormat();
+        String q = vf == null ? App.t(R.string.player_auto) : qualityLabel(vf.height, vf.frameRate > 0 ? vf.frameRate : measuredFps) + (vf.bitrate > 0 ? "  \u00B7  " + mbps(vf.bitrate) : "");
+        labels.add(App.t(R.string.player_quality) + "   " + q);
+        acts.add(this::pickQuality);
+        labels.add(App.t(R.string.player_qmode) + "   " + App.t(QUALITY_MODES[qualityModeNow()]));
+        acts.add(() -> {
+            String[] names = new String[QUALITY_MODES.length];
+            for (int i = 0; i < names.length; i++) names[i] = App.t(QUALITY_MODES[i]) + (i == qualityModeNow() ? "  \u2713" : "");
+            sheet(App.t(R.string.player_qmode), names, (d, i) -> {
+                App.prefs.edit().putInt("qualityMode", i).apply();
+                player.setTrackSelectionParameters(qualityMode(player.getTrackSelectionParameters().buildUpon()).build());
+                say(App.t(QUALITY_MODES[i]));
+            });
+        });
+        labels.add(App.t(R.string.home_max_quality) + "   " + heightLabel(maxHeight(this)));
+        acts.add(() -> {
+            String[] names = new String[QUALITY_CAPS.length];
+            int set = App.prefs.getInt("maxQuality", 0);
+            for (int i = 0; i < names.length; i++) names[i] = (QUALITY_CAPS[i] == 0 ? App.t(R.string.home_auto_value, heightLabel(autoMaxHeight(this))) : heightLabel(QUALITY_CAPS[i])) + (QUALITY_CAPS[i] == set ? "  \u2713" : "");
+            sheet(App.t(R.string.home_max_quality), names, (d, i) -> {
+                App.prefs.edit().putInt("maxQuality", QUALITY_CAPS[i]).apply();
+                player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setMaxVideoSize(Integer.MAX_VALUE, maxHeight(this)).build());
+            });
+        });
+        labels.add(App.t(R.string.player_audio) + "   " + (af == null ? "" : labelOf(af, R.string.player_audio_n, 1) + (af.sampleMimeType != null ? "  \u00B7  " + codecName(af.sampleMimeType) : "")));
+        acts.add(this::pickAudio);
+        labels.add(App.t(R.string.home_audio_language) + "   " + Home.audioLanguageName(App.prefs.getString("audioLang", "")));
+        acts.add(this::pickAudioLanguage);
+        labels.add(App.t(R.string.player_subtitles));
+        acts.add(() -> pickTrack(player.getCurrentTracks(), C.TRACK_TYPE_TEXT, App.t(R.string.player_subtitles), true));
+        if (!player.isCurrentMediaItemLive()) {
+            labels.add(App.t(R.string.player_speed_now, speedLabel(player.getPlaybackParameters().speed)));
+            acts.add(this::pickSpeed);
+        }
+        labels.add(App.t(R.string.player_zoom_now, App.t(ZOOMS[zoom])));
+        acts.add(this::cycleZoom);
+        labels.add(App.t(R.string.player_sound_boost_now, boostLabel(boost), voice == 0 ? App.t(R.string.player_off) : String.valueOf(voice)));
+        acts.add(() -> audioPanel(this, () -> boost, v -> { boost = v; applyBoost(true); refreshChips(); }, () -> voice, v -> { voice = v; applyBoost(true); }, () -> { }));
+        WebActivity page = WebActivity.active;
+        if (page != null && !getIntent().hasExtra("mime") && !page.servers.isEmpty()) {
+            labels.add(App.t(R.string.player_servers));
+            acts.add(this::pickServer);
+        }
+        sheet(App.t(R.string.player_settings), labels.toArray(new String[0]), (d, i) -> acts.get(i).run());
+    }
+
+    static String codecName(String mime) {
+        switch (mime) {
+            case MimeTypes.AUDIO_AAC: return "AAC";
+            case MimeTypes.AUDIO_AC3: return "Dolby Digital";
+            case MimeTypes.AUDIO_E_AC3: return "Dolby Digital+";
+            case MimeTypes.AUDIO_E_AC3_JOC: return "Dolby Atmos";
+            case MimeTypes.AUDIO_DTS: return "DTS";
+            case MimeTypes.AUDIO_OPUS: return "Opus";
+            case MimeTypes.AUDIO_MPEG: return "MP3";
+            case MimeTypes.AUDIO_FLAC: return "FLAC";
+            default: return mime.substring(mime.indexOf('/') + 1).toUpperCase(Locale.ROOT);
+        }
     }
 
     /** `more`: rows after the stream's own tracks, the page's other languages (label -> key), picked like Sub / Dub (the page reloads). */
@@ -1941,15 +2084,10 @@ public class PlayerActivity extends Activity {
         boolean wide = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFA16131C);
-        float r = dp(18);
-        bg.setCornerRadii(wide ? new float[]{r, r, 0, 0, 0, 0, r, r} : new float[]{r, r, r, r, 0, 0, 0, 0});
-        box.setBackground(bg);
-        box.setPadding(0, dp(18) + (wide ? cutTop : 0), wide ? cutRight : 0, dp(10));
+        box.setPadding(0, dp(18), 0, dp(10));
         TextView head = new TextView(this);
         head.setText(title);
-        head.setTextColor(0xFF9690A3);
+        head.setTextColor(0xFFA1A1AB);
         head.setTextSize(14);
         head.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         head.setPadding(dp(22), 0, dp(22), dp(10));
@@ -1972,7 +2110,7 @@ public class PlayerActivity extends Activity {
             if (icons != null && icons[i] != 0) {
                 ImageView lead = new ImageView(this);
                 lead.setImageResource(icons[i]);
-                lead.setColorFilter(on ? Home.ACCENT : 0xFF9690A3);
+                lead.setColorFilter(on ? Home.ACCENT : 0xFFA1A1AB);
                 LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(dp(22), dp(22));
                 ll.rightMargin = dp(14);
                 row.addView(lead, ll);
@@ -1987,7 +2125,7 @@ public class PlayerActivity extends Activity {
             if (split) {
                 TextView value = new TextView(this);
                 value.setText(m.group(2));
-                value.setTextColor(0xFF9690A3);
+                value.setTextColor(0xFFA1A1AB);
                 value.setTextSize(14);
                 value.setPadding(dp(10), 0, 0, 0);
                 row.addView(value);
@@ -2020,11 +2158,16 @@ public class PlayerActivity extends Activity {
         box.addView(sc, wide ? new LinearLayout.LayoutParams(-1, 0, 1) : new LinearLayout.LayoutParams(-1, -2));
         d.setContentView(box);
         android.view.Window w = d.getWindow();
-        w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+        // A sheet of glass a little in from the edges: the system blurs the film under it (where it can: Glass.window)
+        Glass.window(w, dp(22));
         w.getDecorView().setPadding(0, 0, 0, 0);
-        w.setGravity(wide ? Gravity.END : Gravity.BOTTOM);
-        w.setLayout(wide ? dp(340) : -1, wide ? -1 : -2);
-        w.setDimAmount(0.3f);
+        w.setGravity(wide ? Gravity.RIGHT | Gravity.CENTER_VERTICAL : Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        android.view.View all = getWindow().getDecorView();
+        w.setLayout(wide ? dp(340) : all.getWidth() - dp(20), wide ? all.getHeight() - dp(24) : -2);
+        android.view.WindowManager.LayoutParams at = w.getAttributes();
+        if (wide) at.x = dp(12) + cutRight; else at.y = dp(10);
+        w.setAttributes(at);
+        w.setDimAmount(0.2f);
         d.show();
         if (first != null) { View f = first; f.post(f::requestFocus); }
     }
@@ -2043,6 +2186,9 @@ public class PlayerActivity extends Activity {
         List<String> labels = new ArrayList<>();
         List<Runnable> acts = new ArrayList<>();
         List<Integer> icons = new ArrayList<>();
+        labels.add(App.t(R.string.player_settings));
+        acts.add(this::playbackSettings);
+        icons.add(R.drawable.ic_p_quality);
         if (downloadInMore) { labels.add(App.t(R.string.player_download)); acts.add(this::confirmDownload); icons.add(R.drawable.ic_download); }
         icons.add(R.drawable.ic_p_volume);
         labels.add(App.t(R.string.player_sound_boost_now, boostLabel(boost), voice == 0 ? App.t(R.string.player_off) : String.valueOf(voice)));
@@ -2072,7 +2218,9 @@ public class PlayerActivity extends Activity {
         if (!getIntent().hasExtra("mime") && getIntent().hasExtra("pageUrl") && WebActivity.active != null) {   // came from a site's page
             labels.add(App.t(R.string.player_site_player));
             acts.add(() -> {
-                App.prefs.edit().putBoolean("native", false).apply();
+                // this site only: the others keep AnantPlayer (the page's Menu turns it back on here)
+                WebActivity page = WebActivity.active;
+                if (page != null) WebActivity.sitePlayerOnly(page.siteKey(), true);
                 Toast.makeText(this, App.t(R.string.player_site_player_toast), Toast.LENGTH_LONG).show();
                 setResult(RESULT_SITE, new android.content.Intent().putExtra("at", player.isCurrentMediaItemLive() ? 0 : player.getCurrentPosition()));
                 finish();

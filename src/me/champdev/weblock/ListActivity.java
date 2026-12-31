@@ -41,6 +41,8 @@ public class ListActivity extends Home {
 
     @Override boolean tabs() { return false; }
 
+    @Override String pageName() { return String.valueOf(myName); }
+
     @Override void build() {
         col.removeAllViews();
         firstCard = null;
