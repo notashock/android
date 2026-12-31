@@ -28,21 +28,27 @@ trap 'kill $SERVER; rm -rf "$WWW"' EXIT
 
 adb install -r AnantPlay-Android-test.apk > /dev/null || exit 1
 adb shell pm grant $APP android.permission.POST_NOTIFICATIONS
-adb logcat -c
+adb logcat -G 16M; adb logcat -c
 adb shell am start -W -n $APP/.Home > /dev/null
 for _ in $(seq 60); do adb logcat -d -s warp:I | grep -qE "state (ON|FAILED)" && break; sleep 1; done
-shot 1-home
+HOME_COLOUR=$(colour 1-home)
 adb logcat -d -s warp:I > "$OUT/warp.log"
 # Real servers are involved, and Cloudflare limits sign-ups per address: only a helper that does not run at all is a failure
 if grep -q "state ON" "$OUT/warp.log"; then ok "WARP connects"
 elif grep -q "account ok\|sign-up try\|lookup " "$OUT/warp.log"; then echo "::warning::WARP did not connect here: $(tail -1 "$OUT/warp.log")"
 else bad "the WARP helper does not run"; fi
 
-# $1 = what, $2 = pattern of a late piece of the video in the server's log: asked for only once the player gets going
+# How colourful the screen is: the test picture's bars are, the app's own dark screens are not
+colour() {
+  shot "$1"
+  ffmpeg -hide_banner -i "$OUT/$1.png" -vf signalstats,metadata=print -f null - 2>&1 | sed -n 's/.*SATAVG=\([0-9]*\).*/\1/p' | head -1
+}
+# $1 = what, $2 = pattern of a late piece of the video in the server's log, $3 = screenshot
 plays() {
   for _ in $(seq 40); do grep -q "$2" "$OUT/server.log" && break; sleep 1; done
-  sleep 4; shot "$3"
-  grep -q "$2" "$OUT/server.log" && ok "$1" || bad "$1"
+  grep -q "$2" "$OUT/server.log" || { shot "$3"; bad "$1: not loaded"; return; }
+  for _ in $(seq 10); do C=$(colour "$3"); [ "${C:-0}" -ge 30 ] && break; sleep 1; done
+  [ "${C:-0}" -ge 30 ] && ok "$1 (colour $C, home screen $HOME_COLOUR)" || bad "$1: no picture (colour $C, home screen $HOME_COLOUR)"
 }
 adb shell am start -n $APP/.PlayerActivity --es url http://10.0.2.2:8099/hls/video.m3u8 --es headers '{}' --es site Test --es pageTitle Film > /dev/null
 plays "HLS plays" "video6.ts" 2-hls
@@ -56,7 +62,10 @@ adb shell am start -n $APP/.Home > /dev/null
 adb shell monkey -p $APP -s 7 --throttle 150 --pct-syskeys 0 --pct-appswitch 5 400 > "$OUT/monkey.log" 2>&1 && ok "400 random events" || bad "400 random events"
 shot 5-after-taps
 adb logcat -d > "$OUT/logcat.txt"
-if grep -E "FATAL EXCEPTION|NoClassDefFoundError|ClassNotFoundException|NoSuchMethodError|AbstractMethodError" "$OUT/logcat.txt" | grep -v "GoogleApi\|gms"; then
-  grep -A12 "FATAL EXCEPTION" "$OUT/logcat.txt" | head -60; bad "crashes in the log"
+# Only this app's own lines: the system's apps log missing classes too
+adb logcat -d --uid="$(adb shell pm list packages -U $APP | sed -n 's/.*uid:\([0-9]*\).*/\1/p')" > "$OUT/app.log"
+[ -s "$OUT/app.log" ] || bad "the app's own log is empty"
+if grep -A12 -E "FATAL EXCEPTION|NoClassDefFoundError|ClassNotFoundException|NoSuchMethodError|AbstractMethodError" "$OUT/app.log" | head -60 | grep .; then
+  bad "crashes in the log"
 else ok "no crash"; fi
 exit $BAD
