@@ -14,9 +14,12 @@ import java.util.Set;
 
 /** Domain blocklist (HaGeZi Pro mini + pop-up ads). Bundled copy, refreshed weekly. */
 final class AdBlock {
-    static final String[] SOURCES = {
-        "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro.mini-onlydomains.txt",
-        "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/popupads-onlydomains.txt"};
+    /** Where the list is kept: its author's GitLab copy, then GitHub (which has taken the account down more than once). */
+    static final String[] MIRRORS = {
+        "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/",
+        "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/"};
+    static final String[] LISTS = {"pro.mini-onlydomains.txt", "popupads-onlydomains.txt"};
+    static final int ENOUGH = 10000;   // fewer lines than this is an error page or half a list
     static final long WEEK = 7L * 24 * 3600 * 1000;
 
     // ponytail: ~120k domains in a HashSet is ~12MB; switch to a sorted array if low-RAM TVs struggle
@@ -46,13 +49,17 @@ final class AdBlock {
     }
 
     static void refresh(File f) {
-        Set<String> fresh = new HashSet<>();
-        try {
-            for (String url : SOURCES) read(Warp.open(url).getInputStream(), fresh);
-        } catch (IOException e) {
-            return;
+        Set<String> fresh = null;
+        for (String mirror : MIRRORS) {
+            Set<String> got = new HashSet<>();
+            try {
+                for (String list : LISTS) read(Warp.open(mirror + list).getInputStream(), got);
+            } catch (IOException e) {
+                continue;
+            }
+            if (got.size() >= ENOUGH) { fresh = got; break; }
         }
-        if (fresh.size() < 10000) return;
+        if (fresh == null) return;   // the list there is stays; tried again on the next start
         File tmp = new File(f.getPath() + ".tmp");
         try (OutputStream out = new FileOutputStream(tmp)) {
             out.write(String.join("\n", fresh).getBytes(StandardCharsets.UTF_8));

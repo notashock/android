@@ -2,6 +2,13 @@
 
 Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes.
 
+## 2.34.1
+
+### 🐞 Fixed
+- **Ads are blocked again on a new install**: the ad list's GitHub account was taken down, so 2.34.0 was built with an empty list and could not download one. The app now gets it from the author's GitLab copy, and a release is no longer built without it.
+
+The new look is described under 2.34.0.
+
 ## 2.34.0
 
 ### ✨ New

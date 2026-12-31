@@ -17,7 +17,7 @@ AnantPlay is MIT licensed (see `LICENSE`). It includes, or downloads at build or
 
 | Source | What for |
 | --- | --- |
-| [HaGeZi DNS blocklists](https://github.com/hagezi/dns-blocklists) (GPL-3.0) | the ad and pop-up domain list (refreshed weekly) |
+| [HaGeZi DNS blocklists](https://gitlab.com/hagezi/mirror) (GPL-3.0) | the ad and pop-up domain list (refreshed weekly) |
 | [Cinemeta](https://v3-cinemeta.strem.io) | posters, titles and episode lists |
 | OpenSubtitles through the [Stremio addon](https://opensubtitles-v3.strem.io) | subtitles in the native player |
 | [TMDB](https://www.themoviedb.org) | your country's rows (through the [TMDB Stremio addon](https://tmdb.elfhosted.com)), and the language New / Popular rows and brand pages, built daily and weekly by [AnantPlay/scraper](https://github.com/AnantPlay/scraper) |
