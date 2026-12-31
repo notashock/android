@@ -274,4 +274,9 @@
     <string name="aio_bad">Could not use this link. Paste the manifest link AIOMetadata gave you after saving your setup.</string>
     <string name="aio_default">Built-in</string>
     <string name="home_qmode_help">How Auto picks the quality: by the connection, always the best this device plays, or the lowest to save data</string>
+    <string name="home_watch">Watch</string>
+    <string name="home_back">Back</string>
+    <string name="home_glass">Liquid glass</string>
+    <string name="home_glass_help">The bars are clear glass that bends the page behind them. Drawn by the graphics chip; turn it off if scrolling stutters.</string>
+    <string name="home_glass_old">Needs Android 12 or newer. The bars are solid here.</string>
 </resources>

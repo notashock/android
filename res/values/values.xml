@@ -1,6 +1,6 @@
 <resources>
     <color name="icon_bg">#1A1423</color>
-    <color name="app_bg">#0E0C13</color>
+    <color name="app_bg">#0B0B0E</color>
     <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/app_bg</item>
         <item name="android:colorAccent">#FF3B5C</item>
@@ -16,11 +16,11 @@
     </style>
     <!-- Dialogs in the app's own ink, not Material's grey -->
     <style name="Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
-        <item name="android:colorBackground">#1A1721</item>
-        <item name="android:colorBackgroundFloating">#1A1721</item>
+        <item name="android:colorBackground">#17171C</item>
+        <item name="android:colorBackgroundFloating">#17171C</item>
         <item name="android:colorAccent">#FF3B5C</item>
-        <item name="android:textColorPrimary">#F4F2F7</item>
-        <item name="android:textColorSecondary">#9690A3</item>
-        <item name="android:dialogCornerRadius">18dp</item>
+        <item name="android:textColorPrimary">#F5F5F7</item>
+        <item name="android:textColorSecondary">#A1A1AB</item>
+        <item name="android:dialogCornerRadius">24dp</item>
     </style>
 </resources>

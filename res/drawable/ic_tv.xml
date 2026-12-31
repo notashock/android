@@ -1,4 +1,8 @@
+<!-- The same line icon as desktop/ui/js/icons.js -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF" android:pathData="M21,3H3c-1.1,0 -2,0.9 -2,2v12c0,1.1 0.9,2 2,2h5v2h8v-2h5c1.1,0 1.99,-0.9 1.99,-2L23,5c0,-1.1 -0.9,-2 -2,-2zM21,17H3V5h18v12z"/>
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M5.3,4.5h13.4a2.8,2.8 0 0 1 2.8,2.8v7.4a2.8,2.8 0 0 1 -2.8,2.8h-13.4a2.8,2.8 0 0 1 -2.8,-2.8v-7.4a2.8,2.8 0 0 1 2.8,-2.8z"/>
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M8.500 20.800h7"/>
 </vector>

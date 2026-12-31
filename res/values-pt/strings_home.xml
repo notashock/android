@@ -252,4 +252,9 @@
     <string name="aio_help">O seu próprio link do AIOMetadata (da página Configure): as páginas de títulos usam as imagens, o logo, o elenco e a classificação etária dele, e o Início mostra os catálogos dele. Vazio: a configuração pública do app.</string>
     <string name="aio_bad">Não foi possível usar este link. Cole o link do manifesto que o AIOMetadata mostrou ao salvar sua configuração.</string>
     <string name="aio_default">Integrado</string>
+    <string name="home_watch">Assistir</string>
+    <string name="home_back">Voltar</string>
+    <string name="home_glass">Vidro líquido</string>
+    <string name="home_glass_help">As barras são de vidro e curvam a página por trás. Desenhado pelo chip gráfico; desative se a rolagem travar.</string>
+    <string name="home_glass_old">Precisa do Android 12 ou mais recente. Aqui as barras são sólidas.</string>
 </resources>

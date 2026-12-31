@@ -252,4 +252,9 @@
     <string name="aio_help">Dein eigener AIOMetadata-Link (von seiner Configure-Seite): Titelseiten bekommen Bilder, Logo, Besetzung und Altersfreigabe von dort, die Startseite seine Kataloge. Leer: die öffentliche Einrichtung der App.</string>
     <string name="aio_bad">Dieser Link funktioniert nicht. Füge den Manifest-Link ein, den AIOMetadata nach dem Speichern deiner Einstellungen anzeigt.</string>
     <string name="aio_default">Eingebaut</string>
+    <string name="home_watch">Ansehen</string>
+    <string name="home_back">Zurück</string>
+    <string name="home_glass">Flüssiges Glas</string>
+    <string name="home_glass_help">Die Leisten sind klares Glas, das die Seite dahinter bricht. Gezeichnet vom Grafikchip; ausschalten, wenn das Scrollen ruckelt.</string>
+    <string name="home_glass_old">Braucht Android 12 oder neuer. Hier sind die Leisten undurchsichtig.</string>
 </resources>

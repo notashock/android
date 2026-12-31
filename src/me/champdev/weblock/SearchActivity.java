@@ -35,6 +35,8 @@ public class SearchActivity extends Home {
 
     @Override boolean tabs() { return false; }
 
+    @Override boolean ownBack() { return true; }
+
     @Override boolean kindBadges() { return true; }   // movies, series and anime share one grid here
 
     @Override protected void onDestroy() {
@@ -46,7 +48,7 @@ public class SearchActivity extends Home {
     @Override void build() {
         col.removeAllViews();
         firstCard = null;
-        // The box drops down your recent searches (all of them while it is empty, the ones that start the same while typing)
+        // The box drops down the recent searches that start the same while typing; all of them are under it while it is empty
         android.widget.AutoCompleteTextView ac = new android.widget.AutoCompleteTextView(this) {
             @Override public boolean enoughToFilter() { return true; }   // an empty box lists them all (else the list closes itself)
         };
@@ -59,7 +61,7 @@ public class SearchActivity extends Home {
         ac.setDropDownVerticalOffset(dp(6));
         ac.setOnItemClickListener((p, v, i, id) -> searchNow());
         // A click listener makes TextView skip the keyboard on OK (DPAD_CENTER), so a remote could not open it (Fire TV): show it here
-        ac.setOnClickListener(v -> { showRecent(); ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(v, 0); });
+        ac.setOnClickListener(v -> { ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(v, 0); });
         box = ac;
         box.setSingleLine(true);
         box.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
@@ -71,8 +73,7 @@ public class SearchActivity extends Home {
         iconize(box, R.drawable.ic_search, MUTED);
         box.setTextColor(TEXT);
         focusable(box, dp(14));
-        android.view.View.OnFocusChangeListener ring = box.getOnFocusChangeListener();   // focusable's ring, plus the recent searches
-        box.setOnFocusChangeListener((v, has) -> { ring.onFocusChange(v, has); if (has) showRecent(); });
+        if (!App.tv) box.setForeground(null);   // a finger put the cursor there: no ring needed
         String asked = getIntent().getStringExtra("q");   // anantplay://search?q=...: searched at once, once (the page is drawn again later)
         if (asked != null) { getIntent().removeExtra("q"); query = asked; box.post(this::searchNow); }
         box.setText(query);
@@ -82,7 +83,6 @@ public class SearchActivity extends Home {
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void afterTextChanged(Editable e) {
                 query = e.toString();
-                if (query.isEmpty()) showRecent();
                 if (App.tv) return;   // a TV searches on Enter (the keyboard's Search key): the page stays still while the remote types
                 // Nothing is searched or redrawn until typing pauses
                 App.main.removeCallbacks(render);
@@ -103,10 +103,16 @@ public class SearchActivity extends Home {
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         android.widget.ImageView mic = iconButton(R.drawable.ic_mic, App.t(R.string.search_voice), v -> listen(this::spoken));
-        ((LinearLayout.LayoutParams) mic.getLayoutParams()).setMargins(0, 0, dp(10), 0);
+        ((LinearLayout.LayoutParams) mic.getLayoutParams()).setMargins(0, 0, App.tv ? dp(10) : -dp(8), 0);
         mic.setColorFilter(TEXT);
-        bar.addView(mic);   // left of the box
+        if (App.tv) bar.addView(mic);   // left of the box
+        else {
+            android.widget.ImageView back = backButton();
+            ((LinearLayout.LayoutParams) back.getLayoutParams()).setMargins(-dp(11), 0, dp(3), 0);
+            bar.addView(back);
+        }
         bar.addView(box, new LinearLayout.LayoutParams(0, -2, 1));
+        if (!App.tv) bar.addView(mic);
         col.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         results = new LinearLayout(this);
         results.setOrientation(LinearLayout.VERTICAL);
@@ -185,15 +191,6 @@ public class SearchActivity extends Home {
         };
     }
 
-    /** The whole list while the box is empty (an empty box filters nothing by itself). Not on a TV: the keyboard covers the popup and
-     *  Back closes both, so there they are buttons under the box instead (showResults). */
-    void showRecent() {
-        android.widget.AutoCompleteTextView ac = (android.widget.AutoCompleteTextView) box;
-        if (App.tv || !ac.hasFocus() || ac.getText().length() > 0 || isFinishing()) return;
-        ac.setAdapter(recentAdapter());   // read again: a search made on this screen is in it
-        ((android.widget.ArrayAdapter<?>) ac.getAdapter()).getFilter().filter(null, n -> { if (n > 0 && ac.hasFocus() && ac.getText().length() == 0 && !isFinishing()) ac.showDropDown(); });
-    }
-
     /** Opening a result (a title, a site, a channel) keeps the search; a screen lock, Home or the voice dialog does not. */
     @Override public void startActivity(android.content.Intent in) {
         remember(query);
@@ -205,7 +202,7 @@ public class SearchActivity extends Home {
         firstCard = null;
         String[] words = query.trim().toLowerCase(Locale.ROOT).split("\\s+");
         if (query.trim().isEmpty()) {
-            if (App.tv && !recent().isEmpty()) {   // the recent searches, for the remote: Down from the box reaches them, no keyboard
+            if (!recent().isEmpty()) {   // the recent searches, one press each (a remote reaches them with Down from the box)
                 LinearLayout row = row(results);
                 for (String q : recent()) {
                     TextView c = chip(v -> { box.setText(q); box.setSelection(q.length()); searchNow(); });

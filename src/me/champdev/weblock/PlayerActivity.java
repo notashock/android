@@ -302,7 +302,7 @@ public class PlayerActivity extends Activity {
                 LinearLayout card = new LinearLayout(this);
                 card.setOrientation(LinearLayout.VERTICAL);
                 FrameLayout art = new FrameLayout(this);
-                art.setBackground(Home.rounded(0xFF282431, dp(10)));
+                art.setBackground(Home.rounded(0xFF26262D, dp(10)));
                 art.setClipToOutline(true);
                 ImageView img = new ImageView(this);
                 img.setScaleType(kind == 0 ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
@@ -360,7 +360,8 @@ public class PlayerActivity extends Activity {
         b.setPadding(pad, pad, pad, pad);
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(0x40000000);
+        bg.setColor(0x59101014);
+        bg.setStroke(Math.max(1, dp(0.75f)), 0x24FFFFFF);   // a thin bright edge: clear on a dark picture too
         b.setBackground(bg);
         b.setFocusable(false);
         b.setOnClickListener(v -> click.run());
@@ -632,7 +633,7 @@ public class PlayerActivity extends Activity {
         tip.setPadding(dp(12), dp(6), dp(12), dp(6));
         GradientDrawable tbg = new GradientDrawable();
         tbg.setCornerRadius(dp(8));
-        tbg.setColor(0xFF16131C);   // solid: it can sit over the LIVE mark
+        tbg.setColor(0xFF17171C);   // solid: it can sit over the LIVE mark
         tip.setBackground(tbg);
         tip.setVisibility(View.GONE);
         overlay.addView(tip, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
@@ -2083,15 +2084,10 @@ public class PlayerActivity extends Activity {
         boolean wide = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFA16131C);
-        float r = dp(18);
-        bg.setCornerRadii(wide ? new float[]{r, r, 0, 0, 0, 0, r, r} : new float[]{r, r, r, r, 0, 0, 0, 0});
-        box.setBackground(bg);
-        box.setPadding(0, dp(18) + (wide ? cutTop : 0), wide ? cutRight : 0, dp(10));
+        box.setPadding(0, dp(18), 0, dp(10));
         TextView head = new TextView(this);
         head.setText(title);
-        head.setTextColor(0xFF9690A3);
+        head.setTextColor(0xFFA1A1AB);
         head.setTextSize(14);
         head.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         head.setPadding(dp(22), 0, dp(22), dp(10));
@@ -2114,7 +2110,7 @@ public class PlayerActivity extends Activity {
             if (icons != null && icons[i] != 0) {
                 ImageView lead = new ImageView(this);
                 lead.setImageResource(icons[i]);
-                lead.setColorFilter(on ? Home.ACCENT : 0xFF9690A3);
+                lead.setColorFilter(on ? Home.ACCENT : 0xFFA1A1AB);
                 LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(dp(22), dp(22));
                 ll.rightMargin = dp(14);
                 row.addView(lead, ll);
@@ -2129,7 +2125,7 @@ public class PlayerActivity extends Activity {
             if (split) {
                 TextView value = new TextView(this);
                 value.setText(m.group(2));
-                value.setTextColor(0xFF9690A3);
+                value.setTextColor(0xFFA1A1AB);
                 value.setTextSize(14);
                 value.setPadding(dp(10), 0, 0, 0);
                 row.addView(value);
@@ -2162,11 +2158,16 @@ public class PlayerActivity extends Activity {
         box.addView(sc, wide ? new LinearLayout.LayoutParams(-1, 0, 1) : new LinearLayout.LayoutParams(-1, -2));
         d.setContentView(box);
         android.view.Window w = d.getWindow();
-        w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+        // A sheet of glass a little in from the edges: the system blurs the film under it (where it can: Glass.window)
+        Glass.window(w, dp(22));
         w.getDecorView().setPadding(0, 0, 0, 0);
-        w.setGravity(wide ? Gravity.END : Gravity.BOTTOM);
-        w.setLayout(wide ? dp(340) : -1, wide ? -1 : -2);
-        w.setDimAmount(0.3f);
+        w.setGravity(wide ? Gravity.RIGHT | Gravity.CENTER_VERTICAL : Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        android.view.View all = getWindow().getDecorView();
+        w.setLayout(wide ? dp(340) : all.getWidth() - dp(20), wide ? all.getHeight() - dp(24) : -2);
+        android.view.WindowManager.LayoutParams at = w.getAttributes();
+        if (wide) at.x = dp(12) + cutRight; else at.y = dp(10);
+        w.setAttributes(at);
+        w.setDimAmount(0.2f);
         d.show();
         if (first != null) { View f = first; f.post(f::requestFocus); }
     }

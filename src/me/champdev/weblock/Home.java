@@ -42,7 +42,7 @@ import java.util.Map;
 /** Start screen: Continue watching, then the sources' streaming sites by category, then the user's own sites. */
 public class Home extends Activity {
     // One accent, kept for play and progress; everything else is ink, two card tones and two text tones
-    static final int BG = 0xFF0E0C13, CARD = 0xFF1A1721, CARD_HI = 0xFF282431, NAV = 0xFF131019, ACCENT = 0xFFFF3B5C, TEXT = 0xFFF4F2F7, MUTED = 0xFF9690A3;
+    static final int BG = 0xFF0B0B0E, CARD = 0xFF17171C, CARD_HI = 0xFF26262D, ACCENT = 0xFFFF3B5C, TEXT = 0xFFF5F5F7, MUTED = 0xFFA1A1AB;
     // Decoded pictures: a sixth of the app's memory (it was a fixed 24 MB, about 17 posters, so scrolling back decoded them all again)
     static final LruCache<String, Bitmap> images = new LruCache<String, Bitmap>((int) Math.min(Runtime.getRuntime().maxMemory() / 6, 64L << 20)) {
         @Override protected int sizeOf(String k, Bitmap b) { return b.getAllocationByteCount(); }
@@ -55,7 +55,7 @@ public class Home extends Activity {
 
     ScrollView page;
     LinearLayout col;
-    static final int GREEN = 0xFF6EE7A0, AMBER = 0xFFFFC857;
+    static final int GREEN = 0xFF4ADE94, AMBER = 0xFFF5B83D;
     int side, slack, cardW = 220, cardH = 92, gapDp = 14;
 
     /** TV value on a TV, tighter value on a phone (dp / sp). */
@@ -85,11 +85,15 @@ public class Home extends Activity {
         seen.addOnScrollChangedListener(this::checkLazy);
         seen.addOnGlobalLayoutListener(this::checkLazy);
         if (state == null && getClass() == Home.class) App.io.execute(Home::trimImages);
-        getWindow().setStatusBarColor(BG);
-        getWindow().setNavigationBarColor(BG);
+        // The page runs behind the system bars; what is under them is worked out from the insets (withNav)
+        getWindow().setStatusBarColor(0);
+        getWindow().setNavigationBarColor(0);
+        if (android.os.Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
+        if (!App.tv) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         ScrollView sv = page = new ScrollView(this);
         sv.setBackgroundColor(BG);
         sv.setFillViewport(true);
+        sv.setVerticalScrollBarEnabled(false);
         col = new LinearLayout(this) {
             /** RIGHT at the end of a row stays there: the nearest thing further right sits in another row (the remote jumped up to a chip). */
             @Override public View focusSearch(View focused, int direction) {
@@ -103,16 +107,18 @@ public class Home extends Activity {
         };
         col.setOrientation(LinearLayout.VERTICAL);
         // One margin on every side; rows get a little slack past it so the grown focus ring never clips
-        side = u(16, 10);
+        side = u(20, 16);
         slack = u(10, 6);
         cardW = App.tv ? 220 : 156;
         cardH = App.tv ? 92 : 62;
-        gapDp = App.tv ? 14 : 8;
-        col.setPadding(side, App.tv ? (tabs() ? dp(18) : side) : dp(6), side, App.tv ? side : dp(12));
+        gapDp = App.tv ? 14 : 10;
+        int bar = getResources().getIdentifier("status_bar_height", "dimen", "android");   // a first guess, so the page does not move when the insets come
+        if (App.tv) col.setPaddingRelative(dp(RAIL) + side, side, side, side);   // the page starts beside the rail and its rows slide away under it
+        else col.setPadding(side, (bar == 0 ? 0 : getResources().getDimensionPixelSize(bar)) + headRoom(), side, dp(NAV_ROOM));
         col.setClipToPadding(false);
         col.setClipChildren(false);   // grown cards and their rings draw past their rows
         sv.addView(col);
-        sv.setOnScrollChangeListener((v, x, y, ox, oy) -> nearEnd());
+        sv.setOnScrollChangeListener((v, x, y, ox, oy) -> { nearEnd(); shade(y); });
         if (App.tv) sv.getViewTreeObserver().addOnGlobalFocusChangeListener((old, now) -> { if (now != null && now != col && inside(now, col)) lastCard = now; });
         if (!App.tv && tabs()) {
             // Pull down at the top of a tab to load it again
@@ -431,30 +437,119 @@ public class Home extends Activity {
         });
     }
 
+    static final int NAV_H = 62, NAV_ROOM = NAV_H + 28;   // dp: the phone's floating tab bar, and the room a page leaves for it
+    View headShade;      // phone: darkens the page behind the top bar once it is scrolled
+    TextView headTitle;  // phone, a page on top of the tabs: its name, once the page's own heading is scrolled away
+
+    /** The room a phone's page leaves at its top for the bar that floats there (below the status bar). */
+    int headRoom() { return dp(tabs() ? 60 : ownBack() ? 8 : 52); }
+
+    /** A page that has the Back button in a row of its own (Search, a channel list): none floats over it. */
+    boolean ownBack() { return false; }
+
+    void shade(int y) {
+        if (headShade == null) return;
+        headShade.setAlpha(Math.min(1f, y / (float) dp(80)));
+        if (headTitle != null) headTitle.setAlpha(Math.max(0f, Math.min(1f, (y - dp(90)) / (float) dp(60))));
+    }
+
     /**
-     * A screen's content with the navigation around it, on every screen: a TV has the rail down the left side (one Left press from any row),
-     * a phone the tabs along the bottom, and on the tab screens the top bar. A page on top of the tabs (title, search, a list) goes Home on a tab press.
+     * A screen's content with the navigation floating over it as glass, on every screen: a TV has the rail down the start side (one Left
+     * press from any row), a phone the tabs along the bottom, and at its top the app's bar or a Back button. The page itself is as big as
+     * the window. A page on top of the tabs (title, search, a list) goes Home on a tab press.
      */
     View withNav(View content) {
         tabViews.clear();
         tabBar = tabBar();
-        LinearLayout root = new LinearLayout(this);
+        headShade = null;
+        headTitle = null;
+        FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(BG);
+        Glass.Backdrop under = new Glass.Backdrop(this);
+        FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(-1, -1);
+        if (App.tv && content != page) cl.setMarginStart(dp(RAIL));
+        under.addView(content, cl);
+        root.addView(under, new FrameLayout.LayoutParams(-1, -1));
         if (App.tv) {
-            root.addView(rail(), new LinearLayout.LayoutParams(dp(RAIL), -1));
-            root.addView(content, new LinearLayout.LayoutParams(0, -1, 1));
-        } else {
-            root.setOrientation(LinearLayout.VERTICAL);
-            if (tabs()) root.addView(topBar());
-            root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
-            View line = new View(this);
-            line.setBackgroundColor(0x14FFFFFF);
-            root.addView(line, new LinearLayout.LayoutParams(-1, 1));
-            root.addView(tabBar);
-            getWindow().setNavigationBarColor(NAV);
+            Glass.Pane pane = new Glass.Pane(this, under, dp(22));
+            pane.addView(rail(), new FrameLayout.LayoutParams(-1, -1));
+            FrameLayout.LayoutParams rl = new FrameLayout.LayoutParams(dp(RAIL - 14), -1, Gravity.START);
+            rl.setMargins(dp(10), dp(10), dp(10), dp(10));
+            root.addView(pane, rl);
+            styleTabs();
+            return root;
         }
+        headShade = new View(this);
+        int clear = BG & 0xFFFFFF;
+        headShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{clear | 0xF2000000, clear | 0xD9000000, clear}));
+        headShade.setAlpha(0f);
+        root.addView(headShade, new FrameLayout.LayoutParams(-1, dp(100)));
+        LinearLayout head = tabs() ? topBar() : ownBack() ? null : backBar(under);
+        if (head != null) root.addView(head, new FrameLayout.LayoutParams(-1, -2));
+        View foot = new View(this);   // the page fades out behind the system's own buttons
+        foot.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{clear, clear | 0xD9000000}));
+        FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(-1, dp(40), Gravity.BOTTOM);
+        root.addView(foot, fl);
+        Glass.Pane pane = new Glass.Pane(this, under, dp(NAV_H / 2f));
+        pane.addView(tabBar, new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout.LayoutParams nl = new FrameLayout.LayoutParams(-1, dp(NAV_H), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        nl.width = Math.min(getResources().getDisplayMetrics().widthPixels - dp(24), dp(460));
+        nl.bottomMargin = dp(12);
+        root.addView(pane, nl);
+        root.setOnApplyWindowInsetsListener((v, in) -> {
+            int t = in.getSystemWindowInsetTop(), b = in.getSystemWindowInsetBottom();
+            boolean typing = b > dp(150);   // the keyboard: the tabs make room, the page ends above it
+            v.setPadding(in.getSystemWindowInsetLeft(), 0, in.getSystemWindowInsetRight(), 0);
+            pane.setVisibility(typing ? View.GONE : View.VISIBLE);
+            nl.width = Math.min(getResources().getDisplayMetrics().widthPixels - dp(24), dp(460));
+            nl.bottomMargin = b == 0 ? dp(12) : typing ? 0 : b + dp(4);
+            pane.setLayoutParams(nl);
+            fl.height = b + dp(40);
+            foot.setLayoutParams(fl);
+            if (head != null) head.setPadding(head.getPaddingLeft(), t + dp(4), head.getPaddingRight(), 0);
+            android.view.ViewGroup.LayoutParams sl = headShade.getLayoutParams();
+            sl.height = t + dp(76);
+            headShade.setLayoutParams(sl);
+            room(content, t + headRoom(), typing ? b + dp(12) : b + dp(NAV_ROOM));
+            return in.consumeSystemWindowInsets();
+        });
         styleTabs();
         return root;
+    }
+
+    /** Phone: the page keeps clear of what floats over it, `top` and `bottom` pixels; it can still be scrolled under both. */
+    void room(View content, int top, int bottom) {
+        if (content != page || col.getPaddingTop() == top && col.getPaddingBottom() == bottom) return;
+        boolean moved = col.getPaddingTop() != top;
+        col.setPadding(side, top, side, bottom);
+        if (moved && col.getChildCount() > 0) col.post(this::rebuild);   // the wide picture at the top is measured with it
+    }
+
+    /** Phone: Back in a small pane of glass over a title or a list, and the page's name beside it once the page is scrolled. */
+    LinearLayout backBar(Glass.Backdrop under) {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(12), dp(4), dp(16), 0);
+        bar.setClipToPadding(false);
+        Glass.Pane pane = new Glass.Pane(this, under, dp(22));
+        pane.addView(backButton(), new FrameLayout.LayoutParams(dp(44), dp(44)));
+        bar.addView(pane, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        headTitle = text(pageName(), 17, TEXT, true);
+        headTitle.setSingleLine();
+        headTitle.setEllipsize(TextUtils.TruncateAt.END);
+        headTitle.setPadding(dp(12), 0, 0, 0);
+        headTitle.setAlpha(0f);
+        bar.addView(headTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        return bar;
+    }
+
+    /** A page's name for the bar above it, "" when it has none to say. */
+    String pageName() { return ""; }
+
+    ImageView backButton() {
+        ImageView b = iconButton(R.drawable.ic_back, App.t(R.string.home_back), v -> onBackPressed());
+        b.setColorFilter(TEXT);
+        return b;
     }
 
     /** Draws the selected tab. Subclasses (search, category, title) replace this whole method. */
@@ -469,7 +564,7 @@ public class Home extends Activity {
         swallowMenuUp = false;
         heroBox = null;
         heroImg = heroPending = null;
-        heroAt = 0;
+        heroAt = heroMisses = 0;
         heroFilms.clear();
         heroShows.clear();
         heroItems.clear();
@@ -592,11 +687,12 @@ public class Home extends Activity {
 
     static final long HERO_MS = 20000;
     final List<Catalog.Title> heroFilms = new ArrayList<>(), heroShows = new ArrayList<>(), heroItems = new ArrayList<>();
-    int heroAt, heroPicW;
+    int heroAt, heroPicW, heroMisses;
     ImageView heroImg, heroPending;
     LinearLayout heroInfo, heroDots;
     TextView heroName, heroLine, heroAbout;
-    ImageView heroPlay;
+    TextView heroPlay;
+    ImageView heroMine;
     final Runnable heroTick = new Runnable() {
         @Override public void run() {
             if (heroItems.size() > 1 && heroBox != null && heroBox.getVisibility() == View.VISIBLE) showHero((heroAt + 1) % heroItems.size());
@@ -607,20 +703,28 @@ public class Home extends Activity {
     /** The picture's titles are the world's most popular films and series (not the viewer's country's): from disk at once, else when the catalog answers. */
     void loadHero() {
         final int id = built;
+        // Its room is there from the start, with the words as soon as a list is here and the picture when it has come: the page never jumps
+        buildHero();
+        heroInfo.setVisibility(View.INVISIBLE);
+        heroBox.setVisibility(View.VISIBLE);
         for (String type : new String[]{"movie", "series"}) {
             boolean film = type.equals("movie");
             List<Catalog.Title> hit = Catalog.cached(type, "");
             if (hit != null && !hit.isEmpty()) { addHero(hit, film); continue; }
             App.io.execute(() -> {
                 List<Catalog.Title> list = Catalog.list(type, "");
-                runOnUiThread(() -> { if (id == built && list != null) addHero(list, film); });
+                runOnUiThread(() -> {
+                    if (id != built) return;
+                    if (list != null) addHero(list, film);
+                    else if (++heroMisses == 2) heroBox.setVisibility(View.GONE);   // no catalog, no picture: the rows say so
+                });
             });
         }
     }
 
     /**
      * The top films and the top series feed the picture, taken in turns, five in all. It opens on the first one
-     * as soon as that has a picture; the rest join the rotation as their rows arrive. Shown once its picture is here.
+     * at once; the rest join the rotation as their rows arrive.
      */
     void addHero(List<Catalog.Title> list, boolean film) {
         if (heroBox == null) return;
@@ -635,8 +739,9 @@ public class Home extends Activity {
             if (i < heroShows.size() && heroItems.size() < 5) heroItems.add(heroShows.get(i));
         }
         if (heroItems.isEmpty()) return;
-        if (heroBox.getChildCount() == 0) {
-            buildHero();
+        if (heroInfo.getVisibility() != View.VISIBLE) {
+            words(heroItems.get(0));
+            heroInfo.setVisibility(View.VISIBLE);
             showHero(0);
             col.removeCallbacks(heroTick);
             col.postDelayed(heroTick, HERO_MS);
@@ -648,9 +753,11 @@ public class Home extends Activity {
     /** The frame of the picture: band, fades, the words, the play button and the dots. What is in them is showHero's. */
     void buildHero() {
         FrameLayout box = heroBox;
-        int heroH = u(205, 200);
+        // a tall phone gives it the top of the screen, bars included; one on its side, a tablet and a TV a band
+        boolean tallScreen = !App.tv && getResources().getDisplayMetrics().heightPixels > getResources().getDisplayMetrics().widthPixels;
+        int heroH = App.tv ? dp(250) : col.getPaddingTop() + dp(tallScreen ? 300 : 170);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, heroH);
-        lp.setMargins(-side, -col.getPaddingTop(), -side, 0);   // edge to edge, up to the bar
+        bleed(lp);   // edge to edge, under the bars
         box.setLayoutParams(lp);
         // A wide screen is much wider than the picture (16:9): filling the band cropped most of it away. There the picture keeps its own
         // shape on the right, the words sit on the page's colour on the left and the picture's left edge melts into it.
@@ -658,7 +765,7 @@ public class Home extends Activity {
         heroPicW = wide ? heroH * 16 / 9 : -1;
         int clear = BG & 0xFFFFFF;
         View fade = new View(this);
-        fade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{clear | 0x66000000, clear | 0x33000000, BG}));
+        fade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{clear | 0x66000000, clear | 0x1A000000, clear | 0xB3000000, BG}));
         box.addView(fade, new FrameLayout.LayoutParams(-1, -1));   // the pictures go under this, as they come
         if (wide || App.tv) {   // the words sit on a darker left side (wide: over the picture's faded edge)
             View left = new View(this);
@@ -667,46 +774,100 @@ public class Home extends Activity {
         }
         heroInfo = new LinearLayout(this);
         heroInfo.setOrientation(LinearLayout.VERTICAL);
-        heroInfo.setPadding(side, 0, side, u(10, 8));
+        heroInfo.setPaddingRelative(col.getPaddingStart(), 0, side, u(10, 12));
         heroInfo.setClipToPadding(false);   // the play button grows and draws its ring when focused: not cut off at the padding or the edge
         heroInfo.setClipChildren(false);
         box.setClipChildren(false);
-        heroName = text("", sp(30, 24), Color.WHITE, true);
+        heroName = text("", sp(32, 30), Color.WHITE, true);
+        heroName.setLetterSpacing(-0.01f);
         heroName.setMaxLines(2);
         heroName.setEllipsize(TextUtils.TruncateAt.END);
         heroName.setShadowLayer(dp(6), 0, dp(1), 0x99000000);
         heroInfo.addView(heroName);
-        heroLine = text("", sp(14, 12), 0xFFDAD5E3, false);
+        heroLine = text("", sp(15, 14), 0xFFD6D6DC, false);
         heroLine.setSingleLine();
         heroLine.setEllipsize(TextUtils.TruncateAt.END);
         heroLine.setPadding(0, dp(4), 0, 0);
         heroInfo.addView(heroLine);
         if (App.tv) {
-            heroAbout = text("", 14, 0xFFDAD5E3, false);
+            heroAbout = text("", 15, 0xFFD6D6DC, false);
             heroAbout.setMaxLines(2);
             heroAbout.setEllipsize(TextUtils.TruncateAt.END);
             heroAbout.setMaxWidth(dp(520));
             heroAbout.setPadding(0, dp(6), 0, 0);
             heroInfo.addView(heroAbout, new LinearLayout.LayoutParams(-2, -2));
         }
-        heroPlay = new ImageView(this);
-        heroPlay.setImageResource(R.drawable.ic_pb_play);
-        heroPlay.setColorFilter(Color.WHITE);
-        int pad = u(11, 10);
-        heroPlay.setPadding(pad, pad, pad, pad);
-        heroPlay.setBackground(rounded(ACCENT, dp(24)));
-        focusable(heroPlay, dp(24));
-        heroPlay.setOnClickListener(v -> openTitle(heroItems.get(heroAt)));
-        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(u(46, 42), u(46, 42));
-        pl.topMargin = u(12, 10);
-        heroInfo.addView(heroPlay, pl);
+        LinearLayout acts = new LinearLayout(this);
+        acts.setGravity(Gravity.CENTER_VERTICAL);
+        acts.setPadding(0, u(12, 14), 0, 0);
+        acts.setClipChildren(false);
+        acts.setClipToPadding(false);
+        heroPlay = chip(v -> openTitle(heroItems.get(heroAt)));
+        heroPlay.setText(App.t(R.string.home_watch));
+        heroPlay.setTextColor(BG);
+        icon(heroPlay, R.drawable.ic_pb_play);
+        heroPlay.setCompoundDrawablePadding(dp(4));
+        heroPlay.setPadding(dp(16), 0, dp(22), 0);
+        heroPlay.setBackground(rounded(TEXT, dp(23)));
+        focusable(heroPlay, dp(23));
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-2, u(42, 46));
+        pl.setMarginEnd(dp(10));
+        acts.addView(heroPlay, pl);
+        heroMine = iconButton(R.drawable.ic_add, App.t(R.string.title_add_list), v -> {
+            Catalog.Title t = heroItems.get(heroAt);
+            toast(App.t(Catalog.toggleMine(t) ? R.string.home_added_mylist : R.string.home_removed_mylist));
+            mineState(t);
+        });
+        heroMine.setBackground(rounded(0x2EFFFFFF, dp(23)));
+        heroMine.setPadding(dp(11), dp(11), dp(11), dp(11));
+        acts.addView(heroMine, new LinearLayout.LayoutParams(u(42, 46), u(42, 46)));
+        heroInfo.addView(acts);
         box.addView(heroInfo, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         box.setOnClickListener(v -> openTitle(heroItems.get(heroAt)));
+        box.setFocusable(false);   // the remote and a keyboard use the button
+        if (!App.tv) swipes(box);
         heroDots = new LinearLayout(this);   // which of the five this is
         heroDots.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout.LayoutParams dl = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
-        dl.setMargins(0, 0, side, u(14, 12));
+        dl.setMargins(side, 0, side, u(28, 32));
         box.addView(heroDots, dl);
+    }
+
+    /** Edge to edge at the top of the page, under the bars and a TV's rail. */
+    void bleed(LinearLayout.LayoutParams lp) {
+        lp.setMargins(0, -col.getPaddingTop(), 0, 0);
+        lp.setMarginStart(-col.getPaddingStart());
+        lp.setMarginEnd(-col.getPaddingEnd());
+    }
+
+    void mineState(Catalog.Title t) {
+        boolean mine = Catalog.isMine(t.id);
+        heroMine.setImageResource(mine ? R.drawable.ic_p_check : R.drawable.ic_add);
+        heroMine.setColorFilter(Color.WHITE);
+        heroMine.setContentDescription(bare(App.t(mine ? R.string.title_in_list : R.string.title_add_list)));
+    }
+
+    /** A swipe across the picture goes to the next title or the one before; a tap still opens it. */
+    void swipes(View box) {
+        float[] from = new float[2];
+        box.setOnTouchListener((v, e) -> {
+            float dx = e.getX() - from[0], dy = e.getY() - from[1];
+            boolean across = Math.abs(dx) > dp(24) && Math.abs(dx) > 1.5f * Math.abs(dy);
+            switch (e.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN: from[0] = e.getX(); from[1] = e.getY(); break;
+                case android.view.MotionEvent.ACTION_MOVE: if (across) v.getParent().requestDisallowInterceptTouchEvent(true); break;
+                case android.view.MotionEvent.ACTION_UP:
+                    if (!across || heroItems.size() < 2) break;
+                    v.setPressed(false);
+                    int n = heroItems.size(), step = dx < 0 == (v.getLayoutDirection() == View.LAYOUT_DIRECTION_LTR) ? 1 : n - 1;
+                    showHero((heroAt + step) % n);
+                    col.removeCallbacks(heroTick);
+                    col.postDelayed(heroTick, HERO_MS);
+                    return true;
+                default:
+            }
+            return false;
+        });
     }
 
     void drawDots() {
@@ -715,7 +876,7 @@ public class Home extends Activity {
         if (heroItems.size() < 2) return;
         for (int i = 0; i < heroItems.size(); i++) {
             View d = new View(this);
-            d.setBackground(rounded(i == heroAt ? ACCENT : 0x66FFFFFF, dp(3)));
+            d.setBackground(rounded(i == heroAt ? Color.WHITE : 0x59FFFFFF, dp(3)));
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(i == heroAt ? 16 : 6), dp(6));
             p.leftMargin = dp(5);
             heroDots.addView(d, p);
@@ -733,22 +894,22 @@ public class Home extends Activity {
         next.setCropToPadding(true);   // the box lets its children draw past it (the play button's ring): the cropped picture must not, or it covers the row below
         if (heroPending != null) box.removeView(heroPending);   // a picture that never came: it is not waited for any more
         if (old != null) next.setAlpha(0f);
+        else box.setBackgroundColor(CARD);
         heroPending = next;
-        box.addView(next, old == null ? 0 : box.indexOfChild(old) + 1, new FrameLayout.LayoutParams(heroPicW, -1, Gravity.END));
-        // shown once the picture is here (from memory at once): an empty band would only push the page down
+        box.addView(next, old == null ? 0 : box.indexOfChild(old) + 1, new FrameLayout.LayoutParams(heroPicW, box.getLayoutParams().height - dp(2), Gravity.END | Gravity.TOP));   // just short of the fade over it: no bright line under it
+        // the words change with the picture, once it is here (from memory at once)
         View arrived = new View(this) {
             @Override public void setVisibility(int v) {
                 if (heroPending != next) return;
                 heroPending = null;
-                box.setVisibility(View.VISIBLE);
                 heroImg = next;
                 heroAt = i;
-                if (old == null) { words(t); return; }
+                if (old == null) { box.setBackgroundColor(BG); drawDots(); return; }
                 next.animate().alpha(1f).setDuration(600).withEndAction(() -> box.removeView(old)).start();
                 heroInfo.animate().alpha(0f).setDuration(220).withEndAction(() -> { words(t); heroInfo.animate().alpha(1f).setDuration(380).start(); }).start();
             }
         };
-        // loaded at once, not when "near the screen": the box is hidden until this very picture is here
+        // loaded at once, not when "near the screen"
         String key = art + "@1280";
         next.setTag(key);
         Bitmap hit = images.get(key);
@@ -762,12 +923,13 @@ public class Home extends Activity {
         if (!t.year.isEmpty()) meta.add(t.year);
         if (!t.rating.isEmpty()) meta.add("\u2605 " + t.rating);
         if (!t.genres.isEmpty()) meta.add(t.genres);
-        heroLine.setText(TextUtils.join("    ", meta));
+        heroLine.setText(TextUtils.join("  \u00B7  ", meta));
         if (heroAbout != null) {
             heroAbout.setText(t.overview);
             heroAbout.setVisibility(t.overview.isEmpty() ? View.GONE : View.VISIBLE);
         }
-        heroPlay.setContentDescription(t.name);
+        heroPlay.setContentDescription(App.t(R.string.home_watch) + ": " + t.name);
+        mineState(t);
         drawDots();
     }
 
@@ -888,7 +1050,7 @@ public class Home extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER);
         if (App.tv) bar.setOrientation(LinearLayout.VERTICAL);
-        else bar.setBackgroundColor(NAV);
+        else bar.setPadding(dp(5), dp(5), dp(5), dp(5));
         for (int i = 0; i < SETTINGS; i++) {   // Settings is the gear (top bar on a phone, foot of the rail on a TV)
             if (i == MATURE && !Iptv.adultShown()) continue;   // hidden until About taps or a Menu hold shows it
             final int n = i;
@@ -898,19 +1060,19 @@ public class Home extends Activity {
             tabViews.add(t);
             t.setGravity(Gravity.CENTER);
             t.setSingleLine(true);
-            t.setPadding(0, dp(App.tv ? 4 : 6), 0, dp(App.tv ? 3 : 5));
+            t.setPadding(0, dp(App.tv ? 4 : 7), 0, dp(App.tv ? 3 : 5));
             // TV: weighted slots spread the tabs evenly over the rail's height (content centred in each);
             // phone: weighted across, as before
-            LinearLayout.LayoutParams lp = App.tv ? new LinearLayout.LayoutParams(-1, 0, 1) : new LinearLayout.LayoutParams(0, -2, 1);
+            LinearLayout.LayoutParams lp = App.tv ? new LinearLayout.LayoutParams(-1, 0, 1) : new LinearLayout.LayoutParams(0, -1, 1);
             t.setLayoutParams(lp);
             // One line: a long name ("Configuración") gets a smaller font instead of wrapping
             if (i != MATURE) t.addOnLayoutChangeListener((v, l, top, r, b, ol, ot, or, ob) -> {
-                float room = r - l - dp(App.tv ? 6 : 14);   // clear of the neighbours and of a rounded screen corner
+                float room = r - l - dp(6);   // clear of the neighbours
                 if (room > 0 && t.getPaint().measureText(t.getText().toString()) > room && t.getTextSize() > dp(8))
                     t.post(() -> t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, t.getTextSize() * room / t.getPaint().measureText(t.getText().toString())));
             });
-            t.setBackground(rounded(0, dp(12)));
-            focusable(t, dp(12));
+            t.setBackground(rounded(0, dp(App.tv ? 14 : 26)));
+            focusable(t, dp(App.tv ? 14 : 26));
             if (App.tv) t.setForeground(null);   // the focus ring is in the background (styleTabs): the shared one does not draw on these
             t.setOnClickListener(v -> selectTab(n));
             bar.addView(t);
@@ -918,7 +1080,7 @@ public class Home extends Activity {
         return bar;
     }
 
-    static final int RAIL = 72;   // dp
+    static final int RAIL = 86;   // dp: the floating rail and the gap around it
 
     /** The app's name, written like the project banner: Anant in white, Play in the accent red. */
     TextView brand(float size) {
@@ -935,19 +1097,17 @@ public class Home extends Activity {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.VERTICAL);
         r.setGravity(Gravity.CENTER_HORIZONTAL);
-        r.setPadding(dp(7), dp(8), dp(7), dp(6));
+        r.setPadding(dp(5), dp(10), dp(5), dp(8));
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.ic_logo);
-        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(dp(26), dp(26));
+        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(dp(34), dp(34));
+        ll.bottomMargin = dp(8);
         r.addView(logo, ll);
         holdable(logo);
-        TextView name = brand(10);
-        name.setGravity(Gravity.CENTER);
-        name.setPadding(0, dp(1), 0, dp(3));
-        r.addView(name);
+        logo.setContentDescription("AnantPlay");
         ImageView search = iconButton(R.drawable.ic_search, App.t(R.string.home_search), v -> startActivity(new Intent(this, SearchActivity.class)));
         search.setColorFilter(TEXT);
-        search.setBackground(rounded(CARD, dp(22)));
+        search.setBackground(rounded(0x1FFFFFFF, dp(22)));
         ((LinearLayout.LayoutParams) search.getLayoutParams()).setMargins(0, 0, 0, dp(2));
         r.addView(search);
         r.addView(tabBar, new LinearLayout.LayoutParams(-1, 0, 1));   // the tabs spread evenly over the rail's height, in weighted slots
@@ -960,7 +1120,6 @@ public class Home extends Activity {
         r.addView(gear);
         // No ScrollView around the rail: weights inside one do not spread (the first tab takes all the spare
         // height, leaving a gap under Search and a crowd at the foot). The rail is screen height, tabs share it
-        r.setBackgroundColor(NAV);
         railView = r;
         return r;
     }
@@ -991,7 +1150,7 @@ public class Home extends Activity {
         if (tabBar == null) return;
         if (gear != null) {
             gear.setColorFilter(tab == SETTINGS ? TEXT : MUTED);
-            gear.setBackground(rounded(tab == SETTINGS ? CARD_HI : CARD, dp(22)));
+            gear.setBackground(rounded(tab == SETTINGS ? 0x2EFFFFFF : App.tv ? 0x14FFFFFF : 0, dp(22)));
         }
         for (int i = 0; i < tabViews.size(); i++) {
             TextView t = tabViews.get(i);
@@ -1000,19 +1159,19 @@ public class Home extends Activity {
             if (TAB_ICONS[i] == 0) t.setAlpha(on || App.tv ? 1f : 0.6f);   // 18+: the emoji keeps its colours, so a phone dims it when not open (a TV marks the open tab with a background)
             else {
                 android.graphics.drawable.Drawable d = getDrawable(TAB_ICONS[i]).mutate();
-                d.setBounds(0, 0, dp(20), dp(20));
+                d.setBounds(0, 0, u(20, 22), u(20, 22));
                 d.setTint(on ? TEXT : MUTED);
                 t.setCompoundDrawablesRelative(null, d, null, null);
                 t.setCompoundDrawablePadding(dp(2));
             }
             if (App.tv) {
-                GradientDrawable idle = rounded(on ? CARD_HI : 0, dp(12)), focused = rounded(CARD_HI, dp(12));
+                GradientDrawable idle = rounded(on ? 0x24FFFFFF : 0, dp(14)), focused = rounded(0x33FFFFFF, dp(14));
                 focused.setStroke(dp(2), Color.WHITE);
                 StateListDrawable bg = new StateListDrawable();
                 bg.addState(new int[]{android.R.attr.state_focused}, focused);
                 bg.addState(new int[0], idle);
                 t.setBackground(bg);
-            }
+            } else t.setBackground(rounded(on ? 0x24FFFFFF : 0, dp(26)));
         }
     }
 
@@ -1067,7 +1226,7 @@ public class Home extends Activity {
     }
 
     /** Poster width in dp for a row of posters. */
-    int posterW() { return App.tv ? 150 : 124; }
+    int posterW() { return App.tv ? 150 : 128; }
 
     /** Posters across the screen in a grid of titles. */
     int posterCols() { return across(6, 3, 150); }
@@ -1103,42 +1262,30 @@ public class Home extends Activity {
         return tile;
     }
 
-    /** A phone's top bar on every tab: the logo, Search filling the middle, voice, WARP's state and Settings. Nothing in it can grow past the screen. */
-    View topBar() {
+    /** A phone's top bar on every tab, floating over the page: the name, then Search, WARP's state and Settings, each a full 44 dp to touch. */
+    LinearLayout topBar() {
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(BG);
-        bar.setPadding(dp(10), 0, dp(4), dp(8));   // the status bar above already leaves room; below, a gap before the page starts
+        bar.setPadding(side, dp(4), dp(8), 0);
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.ic_logo);
-        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(dp(28), dp(28));
-        ll.rightMargin = dp(6);
+        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(dp(26), dp(26));
+        ll.setMarginEnd(dp(8));
         bar.addView(logo, ll);
         holdable(logo);
-        TextView name = brand(17);
-        name.setPadding(0, 0, dp(10), 0);
-        bar.addView(name);
-        // One search for everything, from every tab: movies, series, IPTV channels and sites
-        TextView search = chip(v -> startActivity(new Intent(this, SearchActivity.class)));
-        search.setText(App.t(R.string.home_search));
-        search.setSingleLine(true);
-        search.setEllipsize(TextUtils.TruncateAt.END);
-        iconize(search, R.drawable.ic_search, MUTED);
-        LinearLayout.LayoutParams sl = (LinearLayout.LayoutParams) search.getLayoutParams();
-        sl.width = 0;
-        sl.weight = 1;   // whatever the icons leave
+        bar.addView(brand(19), new LinearLayout.LayoutParams(0, -2, 1));
+        // One search for everything, from every tab: movies, series, IPTV channels and sites (the microphone is on that page)
+        ImageView search = iconButton(R.drawable.ic_search, App.t(R.string.home_search), v -> startActivity(new Intent(this, SearchActivity.class)));
+        search.setColorFilter(TEXT);
         bar.addView(search);
-        bar.addView(voiceChip(v -> startActivity(new Intent(this, SearchActivity.class).putExtra("voice", true))));
         warpChip = chip(v -> toggleWarp());
-        bar.addView(warpChip);
+        warpChip.setPadding(dp(11), dp(11), dp(11), dp(11));
+        warpChip.setBackground(rounded(0, dp(22)));
+        bar.addView(warpChip, new LinearLayout.LayoutParams(dp(44), dp(44)));
         updateChips();
         gear = iconButton(R.drawable.ic_settings, App.t(R.string.home_tab_settings), v -> selectTab(SETTINGS));
-        ((LinearLayout.LayoutParams) gear.getLayoutParams()).setMargins(0, 0, dp(6), 0);
         bar.addView(gear);
-        for (int i = 0; i < bar.getChildCount(); i++) {   // chips keep 2 dp above and below here, not their usual 4
-            LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) bar.getChildAt(i).getLayoutParams();
-            p.topMargin = p.bottomMargin = dp(2);
-        }
+        for (View b : new View[]{search, gear}) ((LinearLayout.LayoutParams) b.getLayoutParams()).topMargin = 0;
         return bar;
     }
 
@@ -1225,7 +1372,7 @@ public class Home extends Activity {
         for (int i = 0; i < 8; i++) {
             View v = new View(this);
             LinearLayout.LayoutParams lp = cardParams(w, w * 3 / 2);
-            lp.bottomMargin = u(40, 36);   // the caption's room
+            lp.bottomMargin = u(46, 43);   // the caption's room
             v.setLayoutParams(lp);
             v.setBackground(rounded(CARD, dp(10)));
             row.addView(v);
@@ -2371,6 +2518,7 @@ public class Home extends Activity {
         sourcesValue.setTextColor(nSources == 0 ? ACCENT : GREEN);
         single(R.drawable.ic_home);
         TextView regionValue = new TextView(this);
+        regionValue.setTag(PICK);
         secBox.addView(settingRow(R.drawable.ic_home, App.t(R.string.home_region), App.t(R.string.home_region_help), regionValue, v -> regionDialog()));
         String region = App.region();
         boolean local = Catalog.languages(region).length > 0;
@@ -2381,6 +2529,15 @@ public class Home extends Activity {
         secBox.addView(settingRow(R.drawable.ic_movie, "AIOMetadata", App.t(R.string.aio_help), aioValue, v -> Aio.edit(this, this::rebuild)));
         aioValue.setText(Aio.host());
         aioValue.setTextColor(Aio.own().isEmpty() ? MUTED : GREEN);
+        single(R.drawable.ic_sparkle);
+        TextView glassValue = new TextView(this);
+        secBox.addView(settingRow(R.drawable.ic_sparkle, App.t(R.string.home_glass), App.t(Glass.can() ? R.string.home_glass_help : R.string.home_glass_old), glassValue, v -> {
+            if (!Glass.can()) return;
+            App.prefs.edit().putString(Glass.PREF, Glass.on(this) ? "off" : "on").apply();
+            refreshNav();
+            rebuild();
+        }));
+        glassValue.setText(App.t(Glass.on(this) ? R.string.home_on : R.string.home_off));
         section(App.t(R.string.home_connection), R.drawable.ic_shield);
         warpValue = new TextView(this);
         secBox.addView(settingRow(R.drawable.ic_shield_check, "WARP", App.t(R.string.home_warp_help), warpValue, v -> toggleWarp()));
@@ -2550,10 +2707,12 @@ public class Home extends Activity {
         boostValue.setText(PlayerActivity.boostLabel(PlayerActivity.boostDb()));
         boostValue.setTextColor(PlayerActivity.boostDb() == 0 ? MUTED : GREEN);
         TextView voiceValue = new TextView(this);
+        voiceValue.setTag(PICK);
         secBox.addView(settingRow(R.drawable.ic_p_voice, App.t(R.string.home_dialog_boost), App.t(R.string.home_dialog_boost_help), voiceValue, v -> audioPanel()));
         voiceValue.setText(PlayerActivity.dialogLevel() == 0 ? App.t(R.string.home_off) : String.valueOf(PlayerActivity.dialogLevel()));
         voiceValue.setTextColor(PlayerActivity.dialogLevel() == 0 ? MUTED : GREEN);
         TextView autoSub = new TextView(this);
+        autoSub.setTag(PICK);
         secBox.addView(settingRow(R.drawable.ic_p_language, App.t(R.string.home_auto_subs), App.t(R.string.home_auto_subs_help, Subs.language(Subs.preferred())), autoSub, v -> subLanguageDialog()));
         autoSub.setText(Subs.auto() ? Subs.language(Subs.preferred()) : App.t(R.string.home_off));
         autoSub.setTextColor(Subs.auto() ? GREEN : MUTED);
@@ -2565,6 +2724,7 @@ public class Home extends Activity {
         String[][] keys = {{"subdlKey", App.t(R.string.subs_subdl), App.t(R.string.subs_subdl_help)}, {"subsourceKey", App.t(R.string.subs_subsource), App.t(R.string.subs_subsource_help)}};
         for (String[] k : keys) {
             TextView keyValue = new TextView(this);
+            keyValue.setTag(PICK);
             secBox.addView(settingRow(R.drawable.ic_p_subs, k[1], k[2], keyValue, v -> Subs.editKey(this, k[1], k[0], this::rebuild)));
             keyValue.setText(App.t(Subs.key(k[0]).isEmpty() ? R.string.home_off : R.string.subs_key_added));
             keyValue.setTextColor(Subs.key(k[0]).isEmpty() ? MUTED : GREEN);
@@ -2952,18 +3112,18 @@ public class Home extends Activity {
         secBox.setOrientation(LinearLayout.VERTICAL);
         secBox.setBackground(rounded(CARD, dp(14)));
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2);
-        bl.bottomMargin = dp(5);
+        bl.bottomMargin = dp(8);
         col.addView(secBox, bl);
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(u(16, 14), u(8, 8), u(18, 16), u(8, 8));
+        row.setPadding(u(16, 14), u(10, 14), u(18, 16), u(10, 14));
         ImageView ic = new ImageView(this);
         ic.setImageResource(icon);
-        ic.setColorFilter(secOpen ? ACCENT : MUTED);
+        ic.setColorFilter(secOpen ? TEXT : MUTED);
         LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(dp(22), dp(22));
         il.rightMargin = dp(14);
         row.addView(ic, il);
-        row.addView(text(title, sp(15, 14), TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(text(title, sp(16, 15), TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
         secBox.addView(row);
         if (fixed) {
             if (tapOnce != null) {   // a fixed heading that counts taps (About, developer-options style)
@@ -2999,7 +3159,7 @@ public class Home extends Activity {
         secBox.setOrientation(LinearLayout.VERTICAL);
         secBox.setBackground(rounded(CARD, dp(14)));
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2);
-        bl.bottomMargin = dp(5);
+        bl.bottomMargin = dp(8);
         col.addView(secBox, bl);
     }
 
@@ -3012,11 +3172,59 @@ public class Home extends Activity {
         }
     }
 
+    static final Object PICK = new Object();   // a value's tag: its "Off" is one of several picks behind a dialog, not a switch
+
+    /** Where a row's value is only On or Off, a switch stands for the word (which stays as the switch's name for a screen reader). */
+    void switches(TextView value, LinearLayout row) {
+        Toggle t = new Toggle(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(42), dp(24));
+        lp.setMarginStart(dp(14));
+        t.setVisibility(View.GONE);
+        row.addView(t, lp);
+        String on = App.t(R.string.home_on), off = App.t(R.string.home_off);
+        value.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+
+            @Override public void afterTextChanged(android.text.Editable s) {
+                boolean yes = s.toString().equals(on), sw = yes || s.toString().equals(off);
+                value.setVisibility(sw ? View.GONE : View.VISIBLE);
+                t.setVisibility(sw ? View.VISIBLE : View.GONE);
+                t.set(yes);
+                t.setContentDescription(s.toString());
+            }
+        });
+    }
+
+    static class Toggle extends View {
+        final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        float at = -1;   // 0 off, 1 on; -1 not set yet
+
+        Toggle(Context c) { super(c); }
+
+        void set(boolean on) {
+            float to = on ? 1 : 0;
+            if (at < 0 || !isLaidOut()) { at = to; invalidate(); return; }
+            android.animation.ValueAnimator a = android.animation.ValueAnimator.ofFloat(at, to).setDuration(160);
+            a.addUpdateListener(v -> { at = (Float) v.getAnimatedValue(); invalidate(); });
+            a.start();
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas cv) {
+            float h = getHeight(), w = getWidth(), p = Math.max(0, at), x = h / 2 + (w - h) * (getLayoutDirection() == LAYOUT_DIRECTION_RTL ? 1 - p : p);
+            paint.setColor((Integer) new android.animation.ArgbEvaluator().evaluate(p, 0x33FFFFFF, ACCENT));
+            cv.drawRoundRect(0, 0, w, h, h / 2, h / 2, paint);
+            paint.setColor(Color.WHITE);
+            cv.drawCircle(x, h / 2, h / 2 - h / 9, paint);
+        }
+    }
+
     View settingRow(int icon, String title, String help, TextView value, View.OnClickListener click) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         boolean alone = rowIcon != 0;   // a card of its own: the icon it was given with single()
-        row.setPadding(u(16, 14), u(alone ? 8 : 5, alone ? 8 : 5), u(18, 14), u(alone ? 8 : 5, alone ? 8 : 5));
+        row.setPadding(u(16, 14), u(alone ? 10 : 7, alone ? 12 : 10), u(18, 14), u(alone ? 10 : 7, alone ? 12 : 10));
         ImageView ic = new ImageView(this);   // every row: its icon, then the text (the text lines up under the section's own heading)
         ic.setImageResource(alone ? rowIcon : icon);
         ic.setColorFilter(MUTED);
@@ -3026,9 +3234,9 @@ public class Home extends Activity {
         rowIcon = 0;
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
-        left.addView(text(title, sp(14, 14), TEXT, true));
-        TextView h = text(help, sp(11, 11), MUTED, false);
-        h.setPadding(0, dp(1), 0, 0);
+        left.addView(text(title, sp(15, 15), TEXT, false));
+        TextView h = text(help, sp(12, 12), MUTED, false);
+        h.setPadding(0, dp(2), 0, 0);
         h.setTag("help");   // a row whose help is filled in later finds it by this
         h.setMaxLines(2);   // compact: a long help is cut after two lines
         h.setEllipsize(TextUtils.TruncateAt.END);
@@ -3039,6 +3247,7 @@ public class Home extends Activity {
             value.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             value.setPadding(dp(12), 0, 0, 0);
             row.addView(value);
+            if (value.getTag() != PICK) switches(value, row);
         }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         row.setLayoutParams(lp);
@@ -3086,16 +3295,16 @@ public class Home extends Activity {
             return true;
         });
         card.addView(art, new LinearLayout.LayoutParams(-1, dp(w * 3 / 2)));
-        TextView name = text(t.name, 12, TEXT, false);
+        TextView name = text(t.name, sp(14, 13), TEXT, false);
         name.setSingleLine();
         name.setEllipsize(TextUtils.TruncateAt.END);
-        name.setPadding(dp(2), u(8, 6), dp(2), 0);
+        name.setPadding(0, u(9, 8), 0, 0);
         card.addView(name);
         // always there, also empty, so every card in a row is the same height
-        TextView info = text(infoLine(t), sp(11, 10), MUTED, false);
+        TextView info = text(infoLine(t), 12, MUTED, false);
         info.setSingleLine();
         info.setEllipsize(TextUtils.TruncateAt.END);
-        info.setPadding(dp(2), dp(1), dp(2), 0);
+        info.setPadding(0, dp(1), 0, 0);
         card.addView(info);
         if (t.age.isEmpty() && Aio.on() && t.id.startsWith("tt")) {   // not the setup's list (or no age rating in it): the title's page there (asked when the card comes near the screen)
             Runnable ask = () -> Aio.details(t, () -> info.setText(infoLine(t)));
@@ -3115,14 +3324,14 @@ public class Home extends Activity {
         if (!t.year.isEmpty()) parts.add(t.year);
         if (!t.rating.isEmpty()) parts.add("\u2605 " + t.rating);
         if (!t.age.isEmpty()) parts.add(t.age);
-        return String.join("    ", parts);
+        return String.join("  \u00B7  ", parts);
     }
 
     /** A small dark label in a top corner of a poster (`side` = Gravity.START or END), at most half its width. */
     void cornerBadge(FrameLayout art, String label, int side, int w) {
         TextView b = text(label, sp(11, 10), Color.WHITE, true);
         b.setPadding(u(8, 6), u(3, 2), u(8, 6), u(3, 2));
-        b.setBackground(rounded(0xCC0E0C13, dp(6)));
+        b.setBackground(rounded(0xCC0B0B0E, dp(6)));
         b.setSingleLine();
         b.setEllipsize(TextUtils.TruncateAt.END);
         b.setMaxWidth(dp(w / 2));
@@ -3158,7 +3367,7 @@ public class Home extends Activity {
     /** Puts a tinted icon in front of a chip's text and colours the text to match. */
     void iconize(TextView t, int res, int color) {
         android.graphics.drawable.Drawable d = getDrawable(res).mutate();
-        int size = u(20, 17);
+        int size = u(20, t == warpChip ? 22 : 18);
         d.setBounds(0, 0, size, size);
         d.setTint(color);
         t.setCompoundDrawablesRelative(d, null, null, null);
@@ -3172,11 +3381,12 @@ public class Home extends Activity {
         b.setImageResource(res);
         b.setColorFilter(MUTED);
         b.setContentDescription(label);
-        int pad = u(10, 8);
+        int pad = u(11, 11);
         b.setPadding(pad, pad, pad, pad);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(u(44, 36), u(44, 36));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(44), dp(44));
         lp.topMargin = u(14, 6);
         b.setLayoutParams(lp);
+        b.setBackground(rounded(0, dp(22)));   // no box: the icon is the button
         focusable(b, dp(22));
         b.setOnClickListener(click);
         return b;
@@ -3184,9 +3394,9 @@ public class Home extends Activity {
 
     TextView chip(View.OnClickListener click) {
         TextView t = text("", sp(15, 13), TEXT, true);
-        t.setPadding(u(16, 12), u(9, 6), u(16, 12), u(9, 6));
+        t.setPadding(u(16, 14), u(9, 9), u(16, 14), u(9, 9));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.setMargins(0, dp(4), u(10, 6), dp(4));
+        lp.setMargins(0, dp(4), u(10, 8), dp(4));
         t.setLayoutParams(lp);
         focusable(t, dp(22));
         t.setOnClickListener(click);
@@ -3199,14 +3409,14 @@ public class Home extends Activity {
 
     /** A row's name, with what narrows it ("Movies  New", "TV  India") quieter beside it. */
     TextView heading(String s, String sub) {
-        TextView t = text(s, sp(18, 16), TEXT, true);
+        TextView t = text(s, sp(20, 18), TEXT, true);
         if (!sub.isEmpty()) {
             android.text.SpannableString both = new android.text.SpannableString(s + "   " + sub);
             both.setSpan(new android.text.style.ForegroundColorSpan(MUTED), s.length(), both.length(), 0);
             both.setSpan(new android.text.style.RelativeSizeSpan(0.82f), s.length(), both.length(), 0);
             t.setText(both);
         }
-        t.setPadding(0, u(12, 10), 0, u(2, 4));   // a gap before the cards, also on a phone (tile grids have none of their own)
+        t.setPadding(0, u(16, 20), 0, u(4, 6));   // a gap before the cards, also on a phone (tile grids have none of their own)
         return t;
     }
 
@@ -3286,7 +3496,7 @@ public class Home extends Activity {
 
     View historyCard(History.Entry e) {
         FrameLayout card = new FrameLayout(this);
-        card.setLayoutParams(cardParams(App.tv ? 168 : 190, App.tv ? 94 : 108));
+        card.setLayoutParams(cardParams(App.tv ? 200 : 208, App.tv ? 112 : 117));
         ImageView img = new ImageView(this);
         img.setScaleType(ImageView.ScaleType.CENTER_CROP);
         card.addView(img, new FrameLayout.LayoutParams(-1, -1));
@@ -3307,7 +3517,10 @@ public class Home extends Activity {
         info.addView(title);
         long now = System.currentTimeMillis();   // under a minute reads "1 minute ago", not "0 minutes ago"
         String ago = DateUtils.getRelativeTimeSpanString(Math.min(e.time, now - 60000), now, DateUtils.MINUTE_IN_MILLIS).toString();
-        info.addView(text((e.episode.isEmpty() ? "" : e.episode + "  ·  ") + e.site + "  ·  " + ago, 12, 0xFFD8D0E2, false));
+        TextView under = text((e.episode.isEmpty() ? "" : e.episode + "  ·  ") + e.site + "  ·  " + ago, 12, 0xFFD6D6DC, false);
+        under.setMaxLines(1);
+        under.setEllipsize(TextUtils.TruncateAt.END);
+        info.addView(under);
         card.addView(info, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         if (e.pos > 0 && e.dur > 0) {   // how much is watched: the player carries on from there
             info.setPadding(u(12, 9), 0, u(12, 9), u(18, 14));

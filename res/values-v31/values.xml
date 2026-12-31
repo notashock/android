@@ -1,0 +1,13 @@
+<resources>
+    <!-- Android 12 and newer: the page behind a dialog goes out of focus (drawn by the system's compositor; ignored where it does not blur) -->
+    <style name="Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorBackground">#1B1B20</item>
+        <item name="android:colorBackgroundFloating">#1B1B20</item>
+        <item name="android:colorAccent">#FF3B5C</item>
+        <item name="android:textColorPrimary">#F5F5F7</item>
+        <item name="android:textColorSecondary">#A1A1AB</item>
+        <item name="android:dialogCornerRadius">24dp</item>
+        <item name="android:windowBlurBehindEnabled">true</item>
+        <item name="android:windowBlurBehindRadius">14dp</item>
+    </style>
+</resources>

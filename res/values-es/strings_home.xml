@@ -252,4 +252,9 @@
     <string name="aio_help">Tu propio enlace de AIOMetadata (de su página Configure): las fichas de títulos usan sus imágenes, logo, reparto y clasificación por edad, y el Inicio muestra sus catálogos. Vacío: la configuración pública de la app.</string>
     <string name="aio_bad">No se puede usar este enlace. Pega el enlace del manifiesto que AIOMetadata te dio al guardar tu configuración.</string>
     <string name="aio_default">Integrado</string>
+    <string name="home_watch">Ver</string>
+    <string name="home_back">Atrás</string>
+    <string name="home_glass">Cristal líquido</string>
+    <string name="home_glass_help">Las barras son de cristal y curvan la página que hay detrás. Lo dibuja el chip gráfico; desactívalo si el desplazamiento va a tirones.</string>
+    <string name="home_glass_old">Necesita Android 12 o posterior. Aquí las barras son opacas.</string>
 </resources>
