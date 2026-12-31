@@ -13,6 +13,12 @@ ok() { echo "ok    $1"; }
 bad() { echo "FAIL  $1"; BAD=1; }
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
 
+# How colourful the middle of the screen is, where the video sits: the test picture's bars are, the app's own dark screens are not
+colour() {
+  shot "$1"
+  ffmpeg -hide_banner -i "$OUT/$1.png" -vf 'crop=min(iw\,ih):min(iw\,ih)/2,signalstats,metadata=print' -f null - 2>&1 | sed -n 's/.*SATAVG=\([0-9]*\).*/\1/p' | head -1
+}
+
 # A minute of test picture and tone, as HLS and as DASH, served by this machine (10.0.2.2 for the emulator)
 SRC="-f lavfi -i testsrc=size=640x360:rate=25 -f lavfi -i sine=frequency=440 -t 60 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 50 -c:a aac"
 ffmpeg -loglevel error $SRC -f hls -hls_time 4 -hls_playlist_type vod "$WWW/hls/video.m3u8"
@@ -38,17 +44,12 @@ if grep -q "state ON" "$OUT/warp.log"; then ok "WARP connects"
 elif grep -q "account ok\|sign-up try\|lookup " "$OUT/warp.log"; then echo "::warning::WARP did not connect here: $(tail -1 "$OUT/warp.log")"
 else bad "the WARP helper does not run"; fi
 
-# How colourful the screen is: the test picture's bars are, the app's own dark screens are not
-colour() {
-  shot "$1"
-  ffmpeg -hide_banner -i "$OUT/$1.png" -vf signalstats,metadata=print -f null - 2>&1 | sed -n 's/.*SATAVG=\([0-9]*\).*/\1/p' | head -1
-}
 # $1 = what, $2 = pattern of a late piece of the video in the server's log, $3 = screenshot
 plays() {
   for _ in $(seq 40); do grep -q "$2" "$OUT/server.log" && break; sleep 1; done
   grep -q "$2" "$OUT/server.log" || { shot "$3"; bad "$1: not loaded"; return; }
-  for _ in $(seq 10); do C=$(colour "$3"); [ "${C:-0}" -ge 30 ] && break; sleep 1; done
-  [ "${C:-0}" -ge 30 ] && ok "$1 (colour $C, home screen $HOME_COLOUR)" || bad "$1: no picture (colour $C, home screen $HOME_COLOUR)"
+  for _ in $(seq 10); do C=$(colour "$3"); [ "${C:-0}" -ge 40 ] && break; sleep 1; done
+  [ "${C:-0}" -ge 40 ] && ok "$1 (colour $C, home screen $HOME_COLOUR)" || bad "$1: no picture (colour $C, home screen $HOME_COLOUR)"
 }
 adb shell am start -n $APP/.PlayerActivity --es url http://10.0.2.2:8099/hls/video.m3u8 --es headers '{}' --es site Test --es pageTitle Film > /dev/null
 plays "HLS plays" "video6.ts" 2-hls
