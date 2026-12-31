@@ -39,19 +39,12 @@ export function sitesFor(t) {
   return out.sort((a, b) => (rankValue(b, uses) - rankValue(a, uses)) || (b.pick - a.pick));
 }
 
-/** The sites tried for the title being opened, so a site that shows no video hands over to the next one. */
+/** The title being opened and the sites it was tried on, for "Next site" and for switching without AnantPlayer. */
 let chain = null;
 const MAX_SITES = 5;
 
-/** Opens title `t` (episode `ep` for a series) on site `s`: its own page when the title links know it, else the site's search.
- * `auto` marks a hand-over from a site that did not work. */
-export async function watchOn(t, s, ep = null, auto = false) {
-  if (auto && chain) chain.tried.push(s.key);
-  else chain = { t, ep, tried: [s.key] };
-  const uses = pref('siteUses', {});
-  uses[s.key] = (uses[s.key] || 0) + 1;
-  setPref('siteUses', uses);
-  setPref('lastSite:' + t.id, s.url);
+/** Title `t` (episode `ep` for a series) on site `s`: its own page when the title links know it, else the site's search. */
+async function entry(t, s, ep) {
   const vars = { tmdb: t.tmdb || '', imdb: t.id.startsWith('tt') ? t.id : '', season: String(ep?.season ?? ''), episode: String(ep?.episode ?? '') };
   if (t.anime) {
     const ids = await animeIds(t.id);
@@ -59,12 +52,36 @@ export async function watchOn(t, s, ep = null, auto = false) {
   }
   const key = t.anime ? 'anime' : t.type === 'series' ? (ep ? 'episode' : 'tv') : 'movie';
   let url = await invoke('deeplink', { siteUrl: s.url, key, vars });
-  if (!url && key === 'episode') url = await invoke('deeplink', { siteUrl: s.url, key: 'tv', vars });
+  let page = !!url;   // the very episode, not only its show
+  if (!url && key === 'episode') { url = await invoke('deeplink', { siteUrl: s.url, key: 'tv', vars }); page = false; }
   const ctx = {
-    site: s.name, siteUrl: s.url, title: t.name, id: t.id, kind: t.type, image: t.background || t.poster,
-    season: ep?.season || 0, episode: ep?.episode || 0, search: url ? '' : t.name, year: t.year, key: s.key,
+    site: s.name, siteUrl: s.url, title: t.name, id: t.id, kind: t.type, image: t.background || t.poster || '',
+    season: ep?.season || 0, episode: ep?.episode || 0, search: url ? '' : t.name, year: String(t.year || ''), key: s.key,
   };
-  await invoke('open_site', { url: url || s.url, ctx });
+  return { url: url || s.url, ctx, page };
+}
+
+/** Opens title `t` on site `s`. The next best sites go along: when `s` is slow or fails, src/race.rs finds the title on
+ * one of them behind it, and the player goes on from one when the film stops half-way.
+ * `auto` marks a hand-over from a site that did not work. */
+export async function watchOn(t, s, ep = null, auto = false) {
+  if (auto && chain) chain.tried.push(s.key);
+  else chain = { t, ep, tried: [s.key] };
+  const tried = chain.tried;
+  const uses = pref('siteUses', {});
+  uses[s.key] = (uses[s.key] || 0) + 1;
+  setPref('siteUses', uses);
+  setPref('lastSite:' + t.id, s.url);
+  const first = await entry(t, s, ep);
+  const spares = [];
+  for (const x of sitesFor(t)) {
+    if (spares.length >= MAX_SITES - 1) break;
+    // out of sight nobody can answer a human check or pick an episode: such a site is only good in front
+    if (x.key === s.key || tried.includes(x.key) || x.cloudflare) continue;
+    const e = await entry(t, x, ep);
+    if (!ep || e.page) spares.push(e);
+  }
+  await invoke('open_title', { line: [first, ...spares].map(({ url, ctx }) => ({ url, ctx })) });
 }
 
 export function openSite(s) {
@@ -177,7 +194,7 @@ export function init(go) {
   listen('player-download', ({ req }) => download(req));
   listen('player-subtitles', ({ req }) => subtitlePicker(req));
   listen('error', e => toast(String(e)));
-  // site switching: the site showed no video in time, so the next best site gets the title
+  // without AnantPlayer there is no race (src/race.rs): the site showed no video in time, so the next best one opens
   listen('site-failed', ({ site }) => {
     const c = chain;
     const name = c && sitesFor(c.t).find(x => x.key === site)?.name || site;

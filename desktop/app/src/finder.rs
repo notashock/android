@@ -1,0 +1,142 @@
+//! Finds a title's stream on a site without showing the site: the other runners of the race (`race.rs`), and the
+//! player's way to a fresh address or another site when a film stops (`player.rs`). Port of `Resolver.java`.
+//!
+//! The page loads in a muted window placed outside the screen. Not a hidden one: WebView2 tells a page in a hidden
+//! window that nobody looks at it, and such a page does not start its video. The app presses Play there like the site
+//! window does, tests the first stream that shows up, and closes the window again.
+
+use crate::browser;
+use crate::player::Sub;
+use crate::state::{AppState, SiteContext};
+use anant_core::engine::Verdict;
+use anant_core::sniffer::{Hit, Sniffer, HANDOFF_DELAY_MS};
+use serde::Deserialize;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Manager};
+use tokio::sync::mpsc;
+
+const LIMIT: Duration = Duration::from_secs(30);
+const LIMIT_SEARCH: Duration = Duration::from_secs(45);
+
+/// A title (or one page) on one site, as the site window would open it.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Entry {
+    pub url: String,
+    pub ctx: SiteContext,
+}
+
+#[derive(Clone, Debug)]
+pub struct Found {
+    /// The site, with the page's address and title filled in.
+    pub ctx: SiteContext,
+    pub hit: Hit,
+    pub subs: Vec<Sub>,
+    /// How long the site took to bring it.
+    pub took: Duration,
+    pub at: Instant,
+}
+
+/// The page being looked at; there is one at most.
+pub struct Page {
+    id: u64,
+    pub ctx: SiteContext,
+    pub sniffer: Sniffer,
+    pub loads: u32,
+    tell: mpsc::UnboundedSender<Event>,
+}
+
+pub enum Event {
+    Loaded,
+    Stream,
+}
+
+static NEXT: AtomicU64 = AtomicU64::new(1);
+
+pub fn label(id: u64) -> String {
+    format!("finder-{id}")
+}
+
+/// The page with this id, if it is still the one being looked at.
+pub fn with<T>(state: &AppState, id: u64, f: impl FnOnce(&mut Page) -> T) -> Option<T> {
+    state.finder.lock().as_mut().filter(|p| p.id == id).map(f)
+}
+
+impl Page {
+    pub fn tell(&self, e: Event) {
+        let _ = self.tell.send(e);
+    }
+}
+
+/// Closes the page however the search ends, also when its task is stopped half-way.
+struct Close(AppHandle, u64);
+impl Drop for Close {
+    fn drop(&mut self) {
+        let (app, id) = (self.0.clone(), self.1);
+        {
+            let state = app.state::<AppState>();
+            let mut page = state.finder.lock();
+            if page.as_ref().is_some_and(|p| p.id == id) {
+                *page = None;
+            }
+        }
+        // on another thread: a window closed from its own event handler hangs WebView2
+        tauri::async_runtime::spawn(async move {
+            if let Some(w) = app.get_webview_window(&label(id)) {
+                let _ = w.destroy();
+            }
+        });
+    }
+}
+
+/// Opens the entry's page out of sight and returns the first stream there that delivers video. Dropping the future
+/// closes the page.
+pub async fn find(app: &AppHandle, entry: &Entry) -> Result<Found, String> {
+    let limit = if entry.ctx.search.is_empty() { LIMIT } else { LIMIT_SEARCH };
+    let r = tokio::time::timeout(limit, look(app, entry)).await.unwrap_or_else(|_| Err("no video in time".into()));
+    match &r {
+        Ok(f) => log::info!("finder {}: {} after {:.1} s", entry.ctx.site, f.hit.url, f.took.as_secs_f32()),
+        Err(e) => log::info!("finder {}: {e}", entry.ctx.site),
+    }
+    r
+}
+
+async fn look(app: &AppHandle, entry: &Entry) -> Result<Found, String> {
+    let state = app.state::<AppState>();
+    let started = Instant::now();
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let (tell, mut events) = mpsc::unbounded_channel();
+    let mut ctx = entry.ctx.clone();
+    ctx.page_url = entry.url.clone();
+    *state.finder.lock() = Some(Page { id, ctx, sniffer: Sniffer::new(), loads: 0, tell });
+    let _close = Close(app.clone(), id);
+    browser::open_unseen(app, id, &entry.url)?;
+    while let Some(event) = events.recv().await {
+        match event {
+            Event::Loaded => {
+                let title = with(&state, id, |p| p.ctx.page_title.clone()).unwrap_or_default();
+                if browser::asks_for_a_person(&title) {
+                    return Err("asks for a person".into());
+                }
+                browser::press_play_soon(app, &label(id), &entry.ctx.search);
+            }
+            Event::Stream => {
+                tokio::time::sleep(Duration::from_millis(HANDOFF_DELAY_MS)).await;
+                while let Some(hit) = with(&state, id, |p| p.sniffer.found()).flatten() {
+                    let t = crate::probe::test(&state, &hit.url, &hit.headers, hit.dash).await;
+                    if t.verdict != Verdict::Dead {
+                        return with(&state, id, |p| Found { ctx: p.ctx.clone(), subs: subs_of(&p.sniffer), hit, took: started.elapsed(), at: Instant::now() })
+                            .ok_or_else(|| "closed".into());
+                    }
+                    // the page may try another server by itself
+                    with(&state, id, |p| p.sniffer.drop_stream(&hit.url));
+                }
+            }
+        }
+    }
+    Err("closed".into())
+}
+
+pub fn subs_of(s: &Sniffer) -> Vec<Sub> {
+    s.subtitles().iter().map(|u| Sub { url: u.clone(), label: s.sub_labels.get(u).cloned().unwrap_or_default() }).collect()
+}

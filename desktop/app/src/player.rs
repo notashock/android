@@ -6,14 +6,22 @@
 //! Rust read the position for "Continue watching" and send commands (subtitles, seeking) like the Android player.
 //! The on-screen controls are uosc, a modern mpv UI; its extra buttons (next episode, cast, download, servers)
 //! send `script-message anantplay …`, which arrives here as a `client-message` event.
+//!
+//! mpv is kept open when a stream breaks: [`climb`] then goes up the ladder of `anant_core::engine::Recovery` (the same
+//! address, a fresh one from the page, another site) and loads the result into the same window at the same second.
 
-use crate::state::AppState;
-use crate::store::now;
+use crate::finder::{self, Entry, Found};
+use crate::state::{AppState, SiteContext};
+use crate::store::{now, Store};
+use crate::{browser, race, ranking};
+use anant_core::engine::{Recovery, Step, Trouble, Verdict, PROVEN};
 use anant_core::history;
+use anant_core::ranking::Outcome;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
@@ -60,6 +68,28 @@ pub struct PlayRequest {
     pub live: bool,
     /// From the IPTV tab: a failed start marks the channel dead.
     pub iptv: bool,
+    pub dash: bool,
+    /// The site's key in the ranking ("" = not a catalog title on a site), and how long it took to bring this stream.
+    pub key: String,
+    pub found_ms: u64,
+}
+
+impl PlayRequest {
+    /// The site's page this came from, as the site window opens it.
+    pub fn context(&self) -> SiteContext {
+        SiteContext {
+            site: self.site.clone(),
+            site_url: self.site_url.clone(),
+            title: self.title.clone(),
+            id: self.id.clone(),
+            kind: self.kind.clone(),
+            image: self.image.clone(),
+            season: self.season,
+            episode: self.episode_number,
+            key: self.key.clone(),
+            ..Default::default()
+        }
+    }
 }
 
 pub struct PlayerSession {
@@ -69,9 +99,33 @@ pub struct PlayerSession {
     pub pos: f64,
     pub dur: f64,
     pub started: bool,
+    pub paused: bool,
+    /// What to try next when it stops, and whether that is going on right now.
+    ladder: Recovery,
+    recovering: bool,
+    /// Seconds played: from this site, and without trouble; seconds without a picture.
+    played: u64,
+    calm: u64,
+    stuck: u64,
+    last_pos: f64,
+    proven: bool,
+    /// What happens to the site's page when the player closes.
+    after: After,
 }
 
-/// The mpv we ship (`resources/mpv/mpv.exe`, with uosc in `portable_config`), else one on PATH.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum After {
+    /// Back to AnantPlay for a catalog title, to the page for a site opened by hand.
+    Normal,
+    /// The site's page was asked for.
+    Page,
+    /// Nothing could play it: the page's own player may.
+    OwnPlayer,
+    /// Something else opens already (the next episode).
+    Nothing,
+}
+
+/// The mpv we ship (`resources/mpv/mpv.exe`, with our bar and uosc in `portable_config`), else one on PATH.
 fn mpv_path(app: &AppHandle) -> PathBuf {
     if let Ok(dir) = app.path().resource_dir() {
         for p in [dir.join("mpv").join("mpv.exe"), dir.join("mpv").join("mpv")] {
@@ -96,12 +150,12 @@ fn args(state: &AppState, req: &PlayRequest, start: f64, pipe: &str) -> Vec<Stri
     let mut a = vec![
         format!("--input-ipc-server={pipe}"),
         "--force-window=immediate".into(),
-        "--idle=no".into(),
+        "--idle=yes".into(), // stays open while another stream is looked for
         "--keep-open=no".into(),
         "--hwdec=auto-safe".into(),
         "--profile=fast".into(),
         "--cache=yes".into(),
-        "--demuxer-max-bytes=150MiB".into(),
+        format!("--cache-secs={AHEAD_SECS}"),
         "--save-position-on-quit=no".into(),
         format!("--title=AnantPlayer · {}", if req.title.is_empty() { "AnantPlay" } else { &req.title }),
         format!("--force-media-title={}{}", req.title, if req.episode.is_empty() { String::new() } else { format!(" · {}", req.episode) }),
@@ -117,21 +171,14 @@ fn args(state: &AppState, req: &PlayRequest, start: f64, pipe: &str) -> Vec<Stri
     if let Some(lang) = state.store.get("subLang").and_then(|v| v.as_str().map(str::to_string)) {
         a.push(format!("--slang={lang}"));
     }
-    // the page's headers: many stream servers refuse a request without the page's Referer / Origin
-    let mut extra = Vec::new();
-    for (k, v) in &req.headers {
-        match k.to_ascii_lowercase().as_str() {
-            "referer" => a.push(format!("--referrer={v}")),
-            "user-agent" => a.push(format!("--user-agent={v}")),
-            "origin" | "cookie" | "authorization" => extra.push(format!("{k}: {}", v.replace(',', "\\,"))),
-            _ => {}
-        }
+    a.extend(cache_args(&state.store));
+    let h = Headers::of(req);
+    a.push(format!("--user-agent={}", h.agent));
+    if !h.referrer.is_empty() {
+        a.push(format!("--referrer={}", h.referrer));
     }
-    if !req.headers.keys().any(|k| k.eq_ignore_ascii_case("user-agent")) {
-        a.push(format!("--user-agent={}", crate::net::USER_AGENT));
-    }
-    if !extra.is_empty() {
-        a.push(format!("--http-header-fields={}", extra.join(",")));
+    if !h.others.is_empty() {
+        a.push(format!("--http-header-fields={}", h.others.iter().map(|f| f.replace(',', "\\,")).collect::<Vec<_>>().join(",")));
     }
     let port = state.warp();
     if port > 0 {
@@ -145,31 +192,97 @@ fn args(state: &AppState, req: &PlayRequest, start: f64, pipe: &str) -> Vec<Stri
     a
 }
 
+/// The page's headers as mpv takes them: many stream servers refuse a request without the page's Referer / Origin.
+struct Headers {
+    agent: String,
+    referrer: String,
+    others: Vec<String>,
+}
+
+impl Headers {
+    fn of(req: &PlayRequest) -> Headers {
+        let mut h = Headers { agent: crate::net::USER_AGENT.into(), referrer: String::new(), others: Vec::new() };
+        for (k, v) in &req.headers {
+            match k.to_ascii_lowercase().as_str() {
+                "referer" => h.referrer = v.clone(),
+                "user-agent" => h.agent = v.clone(),
+                "origin" | "cookie" | "authorization" => h.others.push(format!("{k}: {v}")),
+                _ => {}
+            }
+        }
+        h
+    }
+}
+
+/// This much of the film is fetched ahead, so a short drop of the line or the server goes by unnoticed.
+const AHEAD_SECS: u32 = 600;
+/// With less free space than this the cache stays in memory (a whole film in high quality can take 10 GB).
+const ROOM_FOR_CACHE: u64 = 15 << 30;
+
+fn cache_dir(store: &Store) -> PathBuf {
+    store.dir.join("cache").join("stream")
+}
+
+fn cache_args(store: &Store) -> Vec<String> {
+    let dir = cache_dir(store);
+    if free_space(&store.dir).is_some_and(|b| b > ROOM_FOR_CACHE) && std::fs::create_dir_all(&dir).is_ok() {
+        // mpv's file only grows, so what was watched is still there for a jump back; it is deleted when the film closes
+        vec!["--cache-on-disk=yes".into(), format!("--demuxer-cache-dir={}", dir.display()), "--demuxer-max-bytes=150MiB".into(), "--demuxer-max-back-bytes=150MiB".into()]
+    } else {
+        vec!["--demuxer-max-bytes=300MiB".into(), "--demuxer-max-back-bytes=100MiB".into()]
+    }
+}
+
+/// Files a crashed player left behind.
+pub fn empty_cache(store: &Store) {
+    let _ = std::fs::remove_dir_all(cache_dir(store));
+}
+
+#[cfg(windows)]
+fn free_space(dir: &std::path::Path) -> Option<u64> {
+    let mut free = 0u64;
+    let dir = windows::core::HSTRING::from(dir.as_os_str());
+    // SAFETY: the path is a valid string and `free` outlives the call
+    unsafe { windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(&dir, Some(&mut free), None, None) }.ok()?;
+    Some(free)
+}
+
+#[cfg(not(windows))]
+fn free_space(_: &std::path::Path) -> Option<u64> {
+    None
+}
+
+/// Puts what plays, and the site it plays from, in Continue watching.
+fn remember(state: &AppState, req: &PlayRequest) {
+    if req.live || req.title.is_empty() {
+        return;
+    }
+    let mut hist = state.store.history();
+    history::upsert(
+        &mut hist,
+        history::Entry {
+            title: req.title.clone(),
+            site: req.site.clone(),
+            site_url: req.site_url.clone(),
+            url: req.page_url.clone(),
+            image: req.image.clone(),
+            episode: req.episode.clone(),
+            time: now(),
+            id: req.id.clone(),
+            kind: req.kind.clone(),
+            stream: if req.page_url.is_empty() { req.url.clone() } else { String::new() },
+            ..Default::default()
+        },
+    );
+    state.store.save_history(&hist);
+}
+
 /// Plays a stream in AnantPlayer; a player already open is replaced.
 pub fn play(app: &AppHandle, mut req: PlayRequest) -> Result<(), String> {
     let state = app.state::<AppState>();
     stop(&state);
-    let mut hist = state.store.history();
-    let start = if req.start >= 0.0 { req.start } else if req.live { 0.0 } else { history::resume_at(&hist, &req.title, &req.episode) };
-    if !req.live && !req.title.is_empty() {
-        history::upsert(
-            &mut hist,
-            history::Entry {
-                title: req.title.clone(),
-                site: req.site.clone(),
-                site_url: req.site_url.clone(),
-                url: req.page_url.clone(),
-                image: req.image.clone(),
-                episode: req.episode.clone(),
-                time: now(),
-                id: req.id.clone(),
-                kind: req.kind.clone(),
-                stream: if req.page_url.is_empty() { req.url.clone() } else { String::new() },
-                ..Default::default()
-            },
-        );
-        state.store.save_history(&hist);
-    }
+    let start = if req.start >= 0.0 { req.start } else if req.live { 0.0 } else { history::resume_at(&state.store.history(), &req.title, &req.episode) };
+    remember(&state, &req);
     if req.title.is_empty() {
         req.title = anant_core::util::host_of(&req.url);
     }
@@ -186,11 +299,27 @@ pub fn play(app: &AppHandle, mut req: PlayRequest) -> Result<(), String> {
     let mut child = cmd.spawn().map_err(|e| format!("Could not start the player (mpv): {e}"))?;
     let pid = child.id().unwrap_or(0);
     let (tx, rx) = mpsc::unbounded_channel::<String>();
-    *state.player.lock() = Some(PlayerSession { req: req.clone(), tx, pid, pos: start, dur: 0.0, started: false });
+    *state.player.lock() = Some(PlayerSession {
+        req: req.clone(),
+        tx,
+        pid,
+        pos: start,
+        dur: 0.0,
+        started: false,
+        paused: false,
+        ladder: Recovery::default(),
+        recovering: false,
+        played: 0,
+        calm: 0,
+        stuck: 0,
+        last_pos: start,
+        proven: false,
+        after: After::Normal,
+    });
     let _ = app.emit("player", json!({"state": "open", "title": req.title, "episode": req.episode}));
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
-        let ipc = ipc_loop(handle.clone(), pipe, rx);
+        let ipc = ipc_loop(handle.clone(), pid, pipe, rx);
         tokio::select! {
             _ = child.wait() => {}
             _ = ipc => { let _ = child.wait().await; }
@@ -223,7 +352,7 @@ async fn connect(pipe: &str) -> Option<(Box<dyn tokio::io::AsyncRead + Unpin + S
             let (r, w) = tokio::io::split(c);
             return Some((Box::new(r), Box::new(w)));
         }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
     None
 }
@@ -235,24 +364,28 @@ async fn connect(pipe: &str) -> Option<(Box<dyn tokio::io::AsyncRead + Unpin + S
             let (r, w) = c.into_split();
             return Some((Box::new(r), Box::new(w)));
         }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
     None
 }
 
-async fn ipc_loop(app: AppHandle, pipe: String, mut rx: mpsc::UnboundedReceiver<String>) {
+async fn ipc_loop(app: AppHandle, pid: u32, pipe: String, mut rx: mpsc::UnboundedReceiver<String>) {
     let Some((r, mut w)) = connect(&pipe).await else {
         log::warn!("mpv IPC did not come up on {pipe}");
         return;
     };
-    for (i, p) in ["time-pos", "duration", "pause", "eof-reached"].iter().enumerate() {
+    for (i, p) in ["time-pos", "duration", "pause"].iter().enumerate() {
         let _ = w.write_all(format!("{}\n", json!({"command": ["observe_property", i + 1, p]})).as_bytes()).await;
     }
+    introduce(&app.state::<AppState>(), pid);
     let mut lines = BufReader::new(r).lines();
-    let mut last_save = std::time::Instant::now();
+    let mut last_save = Instant::now();
     let mut offered: Option<usize> = None;
+    let mut second = tokio::time::interval(Duration::from_secs(1));
+    second.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {
+            _ = second.tick() => watch_health(&app, pid),
             out = rx.recv() => match out {
                 Some(line) => { if w.write_all(format!("{line}\n").as_bytes()).await.is_err() { break; } }
                 None => break,
@@ -273,28 +406,27 @@ async fn ipc_loop(app: AppHandle, pipe: String, mut rx: mpsc::UnboundedReceiver<
                                     let inside = p.req.skips.iter().position(|s| t >= s.start && t < s.end - 1.0);
                                     if inside != offered {
                                         offered = inside;
-                                        if let Some(i) = inside {
-                                            let s = &p.req.skips[i];
-                                            skip_cmd = Some((s.kind.clone(), s.end));
-                                        }
+                                        skip_cmd = Some(inside.map(|i| (p.req.skips[i].kind.clone(), p.req.skips[i].end)));
                                     }
                                 },
+                                Some("pause") => p.paused = ev["data"].as_bool().unwrap_or(false),
                                 Some("duration") => if let Some(d) = ev["data"].as_f64() { p.dur = d; },
                                 _ => {}
                             }
                         }
-                        if let Some((kind, end)) = skip_cmd {
-                            if state.store.bool("autoSkip", false) {
-                                let _ = w.write_all(format!("{}\n", json!({"command": ["seek", end, "absolute"]})).as_bytes()).await;
-                            } else {
-                                let _ = w.write_all(format!("{}\n", json!({"command": ["keybind", "s", format!("seek {end} absolute")]})).as_bytes()).await;
-                                let _ = w.write_all(format!("{}\n", json!({"command": ["show-text", format!("Skip {kind}: press S"), 5000]})).as_bytes()).await;
-                            }
+                        if let Some(offer) = skip_cmd {
+                            let cmd = match offer {
+                                Some((_, end)) if state.store.bool("autoSkip", false) => json!(["seek", end, "absolute"]),
+                                Some((kind, end)) => json!(["script-message", "ap-skip", kind, end.to_string()]),
+                                None => json!(["script-message", "ap-skip"]),
+                            };
+                            let _ = w.write_all(format!("{}\n", json!({ "command": cmd })).as_bytes()).await;
                         }
-                        if last_save.elapsed().as_secs() >= 10 { save_position(&state); last_save = std::time::Instant::now(); }
+                        if last_save.elapsed().as_secs() >= 10 { save_position(&state); last_save = Instant::now(); }
                     }
+                    Some("end-file") => ended(&app, pid, ev["reason"].as_str().unwrap_or(""), ev["file_error"].as_str().unwrap_or("")),
                     Some("client-message") => {
-                        // uosc buttons: script-message anantplay <action>
+                        // the bar's buttons (player/anantplayer.lua): script-message anantplay <action>
                         let args: Vec<String> = ev["args"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
                         if args.first().map(String::as_str) == Some("anantplay") {
                             if let Some(action) = args.get(1) { player_action(&app, action); }
@@ -307,6 +439,28 @@ async fn ipc_loop(app: AppHandle, pipe: String, mut rx: mpsc::UnboundedReceiver<
     }
 }
 
+/// Tells the player's bar (player/anantplayer.lua) what plays and which of the app's buttons fit it.
+fn introduce(state: &AppState, pid: u32) {
+    let Some(req) = session(state, pid, |p| p.req.clone()) else { return };
+    let line = [req.episode.as_str(), req.site.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("  ·  ");
+    command(state, json!(["script-message", "ap-info", req.title, line]));
+    command(state, json!(["script-message", "ap-can", bar_buttons(&req)]));
+}
+
+fn bar_buttons(req: &PlayRequest) -> String {
+    let mut can = vec!["cast"];
+    if !req.live {
+        can.push("download");
+    }
+    if !req.page_url.is_empty() {
+        can.push("servers");
+    }
+    if !req.episode.is_empty() {
+        can.extend(["prev", "next"]);
+    }
+    can.join(" ")
+}
+
 /// A button on the player: what the Android player's row of buttons does.
 fn player_action(app: &AppHandle, action: &str) {
     let state = app.state::<AppState>();
@@ -314,16 +468,12 @@ fn player_action(app: &AppHandle, action: &str) {
     let Some((req, pos)) = req else { return };
     match action {
         // back to the site's page to pick another server, quality or episode there
-        "servers" | "back" => {
-            stop(&state);
-            crate::browser::restore(app);
-        }
+        "servers" | "back" => leave(&state, After::Page),
         "next" | "prev" => {
-            stop(&state);
+            leave(&state, if req.id.is_empty() { After::Page } else { After::Nothing });
             let _ = app.emit("player-episode", json!({"dir": action, "req": req}));
             if req.id.is_empty() {
-                crate::browser::restore(app);
-                crate::browser::click_episode(app, action == "next");
+                browser::click_episode(app, action == "next");
             }
         }
         "cast" => {
@@ -339,6 +489,234 @@ fn player_action(app: &AppHandle, action: &str) {
         }
         _ => {}
     }
+}
+
+fn leave(state: &AppState, after: After) {
+    if let Some(p) = state.player.lock().as_mut() {
+        p.after = after;
+    }
+    stop(state);
+}
+
+// ---- when a film stops ----
+
+/// Runs `f` on the session of this mpv process, if it is still the one that plays.
+fn session<T>(state: &AppState, pid: u32, f: impl FnOnce(&mut PlayerSession) -> T) -> Option<T> {
+    state.player.lock().as_mut().filter(|p| p.pid == pid).map(f)
+}
+
+/// A line of text in the player.
+pub fn say(state: &AppState, text: &str, ms: u32) {
+    command(state, json!(["show-text", text, ms]));
+}
+
+/// Without a new picture for this long, the stream counts as dead even though mpv is still waiting for it.
+const STUCK_SECS: u64 = 25;
+
+/// Every second: what has played counts for the site, and a picture that stands still is trouble as much as an error is.
+fn watch_health(app: &AppHandle, pid: u32) {
+    let state = app.state::<AppState>();
+    let (proven, stalled) = session(&state, pid, |p| {
+        if p.recovering || p.paused {
+            p.stuck = 0;
+            return (None, false);
+        }
+        if p.pos != p.last_pos {
+            p.last_pos = p.pos;
+            p.stuck = 0;
+            p.played += 1;
+            p.calm += 1;
+            p.ladder.calm(Duration::from_secs(p.calm));
+            let now = !p.proven && p.played >= PROVEN.as_secs();
+            p.proven |= now;
+            return (now.then(|| (p.req.key.clone(), p.req.found_ms)), false);
+        }
+        p.stuck += 1;
+        p.calm = 0;
+        (None, p.stuck >= STUCK_SECS)
+    })
+    .unwrap_or_default();
+    if let Some((key, ms)) = proven.filter(|(key, _)| !key.is_empty()) {
+        let ms = if ms > 0 { ms } else { state.ranker.lock().usual_ms(&key) as u64 };
+        ranking::record(app, &key, Outcome::Worked(ms));
+    }
+    if stalled {
+        trouble(app, pid, Some(Trouble::Stalled));
+    }
+}
+
+/// mpv is done with the file: the film is over, or it broke off.
+fn ended(app: &AppHandle, pid: u32, reason: &str, error: &str) {
+    let state = app.state::<AppState>();
+    let Some(over) = session(&state, pid, |p| {
+        // a stream whose pieces stop coming ends like a film does, only too early
+        if p.dur > 0.0 { p.started && p.pos >= (p.dur - 45.0).min(p.dur * 0.98) } else { p.started && !p.req.live && reason == "eof" }
+    }) else {
+        return;
+    };
+    match reason {
+        "eof" | "error" if over => stop(&state),
+        "eof" | "error" => {
+            log::info!("the stream broke off: {reason} {error}");
+            let bad = error.contains("unrecognized") || error.contains("no audio or video");
+            trouble(app, pid, bad.then_some(Trouble::BadData));
+        }
+        _ => {} // "stop": another stream was loaded over it; "quit"
+    }
+}
+
+fn trouble(app: &AppHandle, pid: u32, known: Option<Trouble>) {
+    let state = app.state::<AppState>();
+    let first = session(&state, pid, |p| {
+        p.stuck = 0;
+        p.calm = 0;
+        !std::mem::replace(&mut p.recovering, true)
+    });
+    if first == Some(true) {
+        tauri::async_runtime::spawn(climb(app.clone(), pid, known));
+    }
+}
+
+/// Up the ladder until the film goes on, from the cheapest thing that can work (`anant_core::engine::Recovery`).
+async fn climb(app: AppHandle, pid: u32, mut known: Option<Trouble>) {
+    let state = app.state::<AppState>();
+    let mut waited = 0;
+    loop {
+        let Some((req, started, pos)) = session(&state, pid, |p| (p.req.clone(), p.started, p.pos)) else { return };
+        // a TV channel that never started: the list marks it, there is nothing else to try
+        if req.iptv && !started {
+            return stop(&state);
+        }
+        let t = match known.take() {
+            Some(t) if t != Trouble::Stalled => t,
+            stalled => {
+                let r = crate::probe::test(&state, &req.url, &req.headers, req.dash).await;
+                if r.verdict == Verdict::Dead { r.trouble() } else { stalled.unwrap_or(Trouble::Network) }
+            }
+        };
+        let online = t != Trouble::Network || crate::probe::online(&state).await;
+        // a stream that never started was found on its page a moment ago: asking the page again brings the same one
+        let can_refresh = started && !req.page_url.is_empty();
+        let can_spare = race::has_spare(&state, &req);
+        let Some(step) = session(&state, pid, |p| p.ladder.next(t, online, can_refresh, can_spare)) else { return };
+        log::info!("recovery: {t:?}, {step:?} at {pos:.0} s");
+        match step {
+            Step::WaitForNetwork => {
+                if waited == 0 {
+                    say(&state, "No internet connection. The film goes on when it is back", 600_000);
+                }
+                waited += 1;
+                if waited > 200 {
+                    return give_up(&app, pid); // ten minutes and more
+                }
+                tokio::time::sleep(Duration::from_secs(3)).await;
+            }
+            Step::Retry => {
+                say(&state, "Connection lost, picking it up again", 4000);
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+                return load(&state, pid, None);
+            }
+            Step::Refresh => {
+                say(&state, "Getting a fresh link", 30_000);
+                let page = Entry { url: req.page_url.clone(), ctx: req.context() };
+                match finder::find(&app, &page).await {
+                    Ok(f) => return load(&state, pid, Some(move_to(&state, &req, f))),
+                    Err(_) => known = Some(Trouble::Gone),
+                }
+            }
+            Step::Spare => {
+                let warm = match race::take_warm(&state, &req) {
+                    // found minutes ago: it may have died since
+                    Some(f) if crate::probe::test(&state, &f.hit.url, &f.hit.headers, f.hit.dash).await.verdict != Verdict::Dead => Some(f),
+                    _ => None,
+                };
+                let found = match warm {
+                    Some(f) => Some(f),
+                    None => race::next_spare(&app, &req).await,
+                };
+                let Some(f) = found else {
+                    known = Some(Trouble::Gone);
+                    continue;
+                };
+                score_failure(&app, pid); // the site that let it down
+                if session(&state, pid, |p| {
+                    (p.played, p.proven) = (0, false);
+                    p.ladder.reset();
+                })
+                .is_none()
+                {
+                    return;
+                }
+                let site = f.ctx.site.clone();
+                *state.site.lock() = f.ctx.clone();
+                let new = move_to(&state, &req, f);
+                save_position(&state);
+                remember(&state, &new);
+                load(&state, pid, Some(new));
+                // the site window holds a page of the site before
+                if let Some(w) = app.get_webview_window(browser::LABEL) {
+                    let _ = w.destroy();
+                }
+                return say(&state, &format!("Playing from {site}"), 4000);
+            }
+            Step::GiveUp => return give_up(&app, pid),
+        }
+    }
+}
+
+/// The same film from another stream: what belongs to the title stays, what belongs to the site changes.
+fn move_to(state: &AppState, old: &PlayRequest, f: Found) -> PlayRequest {
+    let new = browser::request(state, &f.ctx, &f.hit, f.subs);
+    PlayRequest {
+        found_ms: f.took.as_millis() as u64,
+        title: old.title.clone(),
+        episode: old.episode.clone(),
+        season: old.season,
+        episode_number: old.episode_number,
+        image: old.image.clone(),
+        skips: old.skips.clone(),
+        ..new
+    }
+}
+
+/// Loads a stream (None: the same one again) into the open player at the second where the film stopped.
+fn load(state: &AppState, pid: u32, new: Option<PlayRequest>) {
+    let Some((req, pos)) = session(state, pid, |p| {
+        if let Some(new) = new {
+            p.req = new;
+        }
+        p.recovering = false;
+        p.stuck = 0;
+        (p.req.clone(), p.pos)
+    }) else {
+        return;
+    };
+    let h = Headers::of(&req);
+    let set = |name: &str, value: Value| command(state, json!(["set_property", name, value]));
+    set("user-agent", json!(h.agent));
+    set("referrer", json!(h.referrer));
+    set("http-header-fields", json!(h.others));
+    set("sub-files", json!(req.subs.iter().map(|s| s.url.as_str()).collect::<Vec<_>>()));
+    set("start", json!(if req.live || pos <= 0.0 { "none".to_string() } else { format!("{pos:.1}") }));
+    command(state, json!(["loadfile", req.url, "replace"]));
+    introduce(state, pid);
+}
+
+/// Half a failure for a site whose stream had played for a while, a whole one for a stream that never really did.
+fn score_failure(app: &AppHandle, pid: u32) {
+    let state = app.state::<AppState>();
+    if let Some((key, proven)) = session(&state, pid, |p| (p.req.key.clone(), p.proven)).filter(|(k, _)| !k.is_empty()) {
+        ranking::record(app, &key, if proven { Outcome::Abandoned } else { Outcome::Failed });
+    }
+}
+
+/// Nothing is left to try: the page's own player gets it.
+fn give_up(app: &AppHandle, pid: u32) {
+    let state = app.state::<AppState>();
+    score_failure(app, pid);
+    let title = session(&state, pid, |p| p.req.title.clone()).unwrap_or_default();
+    let _ = app.emit("error", format!("AnantPlayer could not play {title}"));
+    leave(&state, After::OwnPlayer);
 }
 
 pub fn focus_main(app: &AppHandle) {
@@ -377,11 +755,19 @@ fn closed(app: &AppHandle, pid: u32) {
         "player",
         json!({"state": "closed", "started": s.started, "progress": progress, "pos": s.pos, "dur": s.dur, "req": s.req}),
     );
-    if !s.started && !s.req.page_url.is_empty() {
-        // the stream did not open (expired address, refused): forget it so the page's next one is tried
-        state.sniffer.lock().drop_stream(&s.req.url);
+    empty_cache(&state.store);
+    match s.after {
+        After::Nothing => {}
+        After::OwnPlayer if !s.req.page_url.is_empty() => browser::own_player(app, &s.req),
+        After::Page if app.get_webview_window(browser::LABEL).is_none() && !s.req.page_url.is_empty() => {
+            if let Err(e) = browser::open_page(app, &s.req, true) {
+                log::warn!("the page of {}: {e}", s.req.url);
+            }
+        }
+        // done with a title: its page was only the way to the stream
+        After::Normal if !s.req.id.is_empty() => browser::close(app),
+        _ => browser::restore(app),
     }
-    crate::browser::restore(app);
 }
 
 // ---- commands for the UI ----

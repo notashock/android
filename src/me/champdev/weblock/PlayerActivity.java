@@ -39,7 +39,6 @@ import androidx.media3.common.VideoSize;
 import androidx.media3.common.text.Cue;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.datasource.DataSource;
-import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.ResolvingDataSource;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -91,7 +90,7 @@ public class PlayerActivity extends Activity {
     long pending = -1; // where the last seek key press is heading; the real seek happens once the key rests
     float videoRatio;
     long hideAt;
-    LinearLayout chipRow, centerRow;
+    LinearLayout chipRow, centerRow, titles, deck;   // the bar at the bottom: the title, the transport buttons, the other buttons
     final List<LinearLayout> chips = new ArrayList<>();
     LinearLayout chipCast, chipRotate, chipEpisodes, chipPrev, chipNext, chipDub, chipServers, chipQuality, chipSubs, chipSpeed, chipDownload, chipMore, chipHome;
     boolean downloadInMore;   // phone: the row is narrow, so Download (picked now and then) is in More; Quality stays in the row
@@ -114,7 +113,7 @@ public class PlayerActivity extends Activity {
     Skips.Part tail;            // the last 30 s, when no credits are known for this copy
     int cutTop, cutRight;       // the camera cutout's room at the top and right (the Episodes list keeps clear of it)
     String chipLayoutKey = "";
-    LinearLayout topBar, bottomBar;      // padded for notches; the centre buttons stay centred
+    LinearLayout topBar, bottomBar;      // padded for notches
     View rew, fwd;                       // the -10 / +10 buttons beside play
     TextView epLine;                     // "Season 1 · Episode 3" under the title
     LinearLayout gesture;                // brightness / volume swipe indicator
@@ -140,6 +139,7 @@ public class PlayerActivity extends Activity {
         @Override public void run() {
             update();
             checkSkip();
+            watchHealth();
             if (++saveTicks >= 20) { saveTicks = 0; if (player != null && player.isPlaying()) savePosition(); }   // every 10 s: a killed app still has the place
             if (Math.round(measuredFps) != Math.round(shownFps)) { shownFps = measuredFps; refreshChips(); }
             App.main.postDelayed(this, 500);
@@ -149,6 +149,17 @@ public class PlayerActivity extends Activity {
     static android.content.Intent open(android.content.Context c, String url, boolean dash, Map<String, String> headers, List<String> subs, String title) {
         return new android.content.Intent(c, PlayerActivity.class).putExtra("url", url).putExtra("dash", dash)
             .putExtra("headers", new JSONObject(headers).toString()).putStringArrayListExtra("subs", new ArrayList<>(subs)).putExtra("title", title);
+    }
+
+    /** A stream the race found on another site (WebActivity.playSpare). */
+    static android.content.Intent open(android.content.Context c, Resolver.Found f) {
+        android.content.Intent from = f.from;
+        return open(c, f.hit.url, f.hit.dash, f.headers, f.subs, f.pageTitle).putExtra("subLabels", f.subLabels)
+            .putExtra("pageTitle", f.pageTitle).putExtra("pageUrl", f.pageUrl).putExtra("site", f.site()).putExtra("siteUrl", from.getStringExtra("siteUrl"))
+            .putExtra("image", from.getStringExtra("poster")).putExtra("imdb", from.getStringExtra("imdb")).putExtra("series", from.getBooleanExtra("series", false))
+            .putExtra("tmdb", from.getStringExtra("tmdb")).putExtra("anime", from.getBooleanExtra("anime", false))
+            .putExtra("season", from.getIntExtra("season", 0)).putExtra("episode", from.getIntExtra("episode", 0))
+            .putExtra("progressive", f.hit.progressive).putExtra("rankKey", f.key()).putExtra("foundMs", f.ms);
     }
 
     /** The IPTV channel's own address for its records; a Stalker channel plays from a link made for this one play. */
@@ -275,7 +286,7 @@ public class PlayerActivity extends Activity {
         p.setPadding(0, dp(8), 0, dp(12));
         p.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> bottomBar.setTranslationY(t - b));   // the buttons ride on top of it
         // One shade from the buttons down: the bar's fade ends where the strip's begins (no darker band between them)
-        bottomBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x00000000, 0x73000000}));
+        barShade(true);
         TextView head = new TextView(this);
         head.setText(title);
         head.setTextColor(Color.WHITE);
@@ -369,12 +380,16 @@ public class PlayerActivity extends Activity {
         return b;
     }
 
-    /** -10 / +10 (the icon carries the number). */
-    View skip(int icon, long ms) {
-        ImageView b = circle(icon, 52, () -> seekBy(ms));
-        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(dp(52), dp(52));
-        ll.setMargins(dp(20), 0, dp(20), 0);
-        b.setLayoutParams(ll);
+    /** A transport button without a disc: -10 / +10 (the icon carries the number). */
+    View plain(int icon, Runnable click) {
+        ImageView b = circle(icon, BUTTON_DP, click);
+        b.setPadding(dp(8), dp(8), dp(8), dp(8));
+        android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
+        GradientDrawable pressed = new GradientDrawable();
+        pressed.setShape(GradientDrawable.OVAL);
+        pressed.setColor(0x33FFFFFF);
+        bg.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        b.setBackground(bg);
         return b;
     }
 
@@ -515,12 +530,12 @@ public class PlayerActivity extends Activity {
         top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xCC000000, 0x00000000}));
         ImageView back = circle(R.drawable.ic_p_back, 48, this::finish);
         top.addView(back);
-        LinearLayout titles = new LinearLayout(this);
+        titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
-        titles.setPadding(dp(4), 0, 0, 0);
+        titles.setGravity(Gravity.CENTER_VERTICAL);
         title = new TextView(this);
         title.setTextColor(Color.WHITE);
-        title.setTextSize(18);
+        title.setTextSize(16);
         title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         title.setSingleLine();
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -543,35 +558,33 @@ public class PlayerActivity extends Activity {
         epLine.setPadding(0, dp(2), 0, 0);
         epLine.setVisibility(View.GONE);
         titles.addView(epLine);
-        top.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
+        top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         if (!App.tv || App.mac) {   // a TV has More, Home; a PC's mouse needs the button
             ImageView house = circle(R.drawable.ic_p_home, 40, () -> { if (getIntent().getBooleanExtra("adult", false)) Home.goMature(this); else Home.goHome(this); });
             top.addView(house);
         }
         overlay.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
-        // -10  PLAY  +10
-        LinearLayout cluster = centerRow = new LinearLayout(this);
-        cluster.setGravity(Gravity.CENTER);
-        rew = skip(R.drawable.ic_p_replay, -10000);
-        playPause = circle(R.drawable.ic_p_play, 68, this::toggle);
-        playPause.setColorFilter(Color.WHITE);
-        fwd = skip(R.drawable.ic_p_forward, 10000);
-        cluster.addView(rew);
-        cluster.addView(playPause);
-        cluster.addView(fwd);
-        overlay.addView(cluster, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        // Everything else sits in one bar along the bottom, the way the Windows media player has it: the seek bar over its whole
+        // width, then the title on the left, the transport buttons in the middle, how it plays on the right (layBar)
+        centerRow = new LinearLayout(this);
+        centerRow.setGravity(Gravity.CENTER);
+        centerRow.setClipChildren(false);
+        rew = plain(R.drawable.ic_p_replay, () -> seekBy(-10000));
+        playPause = circle(R.drawable.ic_p_play, PLAY_DP, this::toggle);
+        ((GradientDrawable) playPause.getBackground()).setColor(Home.ACCENT);
+        fwd = plain(R.drawable.ic_p_forward, () -> seekBy(10000));
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.VERTICAL);
-        bar.setPadding(pad, dp(30), pad, dp(10));
+        bar.setPadding(pad, dp(BAR_FADE_DP), pad, dp(10));
         bottomBar = bar;
-        bar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x00000000, 0xCC000000}));
+        barShade(false);
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         seek = new SeekBar(this);
         seek.setFocusable(false);
-        seek.setPadding(dp(14), dp(14), dp(14), dp(14));   // a finger-sized strip to grab
+        seek.setPadding(dp(10), dp(12), dp(10), dp(12));   // a finger-sized strip to grab
         seek.setProgressTintList(android.content.res.ColorStateList.valueOf(Home.ACCENT));
         seek.setThumbTintList(android.content.res.ColorStateList.valueOf(Home.ACCENT));
         seek.setSecondaryProgressTintList(android.content.res.ColorStateList.valueOf(0x80FFFFFF));   // what is buffered ahead: plain to see
@@ -587,21 +600,20 @@ public class PlayerActivity extends Activity {
         });
         time = new TextView(this);
         time.setTextColor(Color.WHITE);
-        time.setTextSize(14);
-        time.setPadding(0, 0, dp(10), 0);
+        time.setTextSize(13);
+        time.setPadding(0, 0, dp(4), 0);
         row.addView(time);
         row.addView(seek, new LinearLayout.LayoutParams(0, -2, 1));
         timeTotal = new TextView(this);
         timeTotal.setTextColor(Color.WHITE);
-        timeTotal.setTextSize(14);
-        timeTotal.setPadding(dp(10), 0, 0, 0);
+        timeTotal.setTextSize(13);
+        timeTotal.setPadding(dp(4), 0, 0, 0);
         row.addView(timeTotal);
         bar.addView(row);
-        // One row of icon buttons: Previous / Next episode, Quality, Audio or Sub / Dub, Episodes, Servers, Subtitles, Speed, More (
+        // Icon buttons: Previous / Next episode (they go either side of play), Quality, Audio or Sub / Dub, Episodes, Servers, Subtitles, Speed, More (
         // boosts, zoom, from the start), Cast, Full screen. What each is set to shows under the title. Down puts the remote on them.
         chipRow = new LinearLayout(this);
         chipRow.setGravity(Gravity.CENTER);
-        chipRow.setPadding(0, dp(4), 0, dp(4));   // room for the focus ring, top and bottom
         chipRow.setClipChildren(false);
         chipRow.setClipToPadding(false);
         bar.setClipChildren(false);
@@ -622,7 +634,10 @@ public class PlayerActivity extends Activity {
         chipRotate = chip(R.drawable.ic_p_fullscreen, () -> { if (App.mac) pcFullScreen(!pcFull); else setRequestedOrientation(landscape()
             ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE); });
         chipHome = chip(R.drawable.ic_p_home, () -> Home.goMature(this));   // a TV's way back to the 18+ tab: in the row the remote reaches
-        bar.addView(chipRow, new LinearLayout.LayoutParams(-1, -2));
+        deck = new LinearLayout(this);
+        deck.setClipChildren(false);
+        deck.setPadding(0, dp(2), 0, dp(4));   // room for the focus ring, top and bottom
+        bar.addView(deck, new LinearLayout.LayoutParams(-1, -2));
         overlay.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         controls = overlay;
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
@@ -702,7 +717,7 @@ public class PlayerActivity extends Activity {
             if (adultHome != null) ((FrameLayout.LayoutParams) adultHome.getLayoutParams()).setMargins(l, dp(14) + t, dp(16) + r, 0);
             int pad2 = dp(16);
             topBar.setPadding(dp(4) + l, dp(10) + t, pad2 + r, dp(26));
-            bottomBar.setPadding(pad2 + l, dp(30), pad2 + r, dp(10) + bt);
+            bottomBar.setPadding(pad2 + l, dp(BAR_FADE_DP), pad2 + r, dp(10) + bt);
             return in;
         });
         root.setOnClickListener(v -> { if (panel != null) closePanel(); else if (controls.getVisibility() == View.VISIBLE) hideControls(); else showControls(); });
@@ -1096,48 +1111,70 @@ public class PlayerActivity extends Activity {
         fitChips();
     }
 
-    // One compact centred row of icon buttons; on a narrow screen they shrink to fit, never wrapping.
-    // Rebuilt only when what is shown changes, so the remote keeps its place.
+    static final int PLAY_DP = 52, BUTTON_DP = 44, BAR_FADE_DP = 34;
+
+    /** The bar's shade over the picture: clear at its top edge. `shelf`: a strip of cards goes on below it, in the shade the bar ends with. */
+    void barShade(boolean shelf) {
+        bottomBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            shelf ? new int[]{0x00000000, 0x73000000} : new int[]{0x000B0B0E, 0xB30B0B0E, 0xE60B0B0E}));
+    }
+
+    /**
+     * What goes where in the bar. Wide (a TV, a PC, a phone on its side): title, transport buttons and the rest in one line, with play in
+     * the exact middle. Upright: the title over the seek bar, then the transport buttons, then the rest spread over the width.
+     * Rebuilt only when what is shown changes, so the remote keeps its place.
+     */
     void fitChips() {
-        StringBuilder key = new StringBuilder(landscape() ? "L" : "P");
+        boolean wide = landscape();
+        StringBuilder key = new StringBuilder(wide ? "L" : "P");
         for (LinearLayout c : chips) key.append(c.getVisibility() == View.VISIBLE ? '1' : '0');
         if (key.toString().equals(chipLayoutKey)) return;
         chipLayoutKey = key.toString();
         View had = getCurrentFocus();
+        for (View v : new View[]{titles, centerRow, chipRow}) if (v.getParent() != null) ((android.view.ViewGroup) v.getParent()).removeView(v);
+        deck.removeAllViews();
         chipRow.removeAllViews();
-        for (int k = centerRow.getChildCount() - 1; k >= 0; k--) if ("gap".equals(centerRow.getChildAt(k).getTag())) centerRow.removeViewAt(k);
-        int n = 0;
-        for (LinearLayout c : chips) if (c.getVisibility() == View.VISIBLE) n++;
-        int max = getResources().getDisplayMetrics().widthPixels - 2 * dp(24);
-        int size = n == 0 ? dp(48) : Math.min(dp(48), max / n);
-        // Left: what moves between videos (Previous, Next, Episodes or Channels). Right: how this one plays (quality, audio, subtitles, More...)
-        // A phone spreads them evenly over the width instead: the same gap before, between and after every button
-        boolean even = !App.tv;
-        List<LinearLayout> order = new ArrayList<>(java.util.Arrays.asList(chipPrev, chipNext, chipEpisodes));
-        for (LinearLayout c : chips) if (!order.contains(c)) order.add(c);
-        for (int i = 0; i < order.size(); i++) {
-            LinearLayout c = order.get(i);
-            if (c.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) c.getParent()).removeView(c);
-            if (i == 3 && !even) chipRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));   // the gap between the two groups
-            if (even && (c == chipPrev || c == chipNext)) {   // phone: Previous / Next go either side of -10, play, +10 in the middle
-                if (chipPrev.getVisibility() != View.VISIBLE && chipNext.getVisibility() != View.VISIBLE) continue;
-                View v = c;
-                if (c.getVisibility() != View.VISIBLE) { v = new View(this); v.setTag("gap"); }   // only one of them: an empty place keeps play centred
-                else {
-                    GradientDrawable disc = new GradientDrawable();
-                    disc.setShape(GradientDrawable.OVAL);
-                    disc.setColor(0x40000000);
-                    c.setBackground(disc);
-                }
-                centerRow.addView(v, c == chipPrev ? 0 : centerRow.getChildCount(), new LinearLayout.LayoutParams(dp(44), dp(44)));
-                continue;
-            }
-            if (c.getVisibility() != View.VISIBLE) continue;
-            if (even) chipRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-            chipRow.addView(c, new LinearLayout.LayoutParams(size, size));
+        centerRow.removeAllViews();
+
+        boolean steps = chipPrev.getVisibility() == View.VISIBLE || chipNext.getVisibility() == View.VISIBLE;
+        if (steps) centerRow.addView(place(chipPrev), new LinearLayout.LayoutParams(dp(BUTTON_DP), dp(BUTTON_DP)));
+        centerRow.addView(rew);
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(dp(PLAY_DP), dp(PLAY_DP));
+        pl.setMargins(dp(wide ? 6 : 14), 0, dp(wide ? 6 : 14), 0);
+        centerRow.addView(playPause, pl);
+        centerRow.addView(fwd);
+        if (steps) centerRow.addView(place(chipNext), new LinearLayout.LayoutParams(dp(BUTTON_DP), dp(BUTTON_DP)));
+
+        List<LinearLayout> tools = new ArrayList<>();
+        for (LinearLayout c : chips) if (c != chipPrev && c != chipNext && c.getVisibility() == View.VISIBLE) tools.add(c);
+        int room = getResources().getDisplayMetrics().widthPixels - bottomBar.getPaddingLeft() - bottomBar.getPaddingRight();
+        if (wide) room = (room - dp(PLAY_DP + 12 + (steps ? 4 : 2) * BUTTON_DP)) / 2 - dp(8);
+        int size = tools.isEmpty() ? dp(BUTTON_DP) : Math.min(dp(BUTTON_DP), room / tools.size());
+        for (LinearLayout c : tools) {
+            if (!wide && c != tools.get(0)) chipRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+            chipRow.addView(c, new LinearLayout.LayoutParams(size, dp(BUTTON_DP)));
         }
-        if (even) chipRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        deck.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        chipRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        if (wide) {
+            titles.setPadding(0, 0, dp(12), 0);
+            deck.addView(titles, new LinearLayout.LayoutParams(0, -1, 1));
+            deck.addView(centerRow, new LinearLayout.LayoutParams(-2, -2));
+            deck.addView(chipRow, new LinearLayout.LayoutParams(0, -1, 1));
+        } else {
+            titles.setPadding(0, 0, 0, dp(4));
+            bottomBar.addView(titles, 0, new LinearLayout.LayoutParams(-1, -2));
+            deck.addView(centerRow, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
+            tp.topMargin = dp(8);
+            deck.addView(chipRow, tp);
+        }
         if (had != null && chips.contains(had)) had.requestFocus();
+    }
+
+    /** The button, or an empty place of its size where only the other one of the two shows: play stays in the middle. */
+    private View place(LinearLayout chip) {
+        return chip.getVisibility() == View.VISIBLE ? chip : new View(this);
     }
 
     /** The focused button's name in a small label just above it (a remote has no long press for the tooltip). */
@@ -1231,36 +1268,26 @@ public class PlayerActivity extends Activity {
     static final int RESULT_FAILED = RESULT_FIRST_USER;   // the player gave up on the stream (Back is RESULT_CANCELED)
     static final int RESULT_SITE = RESULT_FIRST_USER + 1;   // the user turned AnantPlayer off here: the page's player carries on ("at" = ms)
 
-    void startPlayer(String url) {
-        Log.i(TAG, "stream " + url + " headers " + getIntent().getStringExtra("headers"));
+    boolean cached;   // this video's pieces are kept on disk (StreamCache)
+
+    /** What to send with every request for the stream, from the intent: names the server cannot be sent are left out. */
+    void readHeaders() {
         Map<String, String> headers = new HashMap<>();
-        String ua = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36";
+        String ua = Net.UA;
         try {
             JSONObject h = new JSONObject(getIntent().getStringExtra("headers"));
             for (java.util.Iterator<String> it = h.keys(); it.hasNext(); ) {
-                String k = it.next();
-                if (k.equalsIgnoreCase("User-Agent")) ua = h.getString(k); else headers.put(k, h.getString(k));
+                String k = it.next(), v = h.getString(k);
+                try { okhttp3.Headers.of(k, v); } catch (IllegalArgumentException e) { continue; }   // OkHttp refuses line breaks and other odd characters
+                if (k.equalsIgnoreCase("User-Agent")) ua = v; else headers.put(k, v);
             }
         } catch (Exception ignored) { }
         streamUa = ua;
         streamHeaders = headers;
-        streamUrl = url;
-        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory().setUserAgent(ua).setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15000).setReadTimeoutMs(30000).setDefaultRequestProperties(headers)
-            .setTransferListener(new androidx.media3.datasource.TransferListener() {   // counts the bytes for the speed under the spinner
-                @Override public void onTransferInitializing(DataSource src, androidx.media3.datasource.DataSpec spec, boolean net) { }
-                @Override public void onTransferStart(DataSource src, androidx.media3.datasource.DataSpec spec, boolean net) { }
-                @Override public void onBytesTransferred(DataSource src, androidx.media3.datasource.DataSpec spec, boolean net, int n) { netBytes.addAndGet(n); }
-                @Override public void onTransferEnd(DataSource src, androidx.media3.datasource.DataSpec spec, boolean net) { }
-            });
-        // The WebView's cookie for each request's own host, never one site's session sent to another
-        DataSource.Factory web = new ResolvingDataSource.Factory(http, spec -> {
-            String cookie = CookieManager.getInstance().getCookie(spec.uri.toString());
-            return cookie == null || cookie.isEmpty() ? spec : spec.withAdditionalHeaders(Collections.singletonMap("Cookie", cookie));
-        });
-        DataSource.Factory pieces = () -> new Unwrapped(web.createDataSource());
-        DataSource.Factory data = new androidx.media3.datasource.DefaultDataSource.Factory(this, pieces);   // downloaded subtitles are local files
+    }
 
+    /** The stream in the intent as ExoPlayer takes it: its type and its page's subtitle files. */
+    MediaItem.Builder describe(String url) {
         // IPTV passes its own media type ("" = let ExoPlayer read it off the URL); pages hand over HLS, DASH or a live FLV
         // A plain file the page's <video> played (WebM, MKV, an address with no extension): no type, ExoPlayer reads the container itself
         String mime = getIntent().hasExtra("mime") ? getIntent().getStringExtra("mime") : getIntent().getBooleanExtra("dash", false) ? MimeTypes.APPLICATION_MPD
@@ -1281,7 +1308,36 @@ public class PlayerActivity extends Activity {
                 .setLanguage(lang)   // so the Auto subtitles language finds the site's own file
                 .setLabel(label.isEmpty() ? App.t(R.string.player_subs_file, i + 1, fileName(s)) : label).build());
         }
-        item.setSubtitleConfigurations(subs);
+        return item.setSubtitleConfigurations(subs);
+    }
+
+    void startPlayer(String url) {
+        Log.i(TAG, "stream " + url + " headers " + getIntent().getStringExtra("headers"));
+        readHeaders();
+        streamUrl = url;
+        androidx.media3.datasource.okhttp.OkHttpDataSource.Factory http = new androidx.media3.datasource.okhttp.OkHttpDataSource.Factory((okhttp3.Call.Factory) Net.http)
+            .setTransferListener(new androidx.media3.datasource.TransferListener() {   // counts the bytes for the speed under the spinner
+                @Override public void onTransferInitializing(DataSource src, androidx.media3.datasource.DataSpec spec, boolean net) { }
+                @Override public void onTransferStart(DataSource src, androidx.media3.datasource.DataSpec spec, boolean net) { }
+                @Override public void onBytesTransferred(DataSource src, androidx.media3.datasource.DataSpec spec, boolean net, int n) { netBytes.addAndGet(n); }
+                @Override public void onTransferEnd(DataSource src, androidx.media3.datasource.DataSpec spec, boolean net) { }
+            });
+        // The page's headers as they are now (they change when the film moves to another site), and the WebView's cookie for each
+        // request's own host, never one site's session sent to another
+        DataSource.Factory web = new ResolvingDataSource.Factory(http, spec -> {
+            Map<String, String> h = new HashMap<>(streamHeaders);
+            h.put("User-Agent", streamUa);
+            String cookie = CookieManager.getInstance().getCookie(spec.uri.toString());
+            if (cookie != null && !cookie.isEmpty()) h.put("Cookie", cookie);
+            return spec.withAdditionalHeaders(h);
+        });
+        boolean keep = !getIntent().hasExtra("mime") && !getIntent().getBooleanExtra("live", false);   // nobody seeks back a day in a channel
+        DataSource.Factory kept = keep ? StreamCache.over(web) : web;
+        cached = keep;
+        DataSource.Factory pieces = () -> new Unwrapped(kept.createDataSource());
+        DataSource.Factory data = new androidx.media3.datasource.DefaultDataSource.Factory(this, pieces);   // downloaded subtitles are local files
+
+        MediaItem.Builder item = describe(url);
 
         // The subtitle renderer sees the clock moved by the Timing setting: an earlier clock shows subtitles later, a later one earlier
         DefaultRenderersFactory renderers = new DefaultRenderersFactory(this) {
@@ -1395,11 +1451,12 @@ public class PlayerActivity extends Activity {
                     } else if (c instanceof androidx.media3.common.ParserException) { refused |= ((androidx.media3.common.ParserException) c).contentIsMalformed; Log.w(TAG, "FAILED parse " + c.getMessage() + " stream " + getIntent().getStringExtra("url")); }
                 }
                 if (reconnect(e)) return;
-                // a channel that fails once stays listed (a stream can be down for a while, or fail on this device only); only the background check hides one
-                Toast.makeText(PlayerActivity.this, App.t(getIntent().hasExtra("mime") ? R.string.player_channel_offline : R.string.player_cant_play, status > 0 ? "HTTP " + status : e.getErrorCodeName()),
-                    Toast.LENGTH_LONG).show();
-                setResult(RESULT_FAILED, new android.content.Intent().putExtra("refused", refused && readyAt == 0).putExtra("expired", expired && readyAt == 0));
-                finish();
+                refusedAtStart |= refused && readyAt == 0;
+                expiredAtStart |= expired && readyAt == 0;
+                boolean bad = e.errorCode >= PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED && e.errorCode < PlaybackException.ERROR_CODE_DRM_UNSPECIFIED;   // parsing and decoding
+                failedStatus = status;
+                failedWhy = e.getErrorCodeName();
+                recover(Recovery.of(status, bad));
             }
         });
         setDebug(App.prefs.getBoolean("playerDebug", false));   // the overlay stays on or off across videos
@@ -1468,8 +1525,6 @@ public class PlayerActivity extends Activity {
     @Override public void onConfigurationChanged(android.content.res.Configuration c) {
         super.onConfigurationChanged(c);
         if (chipRow == null) return;
-        int pad = dp(24);
-        chipRow.getLayoutParams().width = getResources().getDisplayMetrics().widthPixels - 2 * pad;
         chipLayoutKey = "";
         refreshChips();
     }
@@ -1597,6 +1652,220 @@ public class PlayerActivity extends Activity {
         if (pending >= 0 && player != null) player.seekTo(pending);
         pending = -1;
         update();
+    }
+
+    // ---- when a film stops: the same address again, a fresh one from its page, another site at the same second (Recovery) ----
+
+    final Recovery ladder = new Recovery();
+    Resolver finder;             // the page being asked behind the picture
+    boolean finderForLater;      // it looks for a spare while the film still plays or buffers
+    boolean recovering, proven;  // proven: this site's stream has played long enough to count for it
+    boolean refusedAtStart, expiredAtStart;
+    int failedStatus;
+    String failedWhy = "";
+    long playedMs, calmMs, stuckMs, stuckBytes, lastPos;
+
+    boolean ownStream() { return !getIntent().hasExtra("mime"); }
+
+    boolean liveNow() { return player != null && player.isCurrentMediaItemLive(); }
+
+    /** Every half second (tick): what has played counts for the site, and a buffer that stays empty is trouble as much as an error is. */
+    void watchHealth() {
+        if (player == null || !ownStream() || casting != null) return;
+        if (player.isPlaying()) {
+            lastPos = player.getCurrentPosition();
+            stuckMs = 0;
+            playedMs += 500;
+            calmMs += 500;
+            ladder.calm(calmMs);
+            if (!proven && playedMs >= Race.PROVEN_MS) { proven = true; score(SiteRank.Outcome.WORKED); }
+            return;
+        }
+        if (recovering || readyAt == 0 || player.getPlaybackState() != Player.STATE_BUFFERING || !player.getPlayWhenReady()) { stuckMs = 0; return; }
+        if (stuckMs == 0) stuckBytes = netBytes.get();
+        stuckMs += 500;
+        calmMs = 0;
+        if (stuckMs == 8000 && pinnedQuality()) {   // too much for the line right now: Auto finds one that fits
+            player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO).build());
+            say(App.t(R.string.player_quality_auto_slow), 3000);
+        }
+        if (stuckMs == 10000) findSpare();
+        // a slow line still moves: only one that brings next to nothing is a dead stream
+        if (stuckMs >= 25000) {
+            boolean trickle = netBytes.get() - stuckBytes > 1 << 20;
+            if (trickle && stuckMs < 60000) return;
+            stuckMs = 0;
+            recover(Recovery.Trouble.STALLED);
+        }
+    }
+
+    boolean pinnedQuality() {
+        for (TrackSelectionOverride o : player.getTrackSelectionParameters().overrides.values()) if (o.getType() == C.TRACK_TYPE_VIDEO) return true;
+        return false;
+    }
+
+    /** What happened counts for the site the stream came from. */
+    void score(SiteRank.Outcome o) {
+        String key = getIntent().getStringExtra("rankKey");
+        if (key == null || key.isEmpty()) return;
+        long ms = getIntent().getLongExtra("foundMs", 0);
+        WebActivity.recordSite(key, o, ms > 0 ? ms : (long) WebActivity.siteRanks().usualMs(key));
+    }
+
+    String titleId() { return getIntent().getStringExtra("imdb"); }
+
+    /** The race's leftover stream, when it is of this very title and episode and not too old. */
+    Resolver.Found warmSpare() {
+        Resolver.Found w = WebActivity.warm;
+        if (w == null || !w.fresh() || titleId() == null || !titleId().equals(w.from.getStringExtra("imdb"))) return null;
+        for (String k : new String[]{"season", "episode"}) if (getIntent().getIntExtra(k, 0) != w.from.getIntExtra(k, 0)) return null;
+        return !w.key().equals(getIntent().getStringExtra("rankKey")) ? w : null;
+    }
+
+    /** The film is struggling: another site gets ready behind it, so that a switch takes a second and not half a minute. */
+    void findSpare() {
+        if (finder != null || warmSpare() != null || !Resolver.roomForTwo()) return;
+        android.content.Intent next = WebActivity.nextRunner(titleId());
+        if (next != null) find(next, false, true);
+    }
+
+    void find(android.content.Intent where, boolean fresh, boolean later) {
+        finderForLater = later;
+        finder = new Resolver(this, (android.view.ViewGroup) surface.getParent(), where, getIntent().getIntExtra("season", 0), getIntent().getIntExtra("episode", 0), fresh, new Resolver.Done() {
+            @Override public void found(Resolver.Found f) {
+                finder = null;
+                quiet();
+                if (finderForLater) WebActivity.warm = f; else moveTo(f, !fresh);
+            }
+
+            @Override public void failed(String why) {
+                finder = null;
+                quiet();
+                if (!fresh) WebActivity.recordSite(Resolver.keyOf(where), SiteRank.Outcome.ABANDONED, 0);
+                if (!finderForLater) climb(Recovery.Trouble.GONE);
+            }
+        });
+        finder.start();
+    }
+
+    /** The page under the player goes back to sleep once nobody needs the web engine. */
+    void quiet() {
+        WebActivity page = WebActivity.active;
+        if (page != null && !page.resumed) page.web.pauseTimers();
+    }
+
+    void recover(Recovery.Trouble t) {
+        if (isFinishing() || recovering) return;
+        if (getIntent().hasExtra("mime")) { giveUp(); return; }
+        recovering = true;
+        calmMs = 0;
+        if (readyAt > 0) lastPos = player.getCurrentPosition();   // also a place just jumped to
+        climb(t);
+    }
+
+    void climb(Recovery.Trouble t) {
+        if (isFinishing() || player == null) return;
+        // a stream that never started was found on its page a moment ago: asking the page again brings the same one
+        boolean canRefresh = readyAt > 0 && getIntent().getStringExtra("pageUrl") != null && getIntent().getStringExtra("siteUrl") != null;
+        boolean canSpare = warmSpare() != null || finder != null || WebActivity.hasRunner(titleId());
+        Recovery.Step step = ladder.next(t, WebActivity.online(), canRefresh, canSpare);
+        Log.i(TAG, "recovery: " + t + " " + step + " at " + lastPos);
+        spinner.setVisibility(View.VISIBLE);
+        switch (step) {
+            case WAIT_FOR_NETWORK:
+                say(App.t(R.string.player_no_network), 3500);
+                App.main.postDelayed(() -> { if (recovering) if (WebActivity.online()) again(); else climb(t); }, 3000);
+                return;
+            case RETRY:
+                say(App.t(R.string.player_recovering), 4000);
+                App.main.postDelayed(this::again, 1500);
+                return;
+            case REFRESH:
+                say(App.t(R.string.player_fresh_link), 6000);
+                player.stop();
+                if (finder != null) finder.cancel();   // one page at a time: this one is likelier to be quick
+                find(WebActivity.open(this, getIntent().getStringExtra("site"), getIntent().getStringExtra("siteUrl"), getIntent().getStringExtra("pageUrl")), true, false);
+                return;
+            case SPARE:
+                player.stop();
+                Resolver.Found w = warmSpare();
+                WebActivity.warm = null;
+                if (w != null) { retest(w); return; }
+                if (finder != null) { finderForLater = false; say(App.t(R.string.player_trying_site, finder.from.getStringExtra("site")), 8000); return; }
+                android.content.Intent next = WebActivity.nextRunner(titleId());
+                if (next == null) { giveUp(); return; }
+                say(App.t(R.string.player_trying_site, next.getStringExtra("site")), 8000);
+                find(next, false, false);
+                return;
+            default:
+                giveUp();
+        }
+    }
+
+    /** The same stream once more, from where it stopped. */
+    void again() {
+        if (!recovering || isFinishing() || player == null) return;
+        recovering = false;
+        if (liveNow()) player.seekToDefaultPosition(); else if (player.getPlaybackState() != Player.STATE_IDLE) player.seekTo(player.getCurrentPosition());
+        player.stop();
+        player.prepare();
+        player.play();
+    }
+
+    /** A spare found minutes ago may have died since: one more look before the film moves to it. */
+    void retest(Resolver.Found f) {
+        say(App.t(R.string.player_trying_site, f.site()), 5000);
+        App.io.execute(() -> {
+            Probe.Result r = Probe.test(Net.probe(f.headers), f.hit.url, f.hit.dash, f.hit.progressive);
+            App.main.post(() -> { if (r.verdict == Probe.Verdict.DEAD) climb(Recovery.Trouble.GONE); else moveTo(f, true); });
+        });
+    }
+
+    /** The film goes on from this stream at the same second: another site's (`otherSite`), or the same page's fresh address. */
+    void moveTo(Resolver.Found f, boolean otherSite) {
+        if (isFinishing() || player == null) return;
+        boolean live = liveNow();
+        long at = readyAt > 0 ? lastPos : startedAt;
+        if (otherSite) score(proven ? SiteRank.Outcome.ABANDONED : SiteRank.Outcome.FAILED);   // the site that let it down
+        android.content.Intent in = getIntent();
+        List<MediaItem.SubtitleConfiguration> mine = new ArrayList<>();   // subtitles you added yourself come along
+        for (MediaItem.SubtitleConfiguration c : subList) if ("file".equals(c.uri.getScheme())) mine.add(c);
+        in.putExtra("url", f.hit.url).putExtra("dash", f.hit.dash).putExtra("progressive", f.hit.progressive).putExtra("headers", new JSONObject(f.headers).toString())
+            .putStringArrayListExtra("subs", new ArrayList<>(f.subs)).putExtra("subLabels", f.subLabels).putExtra("pageUrl", f.pageUrl);
+        if (otherSite) {
+            in.putExtra("site", f.site()).putExtra("siteUrl", f.from.getStringExtra("siteUrl")).putExtra("pageTitle", f.pageTitle).putExtra("rankKey", f.key()).putExtra("foundMs", f.ms);
+            playedMs = 0;
+            proven = false;
+            ladder.reset();
+            WebActivity page = WebActivity.active;   // its lists are the old site's
+            if (page != null) { page.servers.clear(); page.qualities.clear(); page.audios.clear(); }
+            say(App.t(R.string.web_playing_from, f.site()), 4000);
+        }
+        readHeaders();
+        resume.remove(base);
+        streamUrl = f.hit.url;
+        base = Sniffer.path(streamUrl);
+        MediaItem.Builder item = describe(streamUrl);
+        subList.addAll(mine);
+        item.setSubtitleConfigurations(subList);
+        recovering = false;
+        qualityRestored = false;
+        subsTried = false;   // the subtitles that were on are looked for again
+        stuckMs = 0;
+        if (live || at <= 0) player.setMediaItem(item.build()); else player.setMediaItem(item.build(), at);
+        player.prepare();
+        player.play();
+        refreshChips();
+    }
+
+    /** Nothing is left to try: the page's own player gets it. */
+    void giveUp() {
+        recovering = false;
+        // a channel that fails once stays listed (a stream can be down for a while, or fail on this device only); only the background check hides one
+        Toast.makeText(this, App.t(getIntent().hasExtra("mime") ? R.string.player_channel_offline : R.string.player_cant_play, failedStatus > 0 ? "HTTP " + failedStatus : failedWhy), Toast.LENGTH_LONG).show();
+        score(proven ? SiteRank.Outcome.ABANDONED : SiteRank.Outcome.FAILED);
+        setResult(RESULT_FAILED, new android.content.Intent().putExtra("refused", refusedAtStart && readyAt == 0).putExtra("expired", expiredAtStart && readyAt == 0));
+        finish();
     }
 
     static final long[] RETRY_WAIT = {2000, 4000, 8000, 15000, 30000};
@@ -2472,7 +2741,7 @@ public class PlayerActivity extends Activity {
         ((android.view.ViewGroup) panel.getParent()).removeView(panel);
         panel = null;
         bottomBar.setTranslationY(0);
-        bottomBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x00000000, 0xCC000000}));
+        barShade(false);
         if (shelfOpen) { shelfOpen = false; showControls(); }   // the controls were held open for the strip: their timer runs again
     }
 
@@ -3222,6 +3491,7 @@ public class PlayerActivity extends Activity {
 
     @Override protected void onDestroy() {
         App.main.removeCallbacks(speedTick);
+        if (finder != null) { finder.cancel(); finder = null; }
         if (pcFull) pcFullScreen(false);   // full screen is the player's: the window comes back with it gone
         try { unregisterReceiver(pipToggle); } catch (IllegalArgumentException ignored) { }
         if (current == this) current = null;
@@ -3233,6 +3503,7 @@ public class PlayerActivity extends Activity {
         if (booster != null) { booster.release(); booster = null; }
         if (voices != null) { voices.release(); voices = null; }
         if (player != null) { player.release(); player = null; }
+        if (cached) StreamCache.close();
         if (previousProxy != null) ProxySelector.setDefault(previousProxy);
         super.onDestroy();
     }

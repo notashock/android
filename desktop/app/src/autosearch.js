@@ -27,6 +27,7 @@
   // Some sites ignore a click from a script (they listen for a real tap): then go to the link's address
   const open = a => {
     if (window.AnantPlay && AnantPlay.picked) AnantPlay.picked();
+    try { sessionStorage.setItem('__apPicked', q); } catch (e) { }   // from here on Play belongs to the title (browser.rs)
     const before = location.href;
     a.click();
     setTimeout(() => { if (location.href === before) location.href = a.href; }, 1200);

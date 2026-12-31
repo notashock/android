@@ -1,9 +1,9 @@
 //! Site attempts and the self-learning site order (see `anant_core::ranking` for the score).
 //!
-//! Opening a catalog title on a site starts an *attempt*. It ends as soon as the page starts a video (worked, with
-//! the time it took), when the time limit passes with no video (failed: the UI then moves on to the next site), or
-//! when the user leaves the page early (abandoned, half a failure). Each result updates the site's stats, saved in
-//! `site-stats.json`.
+//! Opening a catalog title on a site starts an *attempt*. It ends when the page brings a stream, when the time limit
+//! passes without one (failed: the race goes on without this site), or when the user leaves the page early (abandoned,
+//! half a failure). A stream alone is no success yet: that counts once it has really played for 30 s, in AnantPlayer
+//! (`player.rs`) or in the page ([`proved`]). Each result updates the site's stats, saved in `site-stats.json`.
 
 use crate::state::AppState;
 use crate::store::{self, now};
@@ -29,6 +29,8 @@ pub struct Attempt {
     pub started: Option<Instant>,
     pub deadline: Option<Instant>,
     pub done: bool,
+    /// How long the site took to its stream, until that has played long enough to count.
+    pub found: Option<u64>,
 }
 
 fn file(s: &AppState) -> std::path::PathBuf {
@@ -39,7 +41,7 @@ pub fn load(s: &AppState) {
     *s.ranker.lock() = Ranker::from_json(&s.store.read(&file(s)));
 }
 
-fn record(app: &AppHandle, site: &str, outcome: Outcome) {
+pub fn record(app: &AppHandle, site: &str, outcome: Outcome) {
     let s = app.state::<AppState>();
     let json = {
         let mut r = s.ranker.lock();
@@ -63,6 +65,7 @@ pub fn begin(app: &AppHandle, site: String, searching: bool) {
         a.started = Some(t);
         a.deadline = Some(t + if searching { LIMIT_SEARCH } else { LIMIT });
         a.done = false;
+        a.found = None;
         a.gen
     };
     let app = app.clone();
@@ -91,13 +94,16 @@ pub fn begin(app: &AppHandle, site: String, searching: bool) {
             a.site.clone()
         };
         record(&app, &site, Outcome::Failed);
-        let _ = app.emit("site-failed", serde_json::json!({ "site": site }));
+        if !crate::race::first_gone(&app) {
+            let _ = app.emit("site-failed", serde_json::json!({ "site": site }));
+        }
     });
 }
 
 /// The user clicked or typed on the page: give the attempt more time (see [`AFTER_INPUT`]).
 pub fn interacted(app: &AppHandle) {
     let s = app.state::<AppState>();
+    crate::race::touched(&s);
     let mut a = s.attempt.lock();
     let (Some(start), false) = (a.started, a.done) else { return };
     let later = (Instant::now() + AFTER_INPUT).min(start + MAX_WAIT);
@@ -106,19 +112,41 @@ pub fn interacted(app: &AppHandle) {
     }
 }
 
-/// The page started a video: the attempt worked.
-pub fn worked(app: &AppHandle) {
+/// The page brought a stream: the time limit is off. Returns how long it took in ms (0 when that says nothing: the
+/// attempt had already ended).
+pub fn found(app: &AppHandle) -> u64 {
     let s = app.state::<AppState>();
-    let (site, ms) = {
+    let mut a = s.attempt.lock();
+    let (Some(t), false) = (a.started, a.done) else { return 0 };
+    a.done = true;
+    let ms = t.elapsed().as_millis() as u64;
+    a.found = Some(ms);
+    ms
+}
+
+/// The page's own player has really played: the site worked.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn proved(app: &AppHandle) {
+    let ended = {
+        let s = app.state::<AppState>();
         let mut a = s.attempt.lock();
-        let Some(t) = a.started else { return };
-        if a.done {
-            return;
-        }
+        a.found.take().map(|ms| (a.site.clone(), ms))
+    };
+    if let Some((site, ms)) = ended {
+        record(app, &site, Outcome::Worked(ms));
+    }
+}
+
+/// Another site was faster: this one's time counts, its record stays as it is.
+pub fn outrun(app: &AppHandle) {
+    let site = {
+        let s = app.state::<AppState>();
+        let mut a = s.attempt.lock();
+        let (Some(t), false) = (a.started, a.done) else { return };
         a.done = true;
         (a.site.clone(), t.elapsed().as_millis() as u64)
     };
-    record(app, &site, Outcome::Worked(ms));
+    record(app, &site.0, Outcome::Outrun(site.1));
 }
 
 /// The page was closed or replaced before the attempt ended.

@@ -2,6 +2,16 @@
 
 Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes.
 
+## Unreleased
+
+### ✨ New
+- **New streaming engine**: Watch opens your best site, and a second one joins unseen when the first is slower than usual. The first stream that really plays wins. This replaces waiting up to 30 seconds on each site in turn.
+- **Streams are tested before the player opens**: the playlist is read and the first piece of video fetched, so a dead link moves on without an error screen.
+- **A film that breaks off goes on by itself**, at the same second: first the same address again, then a fresh link from the site's page, then another site.
+- **Video is kept on disk while it plays**, so seeking back does not download it again, and the player keeps its connections open (HTTP/2).
+- **Sites are ranked by what really played**: a site gets its point after 30 seconds of film, not when a stream is found.
+- **New player layout**, in the style of the Windows 11 Media Player: one bar at the bottom with the seek bar across the top of it, the title on the left, play in the middle, everything else on the right. Upright, the same bar stacks into rows.
+
 ## 2.34.1
 
 ### 🐞 Fixed

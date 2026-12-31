@@ -540,7 +540,7 @@ const VIEWS = {
 
     if (section === 'player') {
       part('Player');
-      toggle('anantPlayer', false, 'AnantPlayer', 'Hands the video a site starts to the native player. Off: the site plays it in its own player, and P on the page hands it over');
+      toggle('anantPlayer', true, 'AnantPlayer', 'Plays what the sites find, and goes on from another site when one stops. Off: a site plays it in its own player, and P on the page hands it over');
       toggle('fullscreen', true, 'Start full screen');
       toggle('autoSkip', false, 'Skip intros and recaps', 'Off: the player offers it, press S');
       part('Languages');
@@ -551,7 +551,7 @@ const VIEWS = {
 
     if (section === 'network') {
       part('Sites');
-      toggle('autoSwitch', true, 'Switch sites automatically', 'When a site shows no video within 30 s (45 s if it has to search), the title opens on the next best one, up to 5');
+      toggle('autoSwitch', true, 'Switch sites automatically', 'When a site is slow or fails, the next best ones are tried too, up to 5, and the first that delivers video plays');
       toggle('adblock', true, 'Block ads, pop-ups and redirects', 'HaGeZi Pro mini and pop-up lists, refreshed weekly');
       row('Site ranking', 'Learned from which sites work and how fast', small('Reset', async () => { if (await ask('Reset the site ranking?', 'AnantPlay forgets which sites worked and starts learning again.', 'Reset')) { await invoke('site_stats_reset'); await watch.loadSites(); toast('Site ranking reset'); } }));
       toggle('adult', false, '18+', 'Shows the Mature lists of the sources you added', () => watch.loadSites());

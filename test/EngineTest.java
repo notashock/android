@@ -1,0 +1,79 @@
+// javac -d /tmp/engine -cp test/stubs -sourcepath test/stubs:src src/me/champdev/weblock/{Race,Recovery,Probe}.java test/EngineTest.java && java -cp /tmp/engine me.champdev.weblock.EngineTest
+package me.champdev.weblock;
+
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
+
+public class EngineTest {
+    static int fails;
+
+    static void check(String name, Object got, Object want) {
+        if (!String.valueOf(got).equals(String.valueOf(want))) { fails++; System.out.println("FAIL " + name + ": got " + got + " want " + want); }
+    }
+
+    static final byte[] TS = new byte[400 << 10];
+    static { for (int i = 0; i < TS.length; i += 188) TS[i] = 0x47; }
+
+    static Probe.Result probe(Map<String, Object> web, String url, long ms) {
+        return Probe.test((u, from, max) -> {
+            Object o = web.get(u);
+            if (o == null) throw new java.io.IOException("refused");
+            if (o instanceof Integer) return new Probe.Answer((Integer) o, new byte[0], ms, u);
+            byte[] b = o instanceof byte[] ? (byte[]) o : ((String) o).getBytes();
+            return new Probe.Answer(200, Arrays.copyOf(b, Math.min(b.length, max)), ms, u);
+        }, url, false, false);
+    }
+
+    public static void main(String[] a) {
+        check("new site", Race.delay(0), 8000);
+        check("quick site", Race.delay(1000), 4000);
+        check("usual site", Race.delay(6000), 9000);
+        check("slow site", Race.delay(60000), 15000);
+
+        Recovery r = new Recovery();
+        check("offline waits", r.next(Recovery.Trouble.NETWORK, false, true, true), "WAIT_FOR_NETWORK");
+        check("1", r.next(Recovery.Trouble.NETWORK, true, true, true), "RETRY");
+        check("2", r.next(Recovery.Trouble.NETWORK, true, true, true), "RETRY");
+        check("3", r.next(Recovery.Trouble.NETWORK, true, true, true), "REFRESH");
+        check("4", r.next(Recovery.Trouble.NETWORK, true, true, true), "SPARE");
+        check("5", r.next(Recovery.Trouble.NETWORK, true, true, false), "GIVE_UP");
+        r.calm(1000);
+        check("not calm yet", r.next(Recovery.Trouble.NETWORK, true, true, true), "SPARE");
+        r.calm(120000);
+        check("calm", r.next(Recovery.Trouble.NETWORK, true, true, true), "RETRY");
+        r = new Recovery();
+        check("expired address is not asked again", r.next(Recovery.of(403, false), true, true, true), "REFRESH");
+        check("expired twice", r.next(Recovery.of(410, false), true, true, true), "SPARE");
+        r = new Recovery();
+        check("stalled", r.next(Recovery.Trouble.STALLED, true, true, true), "RETRY");
+        check("stalled again: no second wait", r.next(Recovery.Trouble.STALLED, true, true, true), "REFRESH");
+        r = new Recovery();
+        check("no page to ask", r.next(Recovery.of(503, false), true, false, true), "SPARE");
+        check("bad data", r.next(Recovery.of(0, true), true, true, true), "SPARE");
+
+        String master = "#EXTM3U\n#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=1,BANDWIDTH=5000000,RESOLUTION=1920x1080\nhi/x.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=800000\n/lo/x.m3u8?t=1\n";
+        String media = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nseg0.ts\n#EXTINF:6,\nseg1.ts\n#EXT-X-ENDLIST\n";
+        Map<String, Object> web = new HashMap<>();
+        web.put("https://c.x/v/master.m3u8", master);
+        web.put("https://c.x/lo/x.m3u8?t=1", media);
+        web.put("https://c.x/lo/seg0.ts", TS);
+        check("lowest quality tried", probe(web, "https://c.x/v/master.m3u8", 100).verdict, "GOOD");
+        check("too slow", probe(web, "https://c.x/v/master.m3u8", 9000).verdict, "SLOW");
+        web.put("https://c.x/lo/seg0.ts", 403);
+        Probe.Result p = probe(web, "https://c.x/v/master.m3u8", 100);
+        check("dead piece", p.verdict + " " + p.refused(), "DEAD true");
+        web.put("https://c.x/lo/seg0.ts", "<!DOCTYPE html><html>");
+        check("web page", probe(web, "https://c.x/v/master.m3u8", 100).verdict, "DEAD");
+        web.put("https://c.x/lo/x.m3u8?t=1", media.replace("#EXTINF:6,\nseg0", "#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXTINF:6,\nseg0"));
+        check("encrypted pieces are not judged by their bytes", probe(web, "https://c.x/v/master.m3u8", 100).verdict, "GOOD");
+        web.put("https://c.x/lo/x.m3u8?t=1", "#EXTM3U\n#EXT-X-ENDLIST\n");
+        check("empty", probe(web, "https://c.x/v/master.m3u8", 100).verdict, "DEAD");
+        check("no answer", probe(web, "https://gone.x/a.m3u8", 100).verdict, "DEAD");
+        check("html for a playlist", probe(new HashMap<>(java.util.Collections.singletonMap("https://c.x/a", (Object) "<html>")), "https://c.x/a", 100).verdict, "DEAD");
+        check("byte range", Probe.first("#EXTM3U\n#EXTINF:4,\n#EXT-X-BYTERANGE:1000@2000\nall.ts\n", "https://c.x/a/b.m3u8").from, 2000);
+        check("odd address", Probe.resolve("https://c.x/a b/c.m3u8", "d e.ts"), "https://c.x/a b/d e.ts");
+        System.out.println(fails == 0 ? "ok" : fails + " failed");
+        if (fails > 0) System.exit(1);
+    }
+}

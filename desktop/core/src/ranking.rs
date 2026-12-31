@@ -1,8 +1,8 @@
 //! Which site to try first: a small self-learning score per site, built from what happened the last times the app
 //! opened a title there.
 //!
-//! Every attempt ends in an [`Outcome`]: the page started a video (and how long that took), or it did not within the
-//! time limit. Each site keeps four numbers: decayed successes, decayed failures, an average time-to-video and its
+//! Every attempt ends in an [`Outcome`]: a stream really played (and how long the page took to bring it), or none came
+//! within the time limit, or it would not play. Each site keeps four numbers: decayed successes, decayed failures, an average time-to-video and its
 //! run of failures in a row. The score is
 //!
 //! ```text
@@ -28,12 +28,14 @@ pub const COOLDOWN_SECS: u64 = 30 * 60;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Outcome {
-    /// The page started a video after this many milliseconds.
+    /// A stream really played ([`crate::engine::PROVEN`]); the page took this many milliseconds to bring it.
     Worked(u64),
     /// No video within the time limit (or the page never loaded).
     Failed,
     /// The user gave up on the page before the time limit: counts as half a failure.
     Abandoned,
+    /// Another site was faster (this one took at least this many milliseconds): only its time counts, not its record.
+    Outrun(u64),
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -105,6 +107,9 @@ impl Ranker {
                 s.ok += 1.0;
                 s.fails_in_a_row = 0;
             }
+            Outcome::Outrun(ms) => {
+                s.avg_ms = if s.avg_ms <= 0.0 { ms as f64 } else { 0.7 * s.avg_ms + 0.3 * ms as f64 };
+            }
             Outcome::Failed | Outcome::Abandoned => {
                 s.fail += if outcome == Outcome::Failed { 1.0 } else { 0.5 };
                 s.fails_in_a_row += 1;
@@ -112,6 +117,11 @@ impl Ranker {
             }
         }
         s.last = now;
+    }
+
+    /// How long this site usually takes to a stream, 0 when not known.
+    pub fn usual_ms(&self, site: &str) -> f64 {
+        self.sites.get(site).map_or(0.0, |s| s.avg_ms)
     }
 
     pub fn score(&self, site: &str, now: u64) -> Score {
@@ -223,5 +233,16 @@ mod tests {
         assert_eq!(r.sites["s"].fail, 0.5);
         let back = Ranker::from_json(&r.to_json());
         assert_eq!(back.sites["s"], r.sites["s"]);
+    }
+
+    #[test]
+    fn being_outrun_costs_time_not_reputation() {
+        let mut r = Ranker::default();
+        r.record("s", Outcome::Worked(4_000), T0);
+        r.record("s", Outcome::Outrun(14_000), T0 + 1);
+        assert_eq!(r.sites["s"].fail, 0.0);
+        assert_eq!(r.sites["s"].fails_in_a_row, 0);
+        assert_eq!(r.usual_ms("s"), 7_000.0);
+        assert_eq!(r.usual_ms("other"), 0.0);
     }
 }

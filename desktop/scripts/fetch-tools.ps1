@@ -55,6 +55,7 @@ $zip = Get-File (Latest-Asset 'tomasklaen/uosc' '^uosc\.zip$') 'uosc.zip'
 Expand-Archive -Force $zip $conf            # scripts/uosc, fonts/
 Copy-Item (Join-Path $root 'player\mpv.conf') $conf -Force
 Copy-Item (Join-Path $root 'player\input.conf') $conf -Force
+Copy-Item (Join-Path $root 'player\anantplayer.lua') (Join-Path $conf 'scripts') -Force
 Copy-Item (Join-Path $root 'player\uosc.conf') (Join-Path $conf 'script-opts') -Force
 
 Write-Host 'ffmpeg'

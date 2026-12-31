@@ -136,4 +136,11 @@
     <string name="cast_ask_decline">Tolak</string>
     <string name="cast_declined">TV menolak</string>
     <string name="player_reconnecting">Menyambung ulang… (%1$d dari %2$d)</string>
+    <string name="web_playing_from">Memutar dari %1$s</string>
+    <string name="web_also_trying">Mencoba juga %1$s</string>
+    <string name="player_no_network">Tidak ada internet. Video lanjut saat tersambung lagi</string>
+    <string name="player_recovering">Koneksi terputus, mencoba lagi…</string>
+    <string name="player_fresh_link">Mengambil tautan baru…</string>
+    <string name="player_trying_site">Mencoba %1$s…</string>
+    <string name="player_quality_auto_slow">Koneksi lambat: kualitas ke Otomatis</string>
 </resources>

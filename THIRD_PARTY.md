@@ -7,6 +7,8 @@ AnantPlay is MIT licensed (see `LICENSE`). It includes, or downloads at build or
 | Component | License | Used for |
 | --- | --- | --- |
 | [AndroidX Media3](https://github.com/androidx/media) (ExoPlayer) 1.11.1 | Apache-2.0 | the native player (`libs/media3-*.jar`) |
+| [OkHttp](https://github.com/square/okhttp) 4.12.0 and [Okio](https://github.com/square/okio) 3.6.0 | Apache-2.0 | HTTP/2 connections for the native player (`libs/okhttp-*.jar`, `libs/okio-*.jar`) |
+| [Kotlin standard library](https://github.com/JetBrains/kotlin) 1.9.25 | Apache-2.0 | required by OkHttp |
 | [AndroidX WebKit](https://developer.android.com/jetpack/androidx/releases/webkit) 1.12.1 | Apache-2.0 | WebView features (`libs/androidx-webkit-*.jar`) |
 | [Guava](https://github.com/google/guava) (Android flavor) | Apache-2.0 | required by Media3 |
 | [wireguard-go](https://git.zx2c4.com/wireguard-go) | MIT | the in-app WARP tunnel (`warp/`, built into `libwarp.so`) |

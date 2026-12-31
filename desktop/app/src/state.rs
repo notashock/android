@@ -26,6 +26,9 @@ pub struct SiteContext {
     pub year: String,
     /// The site's key in the source lists, for its stats (`anant_core::ranking`).
     pub key: String,
+    /// The page plays it itself: AnantPlayer could not, so it does not take this page's stream again.
+    #[serde(skip_deserializing)]
+    pub own_player: bool,
     /// The page's own title, updated as it navigates.
     #[serde(skip_deserializing)]
     pub page_title: String,
@@ -54,6 +57,9 @@ pub struct AppState {
     /// Self-learning site order, and the site attempt in progress.
     pub ranker: Mutex<anant_core::ranking::Ranker>,
     pub attempt: Mutex<crate::ranking::Attempt>,
+    /// The other sites for the title being opened, and the one being looked at out of sight.
+    pub race: Mutex<crate::race::Race>,
+    pub finder: Mutex<Option<crate::finder::Page>>,
 }
 
 impl AppState {
@@ -72,6 +78,8 @@ impl AppState {
             warp_child: Mutex::new(None),
             ranker: Mutex::new(Default::default()),
             attempt: Mutex::new(Default::default()),
+            race: Mutex::new(Default::default()),
+            finder: Mutex::new(None),
         }
     }
 

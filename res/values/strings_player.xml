@@ -146,4 +146,11 @@
     <string name="cast_ask_decline">Decline</string>
     <string name="cast_declined">The TV declined</string>
     <string name="player_reconnecting">Reconnecting… (%1$d of %2$d)</string>
+    <string name="web_playing_from">Playing from %1$s</string>
+    <string name="web_also_trying">Also trying %1$s</string>
+    <string name="player_no_network">No internet. The video goes on when it is back</string>
+    <string name="player_recovering">Connection lost, trying again…</string>
+    <string name="player_fresh_link">Getting a fresh link…</string>
+    <string name="player_trying_site">Trying %1$s…</string>
+    <string name="player_quality_auto_slow">Slow connection: quality set to Auto</string>
 </resources>

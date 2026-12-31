@@ -136,4 +136,11 @@
     <string name="cast_ask_decline">Recusar</string>
     <string name="cast_declined">A TV recusou</string>
     <string name="player_reconnecting">Reconectando… (%1$d de %2$d)</string>
+    <string name="web_playing_from">Reproduzindo de %1$s</string>
+    <string name="web_also_trying">Tentando também %1$s</string>
+    <string name="player_no_network">Sem internet. O vídeo continua quando voltar</string>
+    <string name="player_recovering">Conexão perdida, tentando de novo…</string>
+    <string name="player_fresh_link">Obtendo um novo link…</string>
+    <string name="player_trying_site">Tentando %1$s…</string>
+    <string name="player_quality_auto_slow">Conexão lenta: qualidade em Automático</string>
 </resources>

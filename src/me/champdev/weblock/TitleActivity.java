@@ -817,7 +817,19 @@ public class TitleActivity extends Home {
                 return;
             }
         }
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("S(\\d+) E(\\d+)").matcher(String.valueOf(e.episode));
+        boolean ep = t.series() && m.find();
+        lineUp(e.siteUrl, ep ? Integer.parseInt(m.group(1)) : 0, ep ? Integer.parseInt(m.group(2)) : 0);
         startActivity(withTitle(WebActivity.open(this, e.site, e.siteUrl, e.url)).putExtra("play", true).putExtra("fromStart", fromStart));
+    }
+
+    /** The next best sites beside `siteUrl`, for the race when it is slow or shows no video (WebActivity.joinRace) and for a film that breaks off. */
+    void lineUp(String siteUrl, int season, int episode) {
+        List<android.content.Intent> others = new ArrayList<>();
+        for (Sites.Site o : options())
+            if (!Sites.same(o.url, siteUrl) && !o.key().equals(Sites.name(Sites.hostOf(siteUrl))) && others.size() < WebActivity.MAX_SITES)
+                others.add(withTitle(titleIntent(o)).putExtra("season", season).putExtra("episode", episode));
+        WebActivity.lineUp(t.id, others);
     }
 
     void watch(Catalog.Episode e) {
@@ -836,13 +848,7 @@ public class TitleActivity extends Home {
             for (Catalog.Episode x : t.episodes)
                 if (at != null ? x.season == at[0] && x.number == at[1] : e == null || x.season < e.season || (x.season == e.season && x.number < e.number)) e = x;
         }
-        // the next best sites, for when this one shows no video (WebActivity.nextSite)
-        WebActivity.nextSites.clear();
-        for (Sites.Site o : options())
-            if (!o.url.equals(s.url) && WebActivity.nextSites.size() < WebActivity.MAX_SITES)
-                WebActivity.nextSites.add(withTitle(titleIntent(o)).putExtra("season", e == null ? 0 : e.season).putExtra("episode", e == null ? 0 : e.number));
-        WebActivity.chainFor = t.id;
-        WebActivity.triedSites = 1;
+        lineUp(s.url, e == null ? 0 : e.season, e == null ? 0 : e.number);
         startActivity(withTitle(titleIntent(s))
             .putExtra("season", e == null ? 0 : e.season).putExtra("episode", e == null ? 0 : e.number));
     }
