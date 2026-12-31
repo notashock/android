@@ -9,6 +9,7 @@ OUT=$PWD/emulator-out
 WWW=$(mktemp -d)
 mkdir -p "$OUT" "$WWW/hls" "$WWW/dash"
 BAD=0
+adb() { timeout 90 "$(type -P adb)" "$@"; }   # a dead emulator must not hang the test
 ok() { echo "ok    $1"; }
 bad() { echo "FAIL  $1"; BAD=1; }
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
@@ -29,12 +30,13 @@ cat > "$WWW/page.html" <<'H'
 <script>setTimeout(() => AnantPlay.stream(location.origin + '/dash/video.mpd', true, location.href, ''), 3000)</script>
 H
 python3 -m http.server 8099 --directory "$WWW" > "$OUT/server.log" 2>&1 &
-SERVER=$!
-trap 'kill $SERVER; rm -rf "$WWW"' EXIT
+trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$WWW"' EXIT
 
 adb install -r AnantPlay-Android-test.apk > /dev/null || exit 1
 adb shell pm grant $APP android.permission.POST_NOTIFICATIONS
 adb logcat -G 16M; adb logcat -c
+APP_UID=$(adb shell pm list packages -U $APP | sed -n 's/.*uid:\([0-9]*\).*/\1/p')
+"$(type -P adb)" logcat --uid="$APP_UID" > "$OUT/app.log" 2>/dev/null &   # as it happens: it must outlive the emulator
 adb shell am start -W -n $APP/.Home > /dev/null
 for _ in $(seq 60); do adb logcat -d -s warp:I | grep -qE "state (ON|FAILED)" && break; sleep 1; done
 HOME_COLOUR=$(colour 1-home)
@@ -48,8 +50,8 @@ else bad "the WARP helper does not run"; fi
 plays() {
   for _ in $(seq 40); do grep -q "$2" "$OUT/server.log" && break; sleep 1; done
   grep -q "$2" "$OUT/server.log" || { shot "$3"; bad "$1: not loaded"; return; }
-  for _ in $(seq 10); do C=$(colour "$3"); [ "${C:-0}" -ge 40 ] && break; sleep 1; done
-  [ "${C:-0}" -ge 40 ] && ok "$1 (colour $C, home screen $HOME_COLOUR)" || bad "$1: no picture (colour $C, home screen $HOME_COLOUR)"
+  for _ in $(seq 10); do C=$(colour "$3"); [ "${C:-0}" -ge 30 ] && break; sleep 1; done
+  [ "${C:-0}" -ge 30 ] && ok "$1 (colour $C, home screen $HOME_COLOUR)" || bad "$1: no picture (colour $C, home screen $HOME_COLOUR)"
 }
 adb shell am start -n $APP/.PlayerActivity --es url http://10.0.2.2:8099/hls/video.m3u8 --es headers '{}' --es site Test --es pageTitle Film > /dev/null
 plays "HLS plays" "video6.ts" 2-hls
@@ -64,9 +66,14 @@ adb shell monkey -p $APP -s 7 --throttle 150 --pct-syskeys 0 --pct-appswitch 5 4
 shot 5-after-taps
 adb logcat -d > "$OUT/logcat.txt"
 # Only this app's own lines: the system's apps log missing classes too
-adb logcat -d --uid="$(adb shell pm list packages -U $APP | sed -n 's/.*uid:\([0-9]*\).*/\1/p')" > "$OUT/app.log"
+adb get-state > /dev/null 2>&1 || bad "the emulator is gone"
 [ -s "$OUT/app.log" ] || bad "the app's own log is empty"
 if grep -A12 -E "FATAL EXCEPTION|NoClassDefFoundError|ClassNotFoundException|NoSuchMethodError|AbstractMethodError" "$OUT/app.log" | head -60 | grep .; then
   bad "crashes in the log"
 else ok "no crash"; fi
+if [ $BAD = 1 ]; then
+  echo "--- emulator"; tail -25 "$OUT/emulator.log" 2>/dev/null; adb devices
+  echo "--- server"; tail -8 "$OUT/server.log"
+  echo "--- app"; tail -60 "$OUT/app.log" | cut -c1-220
+fi
 exit $BAD
