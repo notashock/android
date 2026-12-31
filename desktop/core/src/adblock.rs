@@ -2,10 +2,14 @@
 
 use std::collections::HashSet;
 
-pub const SOURCES: [&str; 2] = [
-    "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro.mini-onlydomains.txt",
-    "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/popupads-onlydomains.txt",
+/// Where the list is kept: its author's GitLab copy, then GitHub (which has taken the account down more than once).
+pub const MIRRORS: [&str; 2] = [
+    "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/",
+    "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/",
 ];
+pub const LISTS: [&str; 2] = ["pro.mini-onlydomains.txt", "popupads-onlydomains.txt"];
+/// Fewer lines than this is an error page or half a list.
+pub const ENOUGH: usize = 10_000;
 pub const WEEK_SECS: u64 = 7 * 24 * 3600;
 
 #[derive(Default)]

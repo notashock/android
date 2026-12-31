@@ -56,19 +56,25 @@ async fn load_blocklist(app: AppHandle) {
     if store::age_secs(&file) < anant_core::adblock::WEEK_SECS {
         return;
     }
-    let mut fresh = anant_core::adblock::Blocklist::default();
-    for url in anant_core::adblock::SOURCES {
-        match net::get_text(&state, url).await {
-            Ok(t) => fresh.add_text(&t),
-            Err(e) => {
-                log::warn!("blocklist {url}: {e}");
-                return;
+    // The list there is stays if every mirror fails; tried again on the next start
+    'mirrors: for mirror in anant_core::adblock::MIRRORS {
+        let mut fresh = anant_core::adblock::Blocklist::default();
+        for list in anant_core::adblock::LISTS {
+            let url = format!("{mirror}{list}");
+            match net::get_text(&state, &url).await {
+                Ok(t) => fresh.add_text(&t),
+                Err(e) => {
+                    log::warn!("blocklist {url}: {e}");
+                    continue 'mirrors;
+                }
             }
         }
-    }
-    if fresh.len() > 10_000 {
-        store::write_atomic(&file, fresh.to_text().as_bytes());
-        *state.block.write() = fresh;
+        if fresh.len() >= anant_core::adblock::ENOUGH {
+            store::write_atomic(&file, fresh.to_text().as_bytes());
+            *state.block.write() = fresh;
+            return;
+        }
+        log::warn!("blocklist {mirror}: only {} lines", fresh.len());
     }
 }
 
