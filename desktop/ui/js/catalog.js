@@ -71,6 +71,22 @@ export async function search(q, say = { kind: '' }) {
   return Object.assign(got.flat(), { failed: got.every(x => x.failed) });
 }
 
+/** Search answers come without genres, so nothing in them says "documentary": asks for those of all the titles at once, one request
+ *  each for movies and series. True when a documentary is among them. An obscure series can be missing from the answer; it stays a series. */
+export async function addGenres(titles) {
+  const got = await Promise.all(['movie', 'series'].map(async type => {
+    const want = titles.filter(t => t.type === type && !t.anime && !t.genres && /^tt\d+$/.test(t.id));
+    if (!want.length) return false;
+    try {
+      const r = await json(`${BASE}/catalog/${type}/last-videos/lastVideosIds=${[...new Set(want.map(t => t.id))].join(',')}.json`, { cache: TTL });
+      const by = new Map((r.metasDetailed || []).filter(Boolean).map(m => [m.id, (m.genres || m.genre || []).join(' · ')]));
+      for (const t of want) t.genres = by.get(t.id) || '';
+      return want.some(t => t.genres.includes('Documentary'));
+    } catch (e) { console.warn('genres', e); return false; }
+  }));
+  return got.some(Boolean);
+}
+
 export async function meta(t) {
   const url = t.anime ? `${KITSU}/meta/anime/${t.id}.json` : `${BASE}/meta/${t.type}/${t.id}.json`;
   try {

@@ -385,7 +385,7 @@ const VIEWS = {
     page.clear();
     const out = h('div', { class: 'results' }), bar = h('div', { class: 'kinds' });
     const own = Promise.all([invoke('iptv'), events().catch(() => []), watch.loadSites()]);   // asked once a visit: a list can have thousands of channels
-    let timer, asked = 0, groups = new Map(), titles = null, first = '';
+    let timer, asked = 0, groups = new Map(), titles = null, sorted = false, first = '';   // sorted: the documentaries among the titles are known
     const KIND = { movie: ['Movies', 'movies'], series: ['TV shows', 'tv'], anime: ['Anime', 'anime'], doc: ['Documentaries', 'doc'], sport: ['Sports', 'sports'], live: ['Live TV', 'iptv'], site: ['Sites', 'globe'] };
     const cards = { sport: x => h('div', { class: 'list' }, x.map(eventLine)), live: x => h('div', { class: 'channels' }, x.map(c => channelLine(c))), site: x => h('div', { class: 'sites-grid' }, x.map(s => siteCard(s))) };
     const posters = x => h('div', { class: 'grid' }, x.map(posterCard));
@@ -398,7 +398,7 @@ const VIEWS = {
       const had = bar.contains(document.activeElement);
       const row = chips([['', 'All'], ...find.KINDS.map(k => [k, KIND[k][0], 0, KIND[k][1]])], kind, choose);
       for (const c of row.children) if (c.key && q.length > 1) {
-        const n = count(c.key), wait = !n && !titles && !cards[c.key];
+        const n = count(c.key), wait = !n && !cards[c.key] && (c.key === 'doc' ? !sorted : !titles);
         if (n) c.append(h('small', {}, n > 99 ? '99+' : n));
         c.classList.toggle('none', !n && !wait);
       }
@@ -411,7 +411,7 @@ const VIEWS = {
       drawKinds();
       if (q.length < 2) return recent();
       const kinds = find.order(groups, first), total = kinds.reduce((n, k) => n + count(k), 0);
-      const waits = !titles && !cards[kind];
+      const waits = !cards[kind] && (kind === 'doc' ? !sorted : !titles);
       if (kind && count(kind)) return out.replaceChildren((cards[kind] || posters)(groups.get(kind).items.slice(0, 200)));
       if (waits && (kind || !total)) return out.replaceChildren(h('div', { class: 'grid' }, waiting(12)));
       if (titles?.failed && (!total || kind && !cards[kind])) return out.replaceChildren(offline(() => run(q)));
@@ -431,6 +431,7 @@ const VIEWS = {
       route.arg = { q, kind };
       groups = new Map();
       titles = null;
+      sorted = false;
       if (q.length < 2) return draw();
       const say = find.hint(q), forms = [q, ...(say.kind ? [say.text] : [])];
       first = say.kind;
@@ -452,10 +453,19 @@ const VIEWS = {
       const got = await answer;
       if (!mine()) return;
       titles = got;
-      for (const [k, g] of find.sortOut(got, forms)) groups.set(k, g);
+      const sort = () => {
+        for (const k of find.KINDS) if (!cards[k]) groups.delete(k);
+        for (const [k, g] of find.sortOut(got, forms)) groups.set(k, g);
+      };
+      sort();
       const ql = q.toLowerCase();
       if (groups.size) setPref('searches', [q, ...pref('searches', []).filter(x => !ql.startsWith(x.toLowerCase()) && x.toLowerCase() !== ql)].slice(0, 12));
       draw();
+      const docs = await cat.addGenres(got);   // the titles are on screen already; the documentaries among them move to their own type
+      if (!mine()) return;
+      sorted = true;
+      if (docs) sort();
+      if (docs || kind === 'doc') draw(); else drawKinds();
     };
     const box = searchBox('Movies, shows, matches, channels and sites', q, text => { clearTimeout(timer); timer = setTimeout(() => run(text.trim()), 300); });
     const input = box.querySelector('input');

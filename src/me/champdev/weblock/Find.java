@@ -64,13 +64,13 @@ final class Find {
         return new String[]{q, ""};
     }
 
-    /** How well a name fits: 0 the same, 1 starts with it, 2 has every word (or its start), 3 has the letters somewhere, 4 none of it. */
+    /** How well a name fits: 0 the same (a leading "The" aside), 1 starts with it, 2 has every word (or its start), 3 has the letters somewhere, 4 none of it. */
     static int score(String name, String query) {
         String n = plain(name), q = plain(query), tight = q.replace(" ", "");
         if (q.isEmpty()) return LOOSE;
         if (n.equals(q) || n.replace(" ", "").equals(tight)) return 0;
         if (n.startsWith(q)) return 1;
-        for (String the : new String[]{"the ", "a ", "an "}) if (n.startsWith(the) && n.startsWith(q, the.length())) return 1;
+        for (String the : new String[]{"the ", "a ", "an "}) if (n.startsWith(the) && n.startsWith(q, the.length())) return n.length() == the.length() + q.length() ? 0 : 1;
         boolean starts = true, has = true;
         for (String w : q.split(" ")) {
             if (!n.startsWith(w) && !n.contains(" " + w)) starts = false;

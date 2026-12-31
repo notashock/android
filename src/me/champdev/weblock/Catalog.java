@@ -261,6 +261,30 @@ final class Catalog {
         return ids;
     }
 
+    /**
+     * Search answers come without genres, so nothing in them says "documentary": asks for those of all the titles at once, one request
+     * for each type. True when a documentary is among them. An obscure series can be missing from the answer; it stays a series.
+     */
+    static boolean addGenres(java.util.Collection<Title> titles, String type) {
+        java.util.Map<String, Title> want = new java.util.LinkedHashMap<>();
+        for (Title t : titles) if (t.type.equals(type) && !t.anime && t.genres.isEmpty() && t.id.startsWith("tt")) want.put(t.id, t);
+        if (want.isEmpty()) return false;
+        boolean found = false;
+        try {
+            String text = get("/catalog/" + type + "/last-videos/lastVideosIds=" + String.join(",", want.keySet()) + ".json", false);
+            if (text == null) return false;
+            JSONArray metas = new JSONObject(text).getJSONArray("metasDetailed");
+            for (int i = 0; i < metas.length(); i++) {
+                JSONObject o = metas.optJSONObject(i);   // null: a title it has no details of
+                Title t = o == null ? null : want.get(o.optString("id"));
+                if (t == null) continue;
+                t.genres = parse(o, type).genres;
+                if (t.genres.contains("Documentary")) found = true;
+            }
+        } catch (JSONException ignored) { }
+        return found;
+    }
+
     // ---- local titles: TMDB's lists by original language, through the public Stremio TMDB addon (no key) ----
 
     static final String TMDB = "https://tmdb.elfhosted.com";

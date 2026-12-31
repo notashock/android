@@ -33,9 +33,10 @@ public class SearchActivity extends Home {
     String kind = "";      // the picked type (Find.KINDS), "" = all of them
     String first = "";     // the type said in the search ("batman movie"): its section comes first
     java.util.Map<String, Find.Group> groups = new java.util.HashMap<>();   // what was found, by type
-    String localFor = "", titlesFor = "";   // the searches the channels, sites and matches, and the titles, in `groups` belong to
+    String localFor = "", titlesFor = "", docsFor = "";   // the searches the channels, sites and matches, the titles, and the documentaries in `groups` belong to
     boolean titlesFailed;   // the catalog could not be reached for titlesFor
     LinearLayout kinds;     // the row of types
+    final java.util.Map<View, Object> shown = new java.util.HashMap<>();   // what each card in the results is of
 
     @Override boolean tabs() { return false; }
 
@@ -251,7 +252,7 @@ public class SearchActivity extends Home {
             s.setSpan(new android.text.style.RelativeSizeSpan(0.82f), name.length(), s.length(), 0);
             c.setText(s);
             dress(c, k.equals(kind));
-            boolean answered = q.equals(ownKind(k) ? localFor : titlesFor);
+            boolean answered = q.equals(ownKind(k) ? localFor : k.equals(Find.DOC) ? docsFor : titlesFor);
             c.setAlpha(q.length() > 1 && !k.isEmpty() && n == 0 && answered && !k.equals(kind) ? 0.45f : 1f);
         }
     }
@@ -268,7 +269,7 @@ public class SearchActivity extends Home {
     /** Looks through your channels, sites and matches off the main thread (there can be thousands), then draws. */
     void showResults() {
         final String q = query.trim();
-        if (q.length() < 2) { groups.clear(); localFor = titlesFor = ""; }
+        if (q.length() < 2) { groups.clear(); localFor = titlesFor = docsFor = ""; }
         if (q.length() < 2 || q.equals(localFor)) { draw(); return; }
         if (!q.equals(titlesFor)) groups.clear();
         localFor = "";
@@ -302,11 +303,17 @@ public class SearchActivity extends Home {
         View at = getCurrentFocus();
         boolean had = inside(at, results), wanted = focusResults && !inside(at, kinds);
         drawKinds();
+        Object on = shown.get(at);
+        shown.clear();
         results.removeAllViews();
         firstCard = null;
         fill();
         String q = query.trim();
-        if (App.tv && firstCard != null && (had || wanted)) firstCard.requestFocus();
+        if (App.tv && firstCard != null && (had || wanted)) {
+            View same = null;   // the card the remote was on, when it is still there
+            if (on != null) for (java.util.Map.Entry<View, Object> e : shown.entrySet()) if (e.getValue() == on) same = e.getKey();
+            (same != null ? same : firstCard).requestFocus();
+        }
         if (q.equals(titlesFor) && q.equals(localFor)) focusResults = false;
     }
 
@@ -335,7 +342,7 @@ public class SearchActivity extends Home {
         boolean waitTitles = !q.equals(titlesFor), waitOwn = !q.equals(localFor), failed = !waitTitles && titlesFailed;
         if (!kind.isEmpty()) {   // one type: all of it in a grid
             if (count(kind) > 0) { grid(kind); return; }
-            if (ownKind(kind) ? waitOwn : waitTitles) { results.addView(searching()); return; }
+            if (ownKind(kind) ? waitOwn : kind.equals(Find.DOC) ? !q.equals(docsFor) : waitTitles) { results.addView(searching()); return; }
             if (failed && !ownKind(kind)) { results.addView(note(App.t(R.string.search_catalog_failed))); return; }
             results.addView(note(App.t(R.string.search_none_kind, kindName(kind), q)));
             if (total == 0) return;
@@ -383,6 +390,12 @@ public class SearchActivity extends Home {
     }
 
     View card(String k, Object o, int cols, int w) {
+        View c = newCard(k, o, cols, w);
+        shown.put(c, o);
+        return c;
+    }
+
+    View newCard(String k, Object o, int cols, int w) {
         switch (k) {
             case Find.SPORT: return eventCard((Events.Event) o, System.currentTimeMillis() / 1000);
             case Find.LIVE: return channelCard((Iptv.Channel) o, cols, "search");
@@ -443,18 +456,33 @@ public class SearchActivity extends Home {
             java.util.Set<String> ids = new java.util.HashSet<>();
             for (CompletableFuture<java.util.Set<String>> a : anime) ids.addAll(a.join());
             for (Catalog.Title t : all.values()) if (ids.contains(t.id)) t.anime = true;
-            java.util.Map<String, Find.Group> sorted = Find.sortOut(new ArrayList<>(all.values()), t -> t.name, t -> Find.kindOf(t.series(), t.genres, t.anime), forms(q));
+            java.util.function.Supplier<java.util.Map<String, Find.Group>> sort = () -> Find.sortOut(new ArrayList<>(all.values()), t -> t.name, t -> Find.kindOf(t.series(), t.genres, t.anime), forms(q));
+            java.util.Map<String, Find.Group> sorted = sort.get();
             boolean failed = !reached;
             runOnUiThread(() -> {
                 if (!q.equals(query.trim())) return;
-                for (String k : Find.KINDS) if (!ownKind(k)) groups.remove(k);
-                groups.putAll(sorted);
+                putTitles(sorted);
                 titlesFor = q;
                 titlesFailed = failed;
                 first = say[1];
                 draw();
             });
+            // The titles are on screen; the documentaries among them move to their own type once their genres are known
+            CompletableFuture<Boolean> series = CompletableFuture.supplyAsync(() -> Catalog.addGenres(all.values(), "series"), lane);
+            boolean films = Catalog.addGenres(all.values(), "movie"), docs = series.join() || films;
+            java.util.Map<String, Find.Group> again = docs ? sort.get() : null;
+            runOnUiThread(() -> {
+                if (!q.equals(query.trim())) return;
+                docsFor = q;
+                if (docs) putTitles(again);
+                if (docs || kind.equals(Find.DOC)) draw(); else drawKinds();
+            });
         });
+    }
+
+    void putTitles(java.util.Map<String, Find.Group> sorted) {
+        for (String k : Find.KINDS) if (!ownKind(k)) groups.remove(k);
+        groups.putAll(sorted);
     }
 
     /** A spinner and a line while the catalog answers. */

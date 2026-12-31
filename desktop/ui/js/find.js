@@ -25,11 +25,11 @@ export function hint(query) {
   return { text: q, kind: '' };
 }
 
-/** How well a name fits: 0 the same, 1 starts with it, 2 has every word (or its start), 3 has the letters somewhere, 4 none of it. */
+/** How well a name fits: 0 the same (a leading "The" aside), 1 starts with it, 2 has every word (or its start), 3 has the letters somewhere, 4 none of it. */
 export function score(name, query) {
   const n = plain(name), q = plain(query), bare = n.replace(/^(?:the|a|an) /, ''), tight = q.replace(/ /g, '');
   if (!q) return LOOSE;
-  if (n === q || n.replace(/ /g, '') === tight) return 0;
+  if (n === q || bare === q || n.replace(/ /g, '') === tight) return 0;
   if (n.startsWith(q) || bare.startsWith(q)) return 1;
   const have = n.split(' '), want = q.split(' ');
   if (want.every(w => have.some(x => x.startsWith(w)))) return 2;
