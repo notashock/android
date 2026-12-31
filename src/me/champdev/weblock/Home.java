@@ -3416,6 +3416,12 @@ public class Home extends Activity {
         for (android.graphics.drawable.Drawable d : c.getCompoundDrawablesRelative()) if (d != null) d.setTint(on ? BG : MUTED);
         c.setSelected(on);   // a screen reader says which one is picked
         c.setBackground(rounded(on ? TEXT : 0, dp(22)));
+        // The remote's ring is white, as the picked pill is: there it is drawn dark, inside the edge
+        GradientDrawable ring = rounded(0, dp(on ? 19 : 22));
+        ring.setStroke(dp(App.tv ? 3 : 2), on ? BG : Color.WHITE);
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, on ? new android.graphics.drawable.InsetDrawable(ring, dp(3)) : ring);
+        c.setForeground(new RippleDrawable(ColorStateList.valueOf(on ? 0x33000000 : 0x33FFFFFF), states, rounded(Color.WHITE, dp(22))));
         ((LinearLayout.LayoutParams) c.getLayoutParams()).rightMargin = u(4, 2);
     }
 
@@ -3504,7 +3510,9 @@ public class Home extends Activity {
         GradientDrawable ring = rounded(0, dp(12));
         ring.setStroke(dp(3), Color.WHITE);
         StateListDrawable sel = new StateListDrawable();
-        sel.addState(new int[]{android.R.attr.state_focused}, ring);
+        GradientDrawable inner = rounded(0, dp(9));   // a dark line inside the white one: seen on the picked choice too, which is white itself
+        inner.setStroke(dp(2), BG);
+        sel.addState(new int[]{android.R.attr.state_focused}, new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{ring, new android.graphics.drawable.InsetDrawable(inner, dp(3))}));
         sel.addState(new int[0], new android.graphics.drawable.ColorDrawable(0));
         grid.setSelector(sel);
         grid.setDrawSelectorOnTop(true);
