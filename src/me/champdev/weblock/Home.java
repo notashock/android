@@ -481,7 +481,7 @@ public class Home extends Activity {
         }
         headShade = new View(this);
         int clear = BG & 0xFFFFFF;
-        headShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{clear | 0xF2000000, clear | 0xD9000000, clear}));
+        headShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{clear | 0xFF000000, clear | 0xFC000000, clear | 0xFA000000, clear | 0xF0000000, clear}));
         headShade.setAlpha(0f);
         root.addView(headShade, new FrameLayout.LayoutParams(-1, dp(100)));
         LinearLayout head = tabs() ? topBar() : ownBack() ? null : backBar(under);
@@ -508,7 +508,7 @@ public class Home extends Activity {
             foot.setLayoutParams(fl);
             if (head != null) head.setPadding(head.getPaddingLeft(), t + dp(4), head.getPaddingRight(), 0);
             android.view.ViewGroup.LayoutParams sl = headShade.getLayoutParams();
-            sl.height = t + dp(76);
+            sl.height = t + dp(68);
             headShade.setLayoutParams(sl);
             room(content, t + headRoom(), typing ? b + dp(12) : b + dp(NAV_ROOM));
             return in.consumeSystemWindowInsets();
