@@ -11,13 +11,15 @@ use crate::state::{AppState, SiteContext};
 use anant_core::engine::Verdict;
 use anant_core::sniffer::{Hit, Sniffer, HANDOFF_DELAY_MS};
 use serde::Deserialize;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use tokio::sync::mpsc;
 
 const LIMIT: Duration = Duration::from_secs(30);
 const LIMIT_SEARCH: Duration = Duration::from_secs(45);
+/// A site whose stream is being tested when its time is up gets this much longer.
+const TEST_EXTRA: Duration = Duration::from_secs(15);
 
 /// A title (or one page) on one site, as the site window would open it.
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -93,7 +95,15 @@ impl Drop for Close {
 /// closes the page.
 pub async fn find(app: &AppHandle, entry: &Entry) -> Result<Found, String> {
     let limit = if entry.ctx.search.is_empty() { LIMIT } else { LIMIT_SEARCH };
-    let r = tokio::time::timeout(limit, look(app, entry)).await.unwrap_or_else(|_| Err("no video in time".into()));
+    let testing = AtomicBool::new(false);
+    let r = {
+        let mut search = std::pin::pin!(look(app, entry, &testing));
+        let mut r = tokio::time::timeout(limit, &mut search).await;
+        if r.is_err() && testing.load(Ordering::Relaxed) {
+            r = tokio::time::timeout(TEST_EXTRA, &mut search).await;
+        }
+        r.unwrap_or_else(|_| Err("no video in time".into()))
+    };
     match &r {
         Ok(f) => log::info!("finder {}: {} after {:.1} s", entry.ctx.site, f.hit.url, f.took.as_secs_f32()),
         Err(e) => log::info!("finder {}: {e}", entry.ctx.site),
@@ -101,7 +111,7 @@ pub async fn find(app: &AppHandle, entry: &Entry) -> Result<Found, String> {
     r
 }
 
-async fn look(app: &AppHandle, entry: &Entry) -> Result<Found, String> {
+async fn look(app: &AppHandle, entry: &Entry, testing: &AtomicBool) -> Result<Found, String> {
     let state = app.state::<AppState>();
     let started = Instant::now();
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -123,7 +133,9 @@ async fn look(app: &AppHandle, entry: &Entry) -> Result<Found, String> {
             Event::Stream => {
                 tokio::time::sleep(Duration::from_millis(HANDOFF_DELAY_MS)).await;
                 while let Some(hit) = with(&state, id, |p| p.sniffer.found()).flatten() {
+                    testing.store(true, Ordering::Relaxed);
                     let t = crate::probe::test(&state, &hit.url, &hit.headers, hit.dash).await;
+                    testing.store(false, Ordering::Relaxed);
                     if t.verdict != Verdict::Dead {
                         return with(&state, id, |p| Found { ctx: p.ctx.clone(), subs: subs_of(&p.sniffer), hit, took: started.elapsed(), at: Instant::now() })
                             .ok_or_else(|| "closed".into());

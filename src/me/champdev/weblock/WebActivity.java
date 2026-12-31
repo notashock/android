@@ -689,6 +689,12 @@ public class WebActivity extends Activity {
         if (!resumed || isFinishing()) return;
         Sniffer.Hit hit = sniffer.best();
         if (!drives()) { hideOpening(); return; }   // the site's own player keeps it, and no AnantPlayer button
+        // its server is known to refuse AnantPlayer: another site may not, so the race goes on, and this page's own player is what is left after it
+        if (hit != null && pageOnly(hit.url) && !raceOver && racing() && Resolver.roomForTwo() && (runner != null || spare != null || hasRunner(show.id))) {
+            App.main.removeCallbacks(joinRace);
+            joinRace();
+            return;
+        }
         if (hit != null && pageOnly(hit.url) || String.valueOf(web.getUrl()).equals(backAt)) { attemptWorked(); hideOpening(); web.evaluateJavascript(CHIP, null); return; }
         if (holdForEpisode) return;   // picking the episode on the page: its stream comes next
         if (test(hit)) return;
@@ -1352,6 +1358,7 @@ public class WebActivity extends Activity {
     void checkAttempt() {
         if (attemptDone || isFinishing()) return;
         long now = SystemClock.uptimeMillis();
+        if (testing != null && now < attemptDeadline + Race.TEST_MS) { App.main.postDelayed(attemptCheck, 1000); return; }   // its stream is being tested
         if (now < attemptDeadline) { App.main.postDelayed(attemptCheck, attemptDeadline - now); return; }
         siteFailed();
     }

@@ -64,7 +64,8 @@ final class Resolver {
     final String siteUrl;
     WebView web;
     Sniffer sniffer;
-    boolean over, waitEpisode, played;
+    boolean over, waitEpisode, extended;
+    int tests;   // running now
     volatile String query, pick;
     int[] press;
     int loads;
@@ -136,7 +137,13 @@ final class Resolver {
         web.loadUrl(url);
     }
 
-    final Runnable limit = () -> fail("no video in time");
+    // A stream that is being tested when the time is up gets to finish its test
+    final Runnable limit = new Runnable() {
+        @Override public void run() {
+            if (tests > 0 && !extended) { extended = true; App.main.postDelayed(this, Race.TEST_MS); }
+            else fail("no video in time");
+        }
+    };
 
     void fail(String why) {
         if (over) return;
@@ -172,10 +179,12 @@ final class Resolver {
         f.pageUrl = String.valueOf(web.getUrl());
         f.pageTitle = String.valueOf(web.getTitle());
         f.headers = WebActivity.streamHeaders(hit, web.getSettings().getUserAgentString(), web.getUrl());
+        tests++;
         App.io.execute(() -> {
             Probe.Result r = Probe.test(Net.probe(f.headers), hit.url, hit.dash, hit.progressive);
             android.util.Log.i("resolver", from.getStringExtra("site") + " " + r + " " + hit.url);
             App.main.post(() -> {
+                tests--;
                 if (over) return;
                 if (r.verdict == Probe.Verdict.DEAD) {   // the page may try another server by itself
                     sniffer.drop(hit.url);
