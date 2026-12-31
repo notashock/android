@@ -20,10 +20,10 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: actions/setup-go@v5
+      # Rust comes with the runner
+      - uses: Swatinem/rust-cache@v2
         with:
-          go-version-file: warp/go.mod
-          cache-dependency-path: warp/go.sum
+          workspaces: warp-rs
 
       # The runner already has an Android SDK; make sure the pieces build.sh uses are there
       - name: Android SDK
@@ -33,7 +33,7 @@ jobs:
           "$SDKM" "platforms;android-34" "build-tools;35.0.0" > /dev/null
 
       - name: Build the WARP helper
-        run: warp/build.sh
+        run: warp-rs/build.sh
 
       # With the key stored as secrets the APKs are signed with the project key; without them (forks, pull requests)
       # build.sh makes a throw-away key, fine for checking that it builds
@@ -61,3 +61,79 @@ jobs:
           name: apks
           path: AnantPlay-*.apk
           if-no-files-found: error
+
+      # Turns the line numbers in a stack trace back into the source's
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mapping
+          path: build/mapping.txt
+
+  helper:
+    name: WARP helper
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: warp-rs
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: warp/go.mod
+          cache-dependency-path: warp/go.sum
+      - name: Unit tests
+        run: cargo test --locked
+        working-directory: warp-rs
+      - run: cargo build --release --locked --bin warp --example peer
+        working-directory: warp-rs
+      - name: Against another WireGuard implementation (wireguard-go)
+        run: WARP_PEER="$PWD/../warp-rs/target/release/examples/peer" go test -count=1 -run Peer -v .
+        working-directory: warp
+      # Cloudflare limits sign-ups per address, and many jobs share this one: a warning, not a failure
+      - name: Against the real WARP
+        run: |
+          mkdir state
+          warp-rs/target/release/warp state > warp.log &
+          for _ in $(seq 90); do grep -qE "^(READY|FAIL)" warp.log && break; sleep 1; done
+          cat warp.log
+          PORT=$(sed -n 's/^READY //p' warp.log)
+          [ -n "$PORT" ] || { echo "::warning::no WARP tunnel from this machine: $(tail -1 warp.log)"; exit 0; }
+          export https_proxy=http://127.0.0.1:$PORT http_proxy=http://127.0.0.1:$PORT
+          curl -sS --max-time 20 https://www.cloudflare.com/cdn-cgi/trace | grep warp=on
+          curl -sS --max-time 20 http://www.cloudflare.com/cdn-cgi/trace | grep -E "warp=|301" || true
+          curl -sS --max-time 60 -o /dev/null -w '%{size_download} bytes, %{speed_download} bytes/s\n' 'https://speed.cloudflare.com/__down?bytes=50000000'
+
+  emulator:
+    name: Emulator
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: warp-rs
+      - name: Android SDK, emulator, ffmpeg
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          (sudo apt-get update && sudo apt-get install -y ffmpeg) > /dev/null 2>&1 &
+          "$SDKM" "platforms;android-34" "build-tools;35.0.0" platform-tools emulator "system-images;android-34;google_apis;x86_64" > /dev/null
+          wait
+      - name: Build the test app
+        run: TEST_X86=1 warp-rs/build.sh && TEST_EXPORT=1 ./build.sh
+      - name: Test
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n test -k "system-images;android-34;google_apis;x86_64" -d pixel_6
+          emulator -avd test -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
+          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          scripts/emulator-test.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator
+          path: emulator-out

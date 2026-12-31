@@ -2,6 +2,12 @@
 
 Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes.
 
+## 2.35.0
+
+### 📦 Smaller
+- **The app is a third of its size**: 4.2 MB instead of 12.6 MB. The WARP helper is rewritten in Rust (1.4 MB instead of 7.8 MB, both processor types together), and the build leaves out library code the app never uses.
+- Your WARP account and settings are kept.
+
 ## 2.34.1
 
 ### 🐞 Fixed

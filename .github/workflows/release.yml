@@ -19,11 +19,6 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: warp/go.mod
-          cache-dependency-path: warp/go.sum
-
       - name: Android SDK
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -31,7 +26,7 @@ jobs:
           "$SDKM" "platforms;android-34" "build-tools;35.0.0" > /dev/null
 
       - name: Build the WARP helper
-        run: warp/build.sh
+        run: warp-rs/build.sh
 
       # A release is never signed with a throw-away key: stop if the secrets are missing
       - name: Signing key

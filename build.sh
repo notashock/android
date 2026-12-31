@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds AnantPlay-TV-v<version>.apk and AnantPlay-Android-v<version>.apk with plain SDK tools (no Gradle).
-# Needs: an Android SDK (platform 34 + build-tools), a JDK 17+, and the WARP helper built once with warp/build.sh (needs Go).
+# Needs: an Android SDK (platform 34 + build-tools), a JDK 17+, and the WARP helper built once with warp-rs/build.sh (needs Rust).
 # Env: ANDROID_HOME, VERSION_NAME, VERSION_CODE, TEST_EXPORT=1 (emulator test build), DEBUG_TV=1 (TV build with web inspection, for a real TV).
 # TV: Android TV launcher + banner, remote navigation with the cursor on by default.  Android: phone/tablet launcher, touch.
 set -e
@@ -26,11 +26,14 @@ fi
 $BT/aapt2 compile --dir res -o build/res.zip
 # Link once to generate R.java for the compiler, then once per flavor for the real packages
 mkdir -p build/flavor-tv && echo tv > build/flavor-tv/flavor
-$BT/aapt2 link -o build/r.apk -I "$JAR" --manifest AndroidManifest.xml build/res.zip -A assets -A build/flavor-tv --java build \
+$BT/aapt2 link -o build/r.apk -I "$JAR" --manifest AndroidManifest.xml build/res.zip -A assets -A build/flavor-tv --java build --proguard build/manifest.pro \
   --min-sdk-version 26 --target-sdk-version 34 $VERSION
 javac -encoding UTF-8 -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$JAR:$BT/core-lambda-stubs.jar" -classpath "$LIBS" \
   -d build/classes $(find src build/me -name '*.java')
-$BT/d8 --lib "$JAR" --min-api 26 --output build $(find build/classes -name '*.class') $(ls libs/*.jar)
+# R8 packs only the code the app can reach (d8 packed every library whole); it comes with the build-tools, inside d8.jar.
+# build/mapping.txt turns the line numbers of a stack trace back into the source's (retrace, in the SDK's command-line tools).
+java -cp "$BT/lib/d8.jar" com.android.tools.r8.R8 --release --lib "$JAR" --min-api 26 --pg-conf r8.pro --pg-conf build/manifest.pro \
+  --pg-map-output build/mapping.txt --output build $(find build/classes -name '*.class') $(ls libs/*.jar)
 mkdir -p build/lib && cp -R jni/* build/lib/
 
 pack() { # $1 = tv | android, $2 = manifest, $3 = output name

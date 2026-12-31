@@ -72,7 +72,7 @@ Every APK is built from this repository by GitHub Actions; check yours against `
 ## Build
 
 ```sh
-warp/build.sh   # WARP helper (Go, Android NDK)
+warp-rs/build.sh   # WARP helper (Rust, Android NDK)
 ./build.sh      # Android SDK 34, JDK 17+
 ```
 
