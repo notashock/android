@@ -20,6 +20,8 @@ use tokio::sync::Notify;
 
 #[derive(Default)]
 pub struct Race {
+    /// The site the race began with.
+    first: Option<Entry>,
     /// The sites not tried yet, best first.
     line: VecDeque<Entry>,
     tried: usize,
@@ -58,7 +60,7 @@ pub fn start(app: &AppHandle, line: Vec<Entry>) -> Result<(), String> {
     let c = &first.ctx;
     {
         let mut r = state.race.lock();
-        *r = Race { line: if races { line } else { VecDeque::new() }, tried: 1, what: (c.id.clone(), c.season, c.episode), running: races, ..Default::default() };
+        *r = Race { first: Some(first.clone()), line: if races { line } else { VecDeque::new() }, tried: 1, what: (c.id.clone(), c.season, c.episode), running: races, ..Default::default() };
         if races {
             let delay = race_delay(state.ranker.lock().usual_ms(&c.key));
             r.task = Some(tauri::async_runtime::spawn(run(app.clone(), delay, r.nudge.clone(), c.site.clone())));
@@ -115,6 +117,13 @@ fn win(app: &AppHandle, f: Found) {
         if !r.running { return; }
         r.running = false;
         r.won = true;
+        if !r.gone {
+            // only slower: first in line should that stream break off
+            if let Some(first) = r.first.take() {
+                r.line.push_front(first);
+                r.tried -= 1;
+            }
+        }
         r.warm = None;
         r.task = None;
     }

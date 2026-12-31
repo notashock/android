@@ -1461,6 +1461,10 @@ public class WebActivity extends Activity {
         attemptDone = true;
         App.main.removeCallbacks(attemptCheck);
         stopRace();
+        if (!gone) {   // only slower: first in line should that stream break off
+            nextSites.add(0, new Intent(getIntent()));
+            triedSites--;
+        }
         servers.clear();   // this page's lists are not that stream's
         qualities.clear();
         audios.clear();
