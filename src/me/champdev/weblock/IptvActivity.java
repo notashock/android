@@ -190,7 +190,7 @@ public class IptvActivity extends Home {
         java.util.Map<String, Integer> n = new java.util.HashMap<>();
         java.util.List<String> cats = counts(true, n), langs = counts(false, n);
         if (cats.size() < 2 && langs.size() < 2) return;
-        LinearLayout row = row(filters);
+        LinearLayout line = filterLine(filters), row = (LinearLayout) line.getTag();
         if (langs.size() > 1) {
             langs.add(0, "");
             List<String> names = new ArrayList<>(langs);
@@ -206,7 +206,7 @@ public class IptvActivity extends Home {
                     pinState();
                     filter(query);
                 }));
-            row.addView(f[0]);
+            line.addView(f[0], 0);
         }
         if (cats.size() < 2) return;
         cats.add(0, "");
@@ -217,14 +217,14 @@ public class IptvActivity extends Home {
             many.add(n.getOrDefault("c:" + c, 0));
         }
         List<TextView> inRow = new ArrayList<>();
-        if (cats.size() > 8) row.addView(facet(App.t(R.string.filter_category), R.drawable.ic_grid, false, v ->
+        if (cats.size() > 8) line.addView(facet(App.t(R.string.filter_category), R.drawable.ic_grid, false, v ->
             pickFrom(App.t(R.string.filter_category), names, many, cats.indexOf(category), i -> {
                 category = cats.get(i);
                 filter(query);
                 chips();   // one from further down the list gets a chip of its own
                 android.view.View on = filters.findViewWithTag("on");
                 if (App.tv && on != null) on.post(on::requestFocus);
-            })));
+            })), line.getChildCount() - 1);
         if (cats.contains(category) && !quick.contains(category)) quick.add(1, category);   // picked further down the list: right after All
         for (String v : quick) {
             TextView c = chip(x -> {

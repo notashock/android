@@ -1513,7 +1513,8 @@ public class Home extends Activity {
         holder.setClipChildren(false);
         holder.setClipToPadding(false);
         holder.setPadding(0, u(10, 6), 0, 0);
-        LinearLayout chips = row(holder);
+        LinearLayout line = filterLine(holder), chips = (LinearLayout) line.getTag();
+        int at = 0;
         if (!own.isEmpty()) {
             own.add(0, "");
             List<String> shown = new ArrayList<>(own);
@@ -1526,10 +1527,10 @@ public class Home extends Activity {
                     build();
                 }));
             keepRemote(c, "l:");
-            chips.addView(c);
+            line.addView(c, at++);
         }
         java.util.function.IntConsumer pick = i -> { genres.put(tab, all.get(i)); focusGenre = "g:" + all.get(i); build(); };
-        chips.addView(facet(App.t(R.string.filter_genre), R.drawable.ic_grid, false, v -> pickFrom(App.t(R.string.filter_genre), names, null, all.indexOf(picked), pick)));
+        line.addView(facet(App.t(R.string.filter_genre), R.drawable.ic_grid, false, v -> pickFrom(App.t(R.string.filter_genre), names, null, all.indexOf(picked), pick)), at);
         for (int i = 0; i < all.size(); i++) {
             final int n = i;
             TextView c = chip(v -> pick.accept(n));
@@ -3418,17 +3419,40 @@ public class Home extends Activity {
         ((LinearLayout.LayoutParams) c.getLayoutParams()).rightMargin = u(4, 2);
     }
 
+    /** One line of filters: its buttons (add them in front) stay put, and the chips beside them, a row that is the line's tag, scroll. */
+    LinearLayout filterLine(LinearLayout parent) {
+        LinearLayout line = new LinearLayout(this);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.setClipChildren(false);
+        LinearLayout chips = row(line);
+        HorizontalScrollView hs = (HorizontalScrollView) chips.getParent();
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+        lp.rightMargin = -slack;
+        hs.setLayoutParams(lp);
+        hs.setPadding(dp(4), 0, 0, 0);   // not zero: without a padding there is nothing to clip to
+        chips.setPadding(0, u(8, 3), slack, u(8, 3));
+        hs.setClipToPadding(true);   // the chips slide out of sight at the buttons, fading, and not over them
+        hs.setHorizontalFadingEdgeEnabled(true);
+        hs.setFadingEdgeLength(dp(20));
+        line.setTag(chips);
+        parent.addView(line, new LinearLayout.LayoutParams(-1, -2));
+        return line;
+    }
+
     /** A filter that opens its whole list (pickFrom): a button with an edge, so it does not read as one more choice. `on`: something is picked in it. */
     TextView facet(String label, int icon, boolean on, View.OnClickListener click) {
         TextView t = chip(click);
-        t.setText(label);
+        boolean bare = !App.tv && icon == R.drawable.ic_grid;   // "the whole list": its icon is enough on a narrow screen
+        t.setText(bare ? "" : label);
+        t.setContentDescription(bare ? label : null);
         android.graphics.drawable.Drawable d = getDrawable(icon).mutate();
         int size = u(18, 16);
         d.setBounds(0, 0, size, size);
         d.setTint(MUTED);
         boolean after = icon == R.drawable.ic_down;
         t.setCompoundDrawablesRelative(after ? null : d, null, after ? d : null, null);
-        t.setCompoundDrawablePadding(dp(7));
+        t.setCompoundDrawablePadding(bare ? 0 : dp(7));
+        t.setMinHeight(u(40, 36));
         faceted(t, on);
         focusable(t, dp(14));
         return t;
