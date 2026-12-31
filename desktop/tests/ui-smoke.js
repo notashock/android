@@ -6,14 +6,14 @@ const ROOT = path.join(__dirname, '..', 'ui');
 const srv = http.createServer((q, r) => { const f = path.join(ROOT, decodeURIComponent(q.url.split('?')[0]) === '/' ? 'index.html' : decodeURIComponent(q.url.split('?')[0]));
   fs.readFile(f, (e, d) => { if (e) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : 'text/html' }); r.end(d); }); }).listen(8765);
 const MOCK = `(() => {
-  const metas = n => ({ metas: Array.from({ length: n }, (_, i) => ({ id: 'tt' + i, type: 'movie', name: 'Movie ' + i, releaseInfo: '2020', poster: '', description: 'x' })) });
+  const metas = n => ({ metas: Array.from({ length: n }, (_, i) => ({ id: 'tt' + i, type: 'movie', name: 'Movie ' + i, releaseInfo: '2020', poster: '', background: '/none.jpg', description: 'x' })) });
   const series = { meta: { id: 'tt1', type: 'series', name: 'Show', releaseInfo: '2019', videos: [1,2,3,4,5,6,7,8,9,10,11,12].flatMap(s => [1,2].map(e => ({ season: s, episode: e, name: 'Ep' + e }))) } };
   const sites = { rows: [{ cat: 'Movies', sites: Array.from({ length: 20 }, (_, i) => ({ key: 's' + i, name: 'Site ' + i, url: 'https://s' + i + '.test', links: [], tags: ['HD'], pick: 0 })) }] };
   const channels = Array.from({ length: 60 }, (_, i) => ({ name: 'Ch ' + i, url: 'u' + i, groups: ['Group ' + (i % 25)], languages: ['Lang ' + (i % 30)], country: 'IN' }));
   const R = { prefs_get: {}, warp_status: 0, sites, site_scores: {}, history_list: [], iptv: { channels }, sources_view: { indexes: [], default_index: 'x' }, downloads_list: [], downloads_folder: 'C:/x', app_info: { version: '0.2.0', dataDir: 'C:/d', adblockHosts: 1000 }, events: [] };
   window.__calls = [];
   window.__TAURI__ = {
-    core: { invoke: async (c, a) => { __calls.push(c); if (c === 'http') { const u = a.req.url; return { status: 200, text: JSON.stringify(u.includes('/meta/') ? series : metas(30)) }; } return c in R ? R[c] : null; } },
+    core: { invoke: async (c, a) => { __calls.push(c); if (c === 'http') { const u = a.req.url; if (window.__fail) throw 'offline'; const q = (u.match(/search=(\\w+)/) || [])[1]; if (window.__slow) await new Promise(r => setTimeout(r, 1200)); const m = metas(30); if (q) m.metas.forEach((x, i) => { x.name = 'Movie ' + q + ' ' + i; }); return { status: 200, text: JSON.stringify(u.includes('/meta/') ? series : m) }; } return c in R ? R[c] : null; } },
     event: { listen: async () => () => {} }, opener: {}, dialog: {},
     window: { getCurrentWindow: () => ({ minimize(){}, toggleMaximize(){}, close(){}, isMaximized: async () => true, onResized: async () => {}, startDragging(){}, onFocusChanged: async () => {}, onResized: async () => {}, isFocused: async () => true, outerPosition: async()=>({}), innerSize: async()=>({}) }), PhysicalPosition: function(){} },
   };
@@ -41,7 +41,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
   ok(await p.$$eval('.chips .chip', c => c.length) === 12, 'season chips present');
   await p.click('.chip >> text=Season 3'); ok(await p.$eval('.chip.on', c => c.textContent) === 'Season 3', 'season chip selects');
   await p.click('#tb-back'); await p.waitForSelector('.poster');
-  await p.waitForTimeout(100);
+  await p.waitForTimeout(300);
   const after = await p.$eval('#main', m => m.scrollTop); ok(Math.abs(after - before) < 5, `scroll restored on back (${before} -> ${after})`);
   ok(await back(), 'Back disabled again at home');
   // movies genre chips: chip doesn't add history, nudge works, wheel scrolls sideways
@@ -49,7 +49,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
   await p.click('.chip >> text=Horror'); await p.waitForSelector('.chip.on >> text=Horror');
   await p.waitForTimeout(800); ok(await p.$eval('.chips', c => { const on = c.querySelector('.chip.on'); return on.offsetLeft >= c.scrollLeft && on.offsetLeft + on.offsetWidth <= c.scrollLeft + c.clientWidth; }), 'picked chip visible after redraw');
   await p.screenshot({ path: path.join(require('os').tmpdir(), 'anantplay-movies.png') });
-  await p.click('#tb-back'); await p.waitForSelector('.hero, .poster'); ok(await p.$eval('.nav.on', n => n.dataset.route) === 'home', 'Back from Movies (after chip) returns Home in one step');
+  await p.click('#tb-back'); await p.waitForSelector('.hero'); ok(await p.$eval('.nav.on', n => n.dataset.route) === 'home', 'Back from Movies (after chip) returns Home in one step');
   await p.click('.nav[data-route=movies]'); await p.waitForSelector('.chips .chip');
   const chips = await p.$('.scroller.for-chips');
   await chips.hover(); await p.waitForTimeout(250);
@@ -88,6 +88,30 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
   await p.evaluate(() => { const m = document.getElementById('modal'); m.innerHTML = '<div class=box>x</div>'; m.classList.add('on'); });
   await p.keyboard.press('Escape'); await p.waitForTimeout(150);
   ok(!(await p.$eval('#modal', m => m.classList.contains('on'))) && await p.$eval('.nav.on', n => n.dataset.route) === 'movies', 'Esc with a dialog closes only the dialog');
+  // a card is a button: Enter opens it, the arrows go to its neighbours, and a dialog keeps the focus and gives it back
+  await p.locator('.poster').first().focus(); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(100);
+  ok(await p.evaluate(() => document.activeElement === document.querySelectorAll('.poster')[1]), 'Right moves to the next poster');
+  await p.keyboard.press('Enter'); await p.waitForSelector('.title-page .btn.primary'); ok(true, 'Enter opens the focused poster');
+  await p.click('.btn >> text=Other sites'); await p.waitForTimeout(150);
+  for (let i = 0; i < 60; i++) await p.keyboard.press('Tab');
+  ok(await p.evaluate(() => document.querySelector('#modal').contains(document.activeElement)), 'Tab stays inside an open dialog');
+  await p.keyboard.press('Escape'); ok(await p.evaluate(() => /Other sites/.test(document.activeElement.textContent)), 'closing a dialog returns the focus');
+  // search: a slow answer to an older text must not replace the newer one; what was found is remembered
+  await p.keyboard.press('Control+f'); await p.waitForSelector('.search-box input');
+  await p.evaluate(() => { window.__slow = true; }); await p.fill('.search-box input', 'slow'); await p.waitForTimeout(400);
+  await p.evaluate(() => { window.__slow = false; }); await p.fill('.search-box input', 'fast'); await p.waitForTimeout(1500);
+  ok(await p.$eval('.results .name', n => n.textContent) === 'Movie fast 0', 'the newest search wins');
+  await p.fill('.search-box input', ''); await p.waitForTimeout(400); ok(await p.$$eval('.results .chip', c => c[0]?.textContent) === 'fast', 'recent searches are kept');
+  // the catalog is down: the page says so and Try again brings it back
+  await p.evaluate(() => { window.__fail = true; }); await p.click('.nav[data-route=tv]'); await p.waitForSelector('.chips .chip');
+  await p.click('.chip >> text=War'); await p.waitForSelector('.empty'); ok(await p.$$eval('.poster', x => x.length) === 0, 'offline: a message, no endless placeholders');
+  await p.evaluate(() => { window.__fail = false; }); await p.click('.empty .btn.primary'); await p.waitForSelector('.poster:not(.wait)'); ok(true, 'Try again loads the list');
+  // settings: one section at a time, switches save, glass can be turned off
+  await p.click('.nav[data-route=settings]'); await p.click('.tabs >> text=Appearance');
+  await p.selectOption('.settings select', 'on'); await p.waitForTimeout(100);
+  ok(await p.evaluate(() => document.documentElement.classList.contains('liquid') && /url/.test(getComputedStyle(document.querySelector('#side')).backdropFilter)), 'Liquid glass On bends the backdrop');
+  await p.selectOption('.settings select', 'off'); await p.waitForTimeout(100);
+  ok(await p.evaluate(() => getComputedStyle(document.querySelector('#side')).backdropFilter) === 'none', 'Liquid glass Off is a plain panel');
   // narrow window
   await p.setViewportSize({ width: 900, height: 600 }); await p.click('.nav[data-route=movies]'); await p.waitForSelector('.chips .chip'); await p.screenshot({ path: path.join(require('os').tmpdir(), 'anantplay-narrow.png') });
   ok(errs.length === 0, 'no page errors ' + errs.join(' | '));

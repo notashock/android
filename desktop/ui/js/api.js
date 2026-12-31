@@ -46,28 +46,60 @@ export function toast(text, ms = 3500) {
   toastTimer = setTimeout(() => t.classList.remove('on'), ms);
 }
 
-/** A dialog. `body` is a node; `buttons` = [{label, primary, onclick (return false to keep open)}]. */
-export function modal(title, body, buttons = [{ label: 'OK', primary: true }]) {
+/** A dialog. `body` is a node; `buttons` = [{label, primary, danger, onclick (return false to keep open)}]. `onclose` runs
+ * however it is closed (a button, Esc, a click outside). The focus stays inside while it is open and returns after. */
+let opener = null, closed = null;
+export function modal(title, body, buttons = [{ label: 'OK', primary: true }], onclose = null) {
   const m = $('#modal');
-  const box = h('div', { class: 'box' }, h('h3', {}, title), body,
+  if (m.classList.contains('on')) closeModal();
+  opener = document.activeElement;
+  closed = onclose;
+  const box = h('div', { class: 'box glass', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: -1 }, h('h3', {}, title), h('div', { class: 'body' }, body),
     h('div', { class: 'actions' }, buttons.map(b => h('button', {
-      class: 'btn' + (b.primary ? ' primary' : ''),
-      onclick: async () => { if ((await b.onclick?.()) !== false) closeModal(); },
+      class: 'btn' + (b.primary ? ' primary' : '') + (b.danger ? ' danger' : ''),
+      onclick: async e => {
+        e.currentTarget.disabled = true;   // a slow answer (adding a playlist) must not be asked for twice
+        const btn = e.currentTarget;
+        try { if ((await b.onclick?.()) !== false && box.isConnected) closeModal(); } finally { btn.disabled = false; }
+      },
     }, b.label))));
   m.replaceChildren(box);
   m.classList.add('on');
-  m.onclick = e => { if (e.target === m) closeModal(); };
-  setTimeout(() => box.querySelector('input')?.focus(), 50);
+  m.onmousedown = e => { if (e.target === m) closeModal(); };
+  m.onkeydown = e => {
+    if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); box.querySelector('.btn.primary')?.click(); }
+    if (e.key !== 'Tab') return;
+    const all = [...box.querySelectorAll('button, input, select, [tabindex="0"]')].filter(x => !x.disabled && x.offsetParent);
+    if (!all.length) return;
+    const edge = e.shiftKey ? all[0] : all[all.length - 1];
+    if (document.activeElement === edge || !box.contains(document.activeElement)) { e.preventDefault(); (e.shiftKey ? all[all.length - 1] : all[0]).focus(); }
+  };
+  setTimeout(() => { if (box.isConnected && !box.contains(document.activeElement)) (box.querySelector('input') || box).focus(); }, 30);
   return box;
 }
-export function closeModal() { $('#modal').classList.remove('on'); }
+export function closeModal() {
+  $('#modal').classList.remove('on');
+  const f = closed, o = opener;
+  closed = opener = null;
+  if (o?.isConnected) o.focus({ preventScroll: true });
+  f?.();
+}
+
+/** A yes/no question in the app's own dialog. Resolves true only for the button named `yes`. */
+export function ask(title, text, yes, danger = true) {
+  return new Promise(done => {
+    let ok = false;
+    modal(title, h('p', {}, text), [{ label: 'Cancel' }, { label: yes, primary: !danger, danger, onclick: () => { ok = true; } }], () => done(ok));
+  });
+}
 
 export function ago(sec) {
   const d = Date.now() / 1000 - sec;
+  const n = (v, unit) => `${v} ${unit}${v === 1 ? '' : 's'} ago`;
   if (d < 90) return 'just now';
-  if (d < 3600) return `${Math.round(d / 60)} minutes ago`;
-  if (d < 86400) return `${Math.round(d / 3600)} hours ago`;
-  return `${Math.round(d / 86400)} days ago`;
+  if (d < 3570) return n(Math.round(d / 60), 'minute');
+  if (d < 84600) return n(Math.round(d / 3600), 'hour');
+  return n(Math.round(d / 86400), 'day');
 }
 
 export const favicon = url => {

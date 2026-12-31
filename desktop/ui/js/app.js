@@ -1,26 +1,12 @@
 // AnantPlay for Windows: the screens (port of Home.java, TitleActivity, SearchActivity, IptvActivity, SourcesActivity,
 // DownloadsActivity). One page, a sidebar like the TV app, and a router that redraws #main.
-import { invoke, listen, loadPrefs, pref, setPref, h, $, toast, modal, closeModal, ago, favicon, region, openExternal } from './api.js';
+import { invoke, listen, loadPrefs, pref, setPref, h, $, toast, modal, closeModal, ask, ago, favicon, region, openExternal } from './api.js';
+import { icon } from './icons.js';
+import * as glass from './glass.js';
 import * as cat from './catalog.js';
 import * as watch from './watch.js';
 import * as sync from './sync.js';
 import * as stalker from './stalker.js';
-
-const ICON = {
-  search: 'M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14',
-  home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
-  movies: 'M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4z',
-  tv: 'M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2m0 14H3V5h18z',
-  sports: 'M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94A5.01 5.01 0 0 0 11 15.9V19H7v2h10v-2h-4v-3.1a5.01 5.01 0 0 0 3.61-2.96C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2M5 8V7h2v3.82C5.84 10.4 5 9.3 5 8m14 0c0 1.3-.84 2.4-2 2.82V7h2z',
-  anime: 'M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25z',
-  iptv: 'M7.76 16.24C6.67 15.16 6 13.66 6 12s.67-3.16 1.76-4.24l1.42 1.42C8.45 9.9 8 10.9 8 12s.45 2.1 1.17 2.83zm8.48 0C17.33 15.16 18 13.66 18 12s-.67-3.16-1.76-4.24l-1.42 1.42C15.55 9.9 16 10.9 16 12s-.45 2.1-1.17 2.83zM12 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2m8 2c0 2.21-.9 4.21-2.35 5.65l1.42 1.42C20.88 17.26 22 14.76 22 12s-1.12-5.26-2.93-7.07l-1.42 1.42A7.94 7.94 0 0 1 20 12M6.35 6.35 4.93 4.93C3.12 6.74 2 9.24 2 12s1.12 5.26 2.93 7.07l1.42-1.42C4.9 16.21 4 14.21 4 12s.9-4.21 2.35-5.65',
-  shield: 'M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5zm-2 16-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9z',
-  settings: 'M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6',
-  download: 'M5 20h14v-2H5zM19 9h-4V3H9v6H5l7 7z',
-  play: 'M8 5v14l11-7z',
-  heart: 'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54z',
-};
-const svg = (name, cls = '') => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); if (cls) s.setAttribute('class', cls); s.innerHTML = `<path d="${ICON[name]}"/>`; return s; };
 
 const main = () => $('#main');
 let route = { name: 'home', arg: null };
@@ -34,9 +20,9 @@ const stack = [];
 const sameRoute = (a, b) => a.name === b.name && JSON.stringify(a.arg ?? null) === JSON.stringify(b.arg ?? null);
 let drawing = 0;
 
-export async function go(name, arg, { back = false, refreshOnly = false, scroll = 0 } = {}) {
+export async function go(name, arg, { back = false, refreshOnly = false, scroll = 0, still = false } = {}) {
   if (refreshOnly) {
-    if (['home', 'title', 'downloads'].includes(route.name)) return go(route.name, route.arg, { back: true, scroll: main().scrollTop });
+    if (['home', 'title', 'downloads'].includes(route.name)) return go(route.name, route.arg, { back: true, scroll: main().scrollTop, still: true });
     return;
   }
   const next = { name, arg };
@@ -45,16 +31,33 @@ export async function go(name, arg, { back = false, refreshOnly = false, scroll 
     if (stack.length > 50) stack.shift();
   }
   route = next;
-  document.querySelectorAll('.nav[data-route]').forEach(b => b.classList.toggle('on', b.dataset.route === name));
+  document.querySelectorAll('.nav[data-route]').forEach(b => { const on = b.dataset.route === name; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
   window.dispatchEvent(new CustomEvent('ap-nav', { detail: { canBack: stack.length > 0 } }));
   const m = main();
   const n = ++drawing;
-  m.replaceChildren(h('div', { class: 'spinner' }));
   m.style.scrollBehavior = 'auto';
-  m.scrollTop = 0;
-  try { await (VIEWS[name] || VIEWS.home)(arg); }
-  catch (e) { console.error(e); m.replaceChildren(h('div', { class: 'empty' }, 'Something went wrong: ' + e)); }
-  if (n === drawing && scroll) m.scrollTop = scroll;
+  if (!still) {   // the same page drawn again (a video closed, a chip picked) neither flashes empty nor slides in
+    m.replaceChildren();
+    m.scrollTop = 0;
+    m.classList.remove('enter');
+    void m.offsetWidth;
+    m.classList.add('enter');
+    setTimeout(() => m.classList.remove('enter'), 400);
+  }
+  // Each screen draws into its own fragment-like `page` and asks `page.live()` before it adds something late, so an answer that
+  // arrives after you moved on cannot land on the next screen.
+  const page = {
+    live: () => n === drawing,
+    clear: () => page.live() && m.replaceChildren(),
+    add: (...kids) => page.live() && m.append(...kids.flat().filter(Boolean)),
+  };
+  try { await (VIEWS[name] || VIEWS.home)(page, arg); }
+  catch (e) {
+    console.error(e);
+    page.clear();
+    page.add(notice('wifi', 'This page did not load', String(e), h('button', { class: 'btn primary', onclick: () => go(name, arg, { back: true }) }, 'Try again')));
+  }
+  if (page.live() && scroll) m.scrollTop = scroll;
   m.style.scrollBehavior = '';
 }
 export function goBack() {
@@ -72,8 +75,8 @@ function scroller(el) {
   el.__scroller = true;
   const wrap = h('div', { class: 'scroller' + (el.classList.contains('chips') ? ' for-chips' : '') });
   el.replaceWith(wrap);
-  const left = h('button', { class: 'nudge left', title: 'Scroll left', tabindex: -1, onclick: () => el.scrollBy({ left: -el.clientWidth * 0.8, behavior: 'smooth' }) }, '‹');
-  const right = h('button', { class: 'nudge right', title: 'Scroll right', tabindex: -1, onclick: () => el.scrollBy({ left: el.clientWidth * 0.8, behavior: 'smooth' }) }, '›');
+  const left = h('button', { class: 'nudge left', title: 'Scroll left', 'aria-label': 'Scroll left', tabindex: -1, onclick: () => el.scrollBy({ left: -el.clientWidth * 0.8, behavior: 'smooth' }) }, icon('left'));
+  const right = h('button', { class: 'nudge right', title: 'Scroll right', 'aria-label': 'Scroll right', tabindex: -1, onclick: () => el.scrollBy({ left: el.clientWidth * 0.8, behavior: 'smooth' }) }, icon('right'));
   wrap.append(el, left, right);
   const update = () => {
     const max = el.scrollWidth - el.clientWidth;
@@ -89,7 +92,7 @@ function scroller(el) {
     el.scrollLeft += e.deltaY;
   }, { passive: false });
   const on = el.querySelector('.chip.on');   // a redrawn chip row opens on the picked chip, not at the start
-  if (on && on.offsetLeft + on.offsetWidth > el.clientWidth) {
+  if (on && on.offsetLeft + on.offsetWidth > el.clientWidth - 90) {
     el.style.scrollBehavior = 'auto';
     el.scrollLeft = on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2;
     el.style.scrollBehavior = '';
@@ -103,44 +106,70 @@ new MutationObserver(() => document.querySelectorAll('#main .row, #main .chips')
 
 // ---------------------------------------------------------------- cards
 
+/** Attributes of anything that is pressed: reached with Tab and the arrows, pressed with Enter or Space (see start), named for a screen reader. */
+const press = (onclick, label) => ({ tabindex: 0, role: 'button', 'aria-label': label, onclick });
+
+/** A picture that fades in once it is here; until then (or when it never comes) the first letter of `name` stands there. */
+function pic(cls, url, name, ...kids) {
+  return h('div', { class: 'pic ' + cls }, h('div', { class: 'letter' }, (name || '?')[0].toUpperCase()),
+    url ? h('img', { src: url, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false', onload: e => e.target.classList.add('in'), onerror: e => e.target.remove() }) : null, ...kids);
+}
+/** A small square with a site's icon or a channel's logo, or its initial. */
+function badge(url, name) {
+  const box = h('div', { class: 'ico' });
+  const letter = (name || '?')[0].toUpperCase();
+  box.append(url ? h('img', { src: url, alt: '', loading: 'lazy', onerror: () => box.replaceChildren(letter) }) : letter);
+  return box;
+}
+
 function posterCard(t) {
-  return h('div', { class: 'poster', tabindex: 0, onclick: () => go('title', t), onkeydown: e => e.key === 'Enter' && go('title', t) },
-    h('div', { class: 'img', style: { backgroundImage: t.poster ? `url("${t.poster}")` : '' } }, t.poster ? null : h('div', { class: 'letter' }, t.name)),
-    h('div', { class: 'name' }, t.name),
-    h('div', { class: 'sub' }, h('span', {}, t.year), t.rating ? h('span', {}, '★ ' + t.rating) : null));
+  return h('div', { class: 'poster', ...press(() => go('title', t), [t.name, t.year].filter(Boolean).join(', ')) },
+    pic('img', t.poster, t.name),
+    h('div', { class: 'name', title: t.name }, t.name),
+    h('div', { class: 'sub' }, t.year ? h('span', {}, t.year) : null, t.rating ? h('span', {}, '★ ' + t.rating) : null));
+}
+const waiting = n => Array.from({ length: n }, () => h('div', { class: 'poster wait', 'aria-hidden': 'true' }, h('div', { class: 'pic img' }), h('div', { class: 'line' })));
+
+function siteCard(s, onclick = () => openSite(s), picked = false) {
+  return h('div', { class: 'site' + (picked ? ' picked' : ''), ...press(onclick, s.name), oncontextmenu: e => { e.preventDefault(); siteMenu(s); } }, badge(favicon(s.url), s.name),
+    h('div', { class: 'grow' }, h('b', {}, s.name), stat(s) || h('small', {}, s.linked ? 'Opens the title' : s.cloudflare ? 'Human check first' : s.tags?.length ? s.tags.join(' · ') : s.url.replace(/^https?:\/\/|\/$/g, ''))),
+    h('button', { class: 'icon-btn', title: 'Options and mirrors', 'aria-label': `Options for ${s.name}`, onclick: e => { e.stopPropagation(); siteMenu(s); } }, icon('more')));
 }
 
-function siteCard(s, onclick = () => watch.openSite(s)) {
-  const letter = h('div', { class: 'ico' }, (s.name || '?')[0].toUpperCase());
-  const img = h('img', { src: favicon(s.url), onerror: e => e.target.replaceWith(letter) });
-  return h('div', { class: 'site', tabindex: 0, onclick, oncontextmenu: e => { e.preventDefault(); siteMenu(s); } }, img,
-    h('div', {}, h('b', {}, s.name), h('small', {}, s.tags?.length ? s.tags.join(' · ') : s.url.replace(/^https?:\/\//, '')),
-      s.linked ? h('span', { class: 'badge' }, 'Opens the title') : s.cloudflare ? h('span', { class: 'badge muted' }, 'Human check first') : null,
-      stat(s)));
-}
-
-/** "Worked 9 of 10 · ~4 s" from what the app learned about the site (watch.scores). */
+/** "92% worked · ~4 s" from what the app learned about the site (watch.scores). */
 function stat(s) {
   const sc = watch.scores[s.key];
   if (!sc || sc.rate == null) return null;
   const secs = sc.avgMs ? ` · ~${Math.max(1, Math.round(sc.avgMs / 1000))} s` : '';
-  return h('span', { class: 'stat ' + (sc.rate >= 70 ? 'good' : sc.rate >= 40 ? 'mid' : 'bad'), title: 'How often this site started a video lately, and how fast' }, `${sc.rate}% worked${secs}`);
+  return h('small', { class: 'stat ' + (sc.rate >= 70 ? 'good' : sc.rate >= 40 ? 'mid' : 'bad'), title: 'How often this site started a video lately, and how fast' }, `${sc.rate}% worked${secs}`);
+}
+
+function openSite(s) {
+  toast(`Opening ${s.name}…`);
+  return watch.openSite(s).catch(e => toast(String(e)));
 }
 
 function siteMenu(s) {
-  const mirrors = s.mirrors || [];
+  const line = (title, note, onclick) => h('div', { class: 'item', ...press(onclick, title) }, h('div', { class: 'grow' }, h('b', {}, title), note ? h('small', {}, note) : null));
   modal(s.name, h('div', { class: 'list' },
-    h('div', { class: 'item', onclick: () => { closeModal(); watch.openSite(s); } }, h('div', { class: 'grow' }, h('b', {}, 'Open'), h('small', {}, s.url))),
-    mirrors.map(m => h('div', { class: 'item', onclick: () => { closeModal(); watch.openSite({ ...s, url: m }); } }, h('div', { class: 'grow' }, h('b', {}, 'Open mirror'), h('small', {}, m)))),
-    h('div', { class: 'item', onclick: async () => { await invoke('my_site_remove', { url: s.url }); closeModal(); go(route.name, route.arg, { back: true }); } }, h('div', { class: 'grow' }, h('b', {}, 'Remove (if you added it)')))),
+    line('Open', s.url, () => { closeModal(); openSite(s); }),
+    (s.mirrors || []).map(m => line('Open mirror', m, () => { closeModal(); openSite({ ...s, url: m }); })),
+    line('Remove', 'Only for a site you added yourself', async () => { await invoke('my_site_remove', { url: s.url }); closeModal(); go(route.name, route.arg, { back: true }); })),
     [{ label: 'Close' }]);
 }
 
 function cwCard(e) {
-  const card = h('div', { class: 'cw', tabindex: 0, style: { backgroundImage: e.image ? `url("${e.image}")` : '' }, onclick: () => resume(e) },
-    h('button', { class: 'x', title: 'Remove', onclick: async ev => { ev.stopPropagation(); await invoke('history_remove', { title: e.title }); card.remove(); } }, '✕'),
-    h('div', {}, h('b', {}, e.title), h('small', {}, [e.episode, e.site, ago(e.time)].filter(Boolean).join(' · ')),
-      e.dur > 0 && !e.done ? h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round(100 * e.pos / e.dur)}%` } })) : null));
+  const card = h('div', { class: 'cw', ...press(() => resume(e), 'Resume ' + e.title) },
+    pic('img', e.image, e.title, h('div', { class: 'go' }, icon('play')),
+      e.dur > 0 && !e.done ? h('div', { class: 'bar' }, h('i', { style: { width: `${Math.min(100, Math.round(100 * e.pos / e.dur))}%` } })) : null),
+    h('b', { title: e.title }, e.title), h('small', {}, [e.episode, e.site, ago(e.time)].filter(Boolean).join(' · ')),
+    h('button', { class: 'icon-btn x', title: 'Remove from Continue watching', 'aria-label': `Remove ${e.title}`, onclick: async ev => {
+      ev.stopPropagation();
+      await invoke('history_remove', { title: e.title });
+      const row = card.parentElement, wrap = row.closest('.scroller');
+      card.remove();
+      if (!row.children.length) { wrap?.previousElementSibling?.remove(); wrap?.remove(); }   // the last one: its heading goes too
+    } }, icon('close')));
   return card;
 }
 
@@ -149,20 +178,57 @@ async function resume(e) {
     const t = pref('titles', {})[e.id];
     if (t) return go('title', { ...t, poster: t.poster, name: t.name });
   }
-  if (e.url) return invoke('open_site', { url: e.url, ctx: { site: e.site, siteUrl: e.siteUrl, title: e.title, image: e.image } });
-  if (e.stream) return invoke('play_stream', { req: { url: e.stream, title: e.title, image: e.image, start: -1 } });
+  try {
+    if (e.url) { toast(`Opening ${e.title}…`); return await invoke('open_site', { url: e.url, ctx: { site: e.site, siteUrl: e.siteUrl, title: e.title, image: e.image } }); }
+    if (e.stream) return await invoke('play_stream', { req: { url: e.stream, title: e.title, image: e.image, start: -1 } });
+  } catch (err) { toast(String(err)); }
 }
 
-function rowOf(title, items, sub) {
-  if (!items.length) return null;
-  return [h('h2', {}, title, sub ? h('small', {}, sub) : null), h('div', { class: 'row' }, items)];
+/** A heading and its row. `all`: what its "See all" opens. */
+function rowOf(title, items, sub, all) {
+  if (!items.length) return [];
+  return [heading(title, sub, all), h('div', { class: 'row' }, items)];
 }
+const heading = (title, sub, all) => h('h2', {}, title, sub ? h('small', {}, sub) : null, all ? h('button', { class: 'all', onclick: all }, 'See all', icon('right')) : null);
+
+/** A row that holds its place while its titles load, and goes away when there are none. */
+function lateRow(page, title, sub, load, all) {
+  const head = heading(title, sub, all), row = h('div', { class: 'row' }, waiting(10));
+  page.add(head, row);
+  return load.then(list => {
+    if (!page.live()) return list;
+    if (list.length) row.replaceChildren(...list.slice(0, 20).map(posterCard));
+    else { (row.closest('.scroller') || row).remove(); head.remove(); }
+    return list;
+  });
+}
+
+/** What a page says when it has nothing to show, and the way on. */
+function notice(pic, title, text, ...buttons) {
+  return h('div', { class: 'empty' }, icon(pic), h('b', {}, title), h('div', {}, text), buttons.length ? h('div', { class: 'btns' }, buttons) : null);
+}
+const offline = retry => notice('wifi', 'The catalog did not answer', 'Check your connection. If your network blocks it, turn on WARP in Settings, Network.',
+  h('button', { class: 'btn primary', onclick: retry }, 'Try again'), h('button', { class: 'btn', onclick: () => go('settings', 'network') }, 'Network settings'));
 
 function noSources() {
-  return h('div', { class: 'empty' },
-    h('div', {}, 'AnantPlay ships with no sites or channels. Add a source to get streaming sites, TV channels and title links.'),
-    h('button', { class: 'btn primary', onclick: addDefaultIndex }, 'Add the AnantPlay index'),
-    ' ', h('button', { class: 'btn', onclick: () => go('settings', 'sources') }, 'Settings → Sources'));
+  return notice('tv', 'Add your first source', 'AnantPlay ships with no sites or channels. The index brings streaming sites, free TV channels and title links.',
+    h('button', { class: 'btn primary', onclick: addDefaultIndex }, 'Add the AnantPlay index'), h('button', { class: 'btn', onclick: () => go('settings', 'sources') }, 'Choose sources'));
+}
+
+function toggleMine(t) {
+  const f = pref('favorites', []), i = f.findIndex(x => x.id === t.id);
+  if (i >= 0) f.splice(i, 1);
+  else f.unshift({ id: t.id, type: t.type, name: t.name, poster: t.poster, year: t.year, anime: t.anime });
+  setPref('favorites', f);
+  return i < 0;
+}
+/** "My list", with a tick once the title is on it. */
+function mineButton(t) {
+  const b = h('button', { class: 'btn' });
+  const draw = on => { b.replaceChildren(icon(on ? 'check' : 'plus'), 'My list'); b.setAttribute('aria-pressed', on); b.title = on ? 'Remove from My list' : 'Add to My list'; };
+  draw(pref('favorites', []).some(x => x.id === t.id));
+  b.onclick = () => { const on = toggleMine(t); draw(on); toast(on ? 'Added to My list' : 'Removed from My list'); };
+  return b;
 }
 
 async function addDefaultIndex() {
@@ -175,60 +241,51 @@ async function addDefaultIndex() {
 // ---------------------------------------------------------------- views
 
 const VIEWS = {
-  async home() {
-    const [hist, top] = await Promise.all([invoke('history_list'), cat.catalog('movie')]);
-    await watch.loadSites();
-    const m = main();
-    m.replaceChildren();
-    // the row on top: newest popular titles, five of them, changing every 8 s
-    const heroes = top.filter(t => t.background).slice(0, 5);
-    if (heroes.length) {
-      const hero = h('div', { class: 'hero' });
-      let i = 0;
-      const show = () => {
-        const t = heroes[i];
-        hero.style.backgroundImage = `url("${t.background}")`;
-        hero.replaceChildren(h('h1', {}, t.name), h('div', { class: 'meta' }, h('span', {}, t.year), t.rating ? h('span', {}, '★ ' + t.rating) : null, h('span', {}, t.genres)),
-          h('p', {}, t.overview), h('div', {}, h('button', { class: 'play', title: 'Watch', onclick: () => go('title', t) }, svg('play'))),
-          h('div', { class: 'dots' }, heroes.map((_, j) => h('i', { class: j === i ? 'on' : '', onclick: () => { i = j; show(); } }))));
-      };
-      show();
-      const timer = setInterval(() => { if (!document.body.contains(hero)) return clearInterval(timer); i = (i + 1) % heroes.length; show(); }, 8000);
-      m.append(hero);
-    }
-    const cw = hist.filter(e => !e.done || e.id).slice(0, 20);
-    m.append(...(rowOf('Continue watching', cw.map(cwCard)) || []));
-    const favs = pref('favorites', []);
-    m.append(...(rowOf('My list', favs.map(posterCard)) || []));
-    if (!watch.siteData.rows.length) m.append(noSources());
-    m.append(...(rowOf('Movies', top.slice(0, 20).map(posterCard), 'Popular') || []));
-    const series = await cat.catalog('series');
-    m.append(...(rowOf('TV shows', series.slice(0, 20).map(posterCard), 'Popular') || []));
-    const anime = await cat.anime('trending');
-    m.append(...(rowOf('Anime', anime.slice(0, 20).map(posterCard), 'Trending') || []));
-    for (const r of watch.siteData.rows) m.append(...(rowOf(r.cat + ' sites', r.sites.slice(0, 14).map(s => siteCard(s))) || []));
+  async home(page) {
+    // Everything is asked for at once and each row keeps its place, so nothing below moves when an answer arrives
+    const top = cat.catalog('movie'), series = cat.catalog('series'), anime = cat.anime('trending');
+    const [hist] = await Promise.all([invoke('history_list'), watch.loadSites()]);
+    page.clear();
+    const hero = h('div', { class: 'hero' });
+    page.add(hero);
+    page.add(rowOf('Continue watching', hist.filter(e => !e.done || e.id).slice(0, 20).map(cwCard)));
+    page.add(rowOf('My list', pref('favorites', []).map(posterCard)));
+    if (!watch.siteData.rows.length) page.add(noSources());
+    const rows = [lateRow(page, 'Movies', 'Popular', top, () => go('movies')), lateRow(page, 'TV shows', 'Popular', series, () => go('tv')),
+      lateRow(page, 'Anime', 'Trending', anime, () => go('anime'))];
+    for (const r of watch.siteData.rows) page.add(rowOf(r.cat + ' sites', r.sites.slice(0, 14).map(s => siteCard(s)), '', r.sites.length > 14 ? () => go('sites', r.cat) : null));
+    Promise.all([top, series]).then(([a, b]) => {   // films and series take turns, as on Android
+      if (!page.live()) return;
+      const pick = [];
+      for (let i = 0; pick.length < 5 && i < 20; i++) for (const l of [a, b]) if (l[i]?.background && pick.length < 5) pick.push(l[i]);
+      if (pick.length) return drawHero(hero, pick);
+      hero.remove();
+      if (a.failed && b.failed) main().prepend(offline(() => go('home', null, { back: true })));
+    });
+    await Promise.race([Promise.all(rows), new Promise(r => setTimeout(r, 400))]);   // from disk: drawn before the scroll is put back
   },
 
-  async movies(arg) { return tab('movie', 'Movies', arg); },
-  async tv(arg) { return tab('series', 'TV', arg); },
+  async movies(page, arg) { return tab(page, 'movie', 'Movies', arg); },
+  async tv(page, arg) { return tab(page, 'series', 'TV shows', arg); },
 
-  async anime(kind = 'trending') {
+  async sites(page, name) {
     await watch.loadSites();
-    const m = main();
-    m.replaceChildren();
+    page.clear();
+    page.add(h('h1', {}, name + ' sites'), h('div', { class: 'sites-grid' }, (watch.siteData.rows.find(r => r.cat === name)?.sites || []).map(s => siteCard(s))));
+  },
+
+  async anime(page, kind) {
+    kind = kind || 'trending';
+    await watch.loadSites();
     const sites = watch.siteData.rows.find(r => r.cat === 'Anime')?.sites || [];
-    if (sites.length) m.append(h('div', { class: 'row' }, sites.slice(0, 14).map(s => siteCard(s))));
     const kinds = { trending: 'Trending', popular: 'Popular', airing: 'Airing' };
-    m.append(h('div', { class: 'chips' }, Object.entries(kinds).map(([k, l]) => h('button', { class: 'chip' + (k === kind ? ' on' : ''), onclick: () => go('anime', k, { back: true }) }, l))));
-    const grid = h('div', { class: 'grid' });
-    m.append(grid);
-    await pagedGrid(grid, skip => cat.anime(kind, skip));
+    page.clear();
+    page.add(headline('Anime', 'Anime', sites.length), chips(Object.entries(kinds), kind, k => go('anime', k, { back: true, still: true })));
+    await pagedGrid(page, skip => cat.anime(kind, skip));
   },
 
-  async sports() {
+  async sports(page) {
     await watch.loadSites();
-    const m = main();
-    m.replaceChildren();
     const sites = watch.siteData.rows.filter(r => r.cat === 'Sports' || r.cat === 'Live TV');
     const events = await invoke('events');
     const now = Date.now() / 1000;
@@ -244,26 +301,30 @@ const VIEWS = {
       list.push({ ...e, score });
     }
     list.sort((a, b) => (b.start <= now) - (a.start <= now) || b.score - a.score || a.start - b.start);
-    if (list.length) {
-      m.append(h('h2', {}, 'Live and coming up'));
-      m.append(h('div', { class: 'list' }, list.slice(0, 60).map(e => h('div', { class: 'item', onclick: () => pickLink(e) },
-        e.logos?.[0] ? h('img', { src: e.logos[0] }) : h('div', { class: 'ico' }, (e.sport || '?')[0]),
-        h('div', { class: 'grow event' }, h('div', { class: 'grow' }, h('b', {}, e.title), h('small', {}, [e.sport, e.league, new Date(e.start * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(' · ')))),
-        e.start <= now ? h('span', { class: 'live' }, 'LIVE') : null))));
-    }
-    for (const r of sites) m.append(...(rowOf(r.cat, r.sites.map(s => siteCard(s))) || []));
-    if (!list.length && !sites.length) m.append(noSources());
+    page.clear();
+    page.add(h('h1', {}, 'Sports'));
+    const time = e => new Date(e.start * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+    const line = e => h('div', { class: 'item', ...press(() => pickLink(e), e.title) }, badge(e.logos?.[0], e.sport || e.title),
+      h('div', { class: 'grow' }, h('b', {}, e.title), h('small', {}, [e.sport, e.league, e.links.length > 1 ? `${e.links.length} sites` : ''].filter(Boolean).join(' · '))),
+      e.start <= now ? h('span', { class: 'live' }, 'LIVE') : h('span', { class: 'when' }, time(e)));
+    const on = list.filter(e => e.start <= now), later = list.filter(e => e.start > now);
+    if (on.length) page.add(heading('On now', String(on.length)), h('div', { class: 'list' }, on.slice(0, 40).map(line)));
+    if (later.length) page.add(heading('Coming up'), h('div', { class: 'list' }, later.slice(0, 40).map(line)));
+    for (const r of sites) page.add(rowOf(r.cat + ' sites', r.sites.map(s => siteCard(s))));
+    if (!list.length && !sites.length) page.add(noSources());
+    else if (!list.length) page.add(notice('sports', 'Nothing on right now', 'Matches from your sources show here when they are about to start.'));
   },
 
-  async iptv(arg = {}) {
-    const m = main();
+  async iptv(page, arg) {
+    arg = arg || {};
     const v = await invoke('iptv');
-    m.replaceChildren();
+    page.clear();
     if (!v.channels.length) {
-      m.append(h('h1', {}, 'IPTV'), h('div', { class: 'empty' }, 'No channels yet. Add the AnantPlay index (free TV channels from iptv-org) or your own playlist, Xtream Codes or Stalker portal.'),
-        h('button', { class: 'btn primary', onclick: addDefaultIndex }, 'Add the AnantPlay index'), ' ', h('button', { class: 'btn', onclick: addPlaylistDialog }, 'Add a playlist'));
+      page.add(h('h1', {}, 'Live TV'), notice('iptv', 'No channels yet', 'Add the AnantPlay index for free TV channels, or your own playlist, Xtream Codes or Stalker portal.',
+        h('button', { class: 'btn primary', onclick: addDefaultIndex }, 'Add the AnantPlay index'), h('button', { class: 'btn', onclick: addPlaylistDialog }, 'Add a playlist')));
       return;
     }
+    const FAV = '★ Favorites';
     const favs = new Set(pref('iptvFavs', []));
     const groups = new Map();
     const langs = new Map();
@@ -271,225 +332,383 @@ const VIEWS = {
       for (const g of c.groups) groups.set(g, (groups.get(g) || 0) + 1);
       for (const l of c.languages) langs.set(l, (langs.get(l) || 0) + 1);
     }
-    let group = arg.group || (favs.size ? '★ Favorites' : 'All');
+    let group = arg.group || (favs.size ? FAV : 'All');
     let lang = arg.lang || '';
     let q = '';
-    const box = h('div', { class: 'search-box' }, h('input', { placeholder: `Search ${v.channels.length} channels`, oninput: e => { q = e.target.value.toLowerCase(); draw(); } }),
-      h('button', { class: 'btn', onclick: addPlaylistDialog }, '+ Playlist'));
-    const chipRow = h('div', { class: 'chips' });
-    const langRow = h('div', { class: 'chips', style: { marginTop: 0 } });
-    const grid = h('div', { class: 'channels' });
-    m.append(h('h1', {}, 'IPTV'), box, chipRow, langRow, grid);
-    const chips = () => {
-      const top = ['★ Favorites', 'All', ...[...groups.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0])];
-      chipRow.replaceChildren(...top.map(g => h('button', { class: 'chip' + (g === group ? ' on' : ''), onclick: () => { group = g; chips(); draw(); } }, g)));
-      const ls = [...langs.entries()].sort((a, b) => b[1] - a[1]).slice(0, 40).map(x => x[0]);
-      langRow.replaceChildren(...(ls.length ? ['', ...ls] : []).map(l => h('button', { class: 'chip' + (l === lang ? ' on' : ''), onclick: () => { lang = l; chips(); draw(); } }, l || 'Any language')));
+    const byCount = m => [...m.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]);
+    const groupNames = [...(favs.size ? [FAV] : []), 'All', ...byCount(groups)].map(g => [g, g]);
+    const langNames = langs.size ? [['', 'Any language'], ...byCount(langs).slice(0, 40).map(l => [l, l])] : [];
+    let timer;
+    const box = searchBox(`Search ${v.channels.length.toLocaleString()} channels`, '', text => { clearTimeout(timer); timer = setTimeout(() => { q = text.toLowerCase(); draw(); }, 120); });
+    const grid = h('div', { class: 'channels' }), end = h('div');
+    let list = [], shown = 0;
+    const channel = c => {
+      const fav = h('button', { class: 'icon-btn fav' + (favs.has(c.url) ? ' on' : ''), title: 'Favorite', 'aria-label': `Favorite ${c.name}`, 'aria-pressed': favs.has(c.url), onclick: e => {
+        e.stopPropagation();
+        const on = !favs.delete(c.url);
+        if (on) favs.add(c.url);
+        setPref('iptvFavs', [...favs]);
+        fav.classList.toggle('on', on);
+        fav.setAttribute('aria-pressed', on);
+      } }, icon('heart'));
+      return h('div', { class: 'item', ...press(() => playChannel(c), c.name) }, badge(c.logo, c.name),
+        h('div', { class: 'grow' }, h('b', {}, c.name), h('small', {}, [c.country, ...c.groups.slice(0, 2), ...c.languages.slice(0, 1)].filter(Boolean).join(' · '))), fav);
     };
+    const more = () => { grid.append(...list.slice(shown, shown + 120).map(channel)); shown += 120; };
     const draw = () => {
-      let list = v.channels.filter(c => (group === 'All' || (group === '★ Favorites' ? favs.has(c.url) : c.groups.includes(group))) && (!lang || c.languages.includes(lang)) && (!q || c.name.toLowerCase().includes(q)));
-      grid.replaceChildren(...list.slice(0, 400).map(c => h('div', { class: 'item', onclick: () => playChannel(c) },
-        c.logo ? h('img', { src: c.logo, loading: 'lazy', onerror: e => { e.target.style.visibility = 'hidden'; } }) : h('div', { class: 'ico' }, c.name[0]),
-        h('div', { class: 'grow' }, h('b', {}, c.name), h('small', {}, [c.country, ...c.groups.slice(0, 2), ...c.languages.slice(0, 1)].filter(Boolean).join(' · '))),
-        h('button', { class: 'fav' + (favs.has(c.url) ? ' on' : ''), title: 'Favorite', onclick: e => { e.stopPropagation(); favs.has(c.url) ? favs.delete(c.url) : favs.add(c.url); setPref('iptvFavs', [...favs]); e.target.classList.toggle('on'); } }, '♥'))));
-      if (!list.length) grid.append(h('div', { class: 'empty' }, 'No channel here.'));
+      list = v.channels.filter(c => (group === 'All' || (group === FAV ? favs.has(c.url) : c.groups.includes(group))) && (!lang || c.languages.includes(lang)) && (!q || c.name.toLowerCase().includes(q)));
+      grid.replaceChildren();
+      shown = 0;
+      more();
+      end.replaceChildren(list.length ? '' : notice('iptv', 'No channel here', group === FAV ? 'Press the heart on a channel to keep it here.' : 'Try another group or language.'));
     };
-    chips();
+    page.add(h('h1', {}, 'Live TV'), h('div', { class: 'search-box' }, box, h('button', { class: 'btn', onclick: addPlaylistDialog }, icon('plus'), 'Playlist')),
+      chips(groupNames, group, g => { group = g; draw(); }), langNames.length ? chips(langNames, lang, l => { lang = l; draw(); }) : null, grid, end);
     draw();
+    whenNear(page, end, () => { if (shown < list.length) more(); return shown < list.length; });
   },
 
-  async search(q = '') {
-    const m = main();
-    m.replaceChildren();
-    const input = h('input', { placeholder: 'Titles, sites and channels', value: q });
-    const out = h('div');
-    let timer;
-    input.oninput = () => { clearTimeout(timer); timer = setTimeout(() => run(input.value.trim()), 350); };
-    m.append(h('div', { class: 'search-box' }, input), out);
-    setTimeout(() => input.focus(), 30);
+  async search(page, q) {
+    q = q || '';
+    page.clear();
+    const out = h('div', { class: 'results' });
+    let timer, asked = 0;
     const run = async query => {
+      const me = ++asked;   // only the newest search may draw: a slow answer to "ba" must not replace "batman"
       route.arg = query;
-      if (query.length < 2) return out.replaceChildren();
-      out.replaceChildren(h('div', { class: 'spinner' }));
-      const [titles, iptv] = await Promise.all([cat.search(query), invoke('iptv')]);
-      await watch.loadSites();
+      if (query.length < 2) return recent();
+      out.replaceChildren(h('div', { class: 'grid' }, waiting(12)));
+      const [titles, iptv] = await Promise.all([cat.search(query), invoke('iptv'), watch.loadSites()]);
+      if (me !== asked || !page.live()) return;
       const ql = query.toLowerCase();
       const sites = watch.siteData.rows.flatMap(r => r.sites).filter((s, i, a) => s.name.toLowerCase().includes(ql) && a.findIndex(x => x.url === s.url) === i);
       const chans = iptv.channels.filter(c => c.name.toLowerCase().includes(ql)).slice(0, 30);
-      out.replaceChildren(
-        ...(titles.length ? [h('div', { class: 'grid' }, titles.slice(0, 60).map(posterCard))] : []),
-        ...(rowOf('Sites', sites.map(s => siteCard(s))) || []),
-        ...(chans.length ? [h('h2', {}, 'Channels'), h('div', { class: 'channels' }, chans.map(c => h('div', { class: 'item', onclick: () => playChannel(c) }, c.logo ? h('img', { src: c.logo }) : h('div', { class: 'ico' }, c.name[0]), h('div', { class: 'grow' }, h('b', {}, c.name)))))] : []),
-        titles.length || sites.length || chans.length ? '' : h('div', { class: 'empty' }, 'Nothing found.'));
+      const found = titles.length || sites.length || chans.length;
+      if (found) setPref('searches', [query, ...pref('searches', []).filter(x => !query.toLowerCase().startsWith(x.toLowerCase()) && x.toLowerCase() !== ql)].slice(0, 12));
+      out.replaceChildren(...[
+        titles.length ? h('div', { class: 'grid' }, titles.slice(0, 60).map(posterCard)) : null,
+        ...(sites.length ? [heading('Sites'), h('div', { class: 'sites-grid' }, sites.slice(0, 24).map(s => siteCard(s)))] : []),
+        ...(chans.length ? [heading('Channels'), h('div', { class: 'channels' }, chans.map(c => h('div', { class: 'item', ...press(() => playChannel(c), c.name) }, badge(c.logo, c.name), h('div', { class: 'grow' }, h('b', {}, c.name), h('small', {}, c.groups.slice(0, 2).join(' · '))))))] : []),
+        found ? null : titles.failed ? offline(() => run(query)) : notice('search', `Nothing for “${query}”`, 'Check the spelling, or try the original title.'),
+      ].filter(Boolean));
     };
-    if (q) run(q);
+    const box = searchBox('Movies, shows, sites and channels', q, text => { clearTimeout(timer); timer = setTimeout(() => run(text.trim()), 300); });
+    const input = box.querySelector('input');
+    const recent = () => {
+      const list = pref('searches', []);
+      out.replaceChildren(...(list.length ? [h('h2', {}, 'Recent', h('button', { class: 'all', onclick: () => { setPref('searches', []); recent(); input.focus(); } }, 'Clear')),
+        h('div', { class: 'btns' }, list.map(x => h('button', { class: 'chip', onclick: () => { input.value = x; run(x); } }, x)))] : []));
+    };
+    page.add(h('div', { class: 'search-box' }, box), out);
+    if (q) run(q); else { recent(); setTimeout(() => page.live() && input.focus(), 30); }
   },
 
-  async title(t0) {
-    const t = await cat.meta(t0);
+  async title(page, t0) {
+    // What the card knew is on screen at once; the rest (episodes, cast, sites) joins it
+    let t = t0;
+    const back = h('div', { class: 'backdrop' }), info = h('div', { class: 'info' }), below = h('div', { class: 'below' });
+    const showBack = url => { if (!url || back.dataset.url === url) return; back.dataset.url = url; const i = new Image(); i.onload = () => { back.style.backgroundImage = `url("${url}")`; back.classList.add('on'); }; i.src = url; };
+    const words = () => [h('h1', {}, t.name),
+      h('div', { class: 'meta' }, [t.year, t.rating && '★ ' + t.rating, t.runtime, t.genres].filter(Boolean).map(x => h('span', {}, x))),
+      t.overview ? h('p', {}, t.overview) : null];
+    page.clear();
+    page.add(back, h('div', { class: 'title-page' }, pic('poster-big', t.poster, t.name), info));
+    info.replaceChildren(...words().filter(Boolean));
+    showBack(t.background);
+    const [full, , history] = await Promise.all([cat.meta(t0), watch.loadSites(), invoke('history_list')]);
+    if (!page.live()) return;
+    t = full;
     watch.remember(t);
-    await watch.loadSites();
-    const m = main();
-    m.replaceChildren();
-    const favs = pref('favorites', []);
-    const isFav = favs.some(f => f.id === t.id);
+    showBack(t.background);
     const sites = watch.sitesFor(t);
     let season = null, ep = null;
-    const hist = (await invoke('history_list')).find(e => e.id === t.id);
+    const hist = history.find(e => e.id === t.id);
+    const last = hist?.episode?.match(/S(\d+) E(\d+)/);
     if (t.episodes.length) {
-      const last = hist?.episode?.match(/S(\d+) E(\d+)/);
-      season = last ? +last[1] : t.episodes.find(e => e.season > 0)?.season ?? t.episodes[0].season;
-      ep = t.episodes.find(e => last && e.season === +last[1] && e.episode === +last[2]) || t.episodes.find(e => e.season === season);
+      ep = t.episodes.find(e => last && e.season === +last[1] && e.episode === +last[2]);
+      const left = ep;
+      if (ep && hist.done) ep = t.episodes[t.episodes.indexOf(ep) + 1] || ep;   // that one was finished: the next is what you came for
+      season = (ep || left)?.season ?? t.episodes.find(e => e.season > 0)?.season ?? t.episodes[0].season;
+      ep = ep || t.episodes.find(e => e.season === season);
     }
     const lastSite = pref('lastSite:' + t.id, '');
     // resume on the last site unless it has been failing lately; else the best-ranked site
-    const last = sites.find(s => s.url === lastSite);
-    const best = last && (watch.scores[last.key]?.score ?? 0.5) >= 0.3 ? last : sites[0];
-    const watchBtn = h('button', { class: 'btn primary', onclick: () => best ? watch.watchOn(t, best, ep) : go('settings', 'sources') }, svg('play'), best ? `${hist ? 'Resume' : 'Watch'} on ${best.name}` : 'Add sources to watch');
-    m.append(h('div', { class: 'hero', style: { backgroundImage: t.background ? `url("${t.background}")` : '', minHeight: '220px' } }),
-      h('div', { class: 'title-page', style: { marginTop: '-160px', position: 'relative' } },
-        h('div', { class: 'poster-big', style: { backgroundImage: t.poster ? `url("${t.poster}")` : '' } }),
-        h('div', { class: 'info' },
-          h('h1', {}, t.name),
-          h('div', { class: 'meta' }, h('span', {}, t.year), t.rating ? h('span', {}, '★ ' + t.rating) : null, t.runtime ? h('span', {}, t.runtime) : null, h('span', {}, t.genres)),
-          h('p', {}, t.overview),
-          h('div', { class: 'facts' }, ...[['Cast', t.cast], ['Director', t.director], ['Country', t.country]].filter(x => x[1]).flatMap(([k, v]) => [h('span', {}, k), h('span', {}, v)])),
-          h('div', { style: { display: 'flex', gap: '10px', flexWrap: 'wrap' } }, watchBtn,
-            h('button', { class: 'btn', onclick: e => { const f = pref('favorites', []); const i = f.findIndex(x => x.id === t.id); i >= 0 ? f.splice(i, 1) : f.unshift({ id: t.id, type: t.type, name: t.name, poster: t.poster, year: t.year, anime: t.anime }); setPref('favorites', f); e.target.textContent = i >= 0 ? '+ My list' : '✓ In my list'; } }, isFav ? '✓ In my list' : '+ My list'),
-            t.trailer ? h('button', { class: 'btn', onclick: () => openExternal('https://www.youtube.com/watch?v=' + t.trailer) }, 'Trailer') : null))));
+    const lastOne = sites.find(s => s.url === lastSite);
+    const best = lastOne && (watch.scores[lastOne.key]?.score ?? 0.5) >= 0.3 ? lastOne : sites[0];
+    const play = (s, e) => {
+      toast(`Opening ${s.name}…`);
+      return watch.watchOn(t, s, e).catch(err => toast(String(err)));
+    };
+    const going = hist && (last || hist.pos > 0);
+    const epName = ep ? ` S${ep.season} E${ep.episode}` : '';
+    const pick = () => modal('Watch on', h('div', { class: 'sites-grid' }, sites.slice(0, 40).map(s => siteCard(s, () => { closeModal(); play(s, ep); }, s === best))), [{ label: 'Close' }]);
+    const facts = [['Cast', t.cast], ['Director', t.director], ['Country', t.country]].filter(x => x[1]);
+    info.replaceChildren(...[...words(),
+      facts.length ? h('div', { class: 'facts' }, facts.flatMap(([k, v]) => [h('span', {}, k), h('span', {}, v)])) : null,
+      h('div', { class: 'btns' },
+        best ? h('button', { class: 'btn primary', title: `On ${best.name}`, onclick: () => play(best, ep) }, icon('play'), `${going ? 'Resume' : 'Watch'}${epName} on ${best.name}`)
+          : h('button', { class: 'btn primary', onclick: () => go('settings', 'sources') }, icon('plus'), 'Add sources to watch'),
+        sites.length > 1 ? h('button', { class: 'btn', onclick: pick }, icon('swap'), 'Other sites') : null,
+        mineButton(t),
+        t.trailer ? h('button', { class: 'btn', onclick: () => openExternal('https://www.youtube.com/watch?v=' + t.trailer) }, icon('film'), 'Trailer') : null)].filter(Boolean));
     if (t.episodes.length) {
       const seasons = [...new Set(t.episodes.map(e => e.season))].sort((a, b) => (a === 0) - (b === 0) || a - b);
       const epsBox = h('div', { class: 'eps' });
-      const seasonChips = h('div', { class: 'chips' });
-      const drawEps = () => {
-        seasonChips.replaceChildren(...seasons.map(s => h('button', { class: 'chip' + (s === season ? ' on' : ''), onclick: () => { season = s; drawEps(); } }, s === 0 ? 'Specials' : `Season ${s}`)));
-        epsBox.replaceChildren(...t.episodes.filter(e => e.season === season).map(e => h('div', { class: 'ep' + (e === ep ? ' on' : ''), onclick: () => { ep = e; best ? watch.watchOn(t, best, e) : toast('Add sources first'); drawEps(); } },
-          h('div', { class: 'th', style: { backgroundImage: e.thumb ? `url("${e.thumb}")` : '' } }),
-          h('div', {}, h('b', {}, `${e.episode}. ${e.name || 'Episode ' + e.episode}`), h('small', {}, e.overview)))));
-      };
+      const drawEps = () => epsBox.replaceChildren(...t.episodes.filter(e => e.season === season).map(e => h('div', { class: 'ep', ...press(() => { ep = e; best ? play(best, e) : toast('Add sources first'); }, `Episode ${e.episode}, ${e.name}`) },
+        pic('th', e.thumb, String(e.episode), e === ep ? h('span', { class: 'tag' }, going ? 'Up next' : 'Start here') : null),
+        h('b', { title: e.name }, `${e.episode}. ${e.name || 'Episode ' + e.episode}`), h('small', {}, e.overview))));
       drawEps();
-      m.append(h('h2', {}, 'Episodes'), seasonChips, epsBox);
+      page.add(heading('Episodes'), seasons.length > 1 ? chips(seasons.map(s => [s, s === 0 ? 'Specials' : `Season ${s}`]), season, s => { season = s; drawEps(); }) : null, epsBox);
+    } else if (sites.length) {
+      page.add(heading('Watch on'), h('div', { class: 'sites-grid' }, sites.slice(0, 24).map(s => siteCard(s, () => play(s, ep), s === best))));
     }
-    if (sites.length) {
-      m.append(h('h2', {}, 'Watch on', h('small', {}, 'right-click a site for its mirrors')));
-      m.append(h('div', { class: 'sites-grid' }, sites.slice(0, 40).map(s => siteCard(s, () => watch.watchOn(t, s, ep)))));
+    if (t.genres) {   // something to go on to
+      const g = t.genres.split(' · ').find(x => cat.GENRES.includes(x));
+      if (g && !t.anime) lateRow(page, 'More like this', g, cat.catalog(t.type, g).then(l => l.filter(x => x.id !== t.id)), () => go(t.type === 'movie' ? 'movies' : 'tv', g));
     }
   },
 
-  async downloads() {
-    const m = main();
-    const list = await invoke('downloads_list');
-    const folder = await invoke('downloads_folder');
-    m.replaceChildren(h('h1', {}, 'Downloads'), h('p', { class: 'muted' }, 'Saved as MP4 in ', h('a', { href: '#', onclick: e => { e.preventDefault(); window.__TAURI__.opener.revealItemInDir(folder); } }, folder)));
-    if (!list.length) return m.append(h('div', { class: 'empty' }, 'Nothing downloaded yet. In AnantPlayer, press the download button while a movie or episode plays.'));
-    m.append(h('div', { class: 'list' }, list.map(d => h('div', { class: 'item' },
-      d.image ? h('img', { src: d.image }) : h('div', { class: 'ico' }, '↓'),
+  async downloads(page) {
+    const [list, folder] = await Promise.all([invoke('downloads_list'), invoke('downloads_folder')]);
+    page.clear();
+    page.add(h('h1', {}, 'Downloads'));
+    if (!list.length) return page.add(notice('download', 'Nothing downloaded yet', 'While a movie or episode plays in AnantPlayer, press D or its download button. It is saved here as an MP4.'));
+    page.add(h('p', { class: 'muted' }, 'Saved as MP4 in ', h('a', { href: '#', onclick: e => { e.preventDefault(); window.__TAURI__.opener.revealItemInDir(folder); } }, folder)));
+    const again = () => go('downloads', null, { back: true, still: true, scroll: main().scrollTop });
+    const size = d => d.bytes > 1e9 ? (d.bytes / 1073741824).toFixed(1) + ' GB' : (d.bytes / 1048576).toFixed(0) + ' MB';
+    page.add(h('div', { class: 'list' }, list.map(d => h('div', { class: 'item still' },
+      pic('thumb', d.image, d.title),
       h('div', { class: 'grow' }, h('b', {}, [d.title, d.episode].filter(Boolean).join(' · ')),
-        h('small', {}, d.status === 'running' ? `${Math.round(d.progress * 100)} % · ${(d.bytes / 1048576).toFixed(0)} MB` : d.status === 'failed' ? 'Failed: ' + d.error : d.status),
+        h('small', {}, d.status === 'running' ? `${Math.round(d.progress * 100)}% · ${size(d)}` : d.status === 'failed' ? 'Failed: ' + d.error : d.status === 'done' ? `Ready · ${size(d)}` : d.status),
         d.status === 'running' ? h('div', { class: 'progress' }, h('i', { style: { width: `${d.progress * 100}%` } })) : null),
-      d.status === 'done' ? h('button', { class: 'btn small primary', onclick: () => invoke('download_play', { id: d.id }) }, 'Play') : null,
+      d.status === 'done' ? h('button', { class: 'btn small primary', onclick: () => invoke('download_play', { id: d.id }).catch(e => toast(String(e))) }, 'Play') : null,
       d.status === 'running' ? h('button', { class: 'btn small', onclick: () => invoke('download_cancel', { id: d.id }) }, 'Cancel')
-        : h('button', { class: 'btn small', onclick: async () => { await invoke('download_remove', { id: d.id, deleteFile: d.status === 'done' && confirm('Delete the file too?') }); go('downloads', null, { back: true }); } }, 'Remove')))));
+        : h('button', { class: 'icon-btn', title: 'Remove', 'aria-label': `Remove ${d.title}`, onclick: () => {
+          const drop = deleteFile => async () => { await invoke('download_remove', { id: d.id, deleteFile }); again(); };
+          if (d.status !== 'done') return drop(false)();
+          modal(`Remove ${d.title}?`, h('p', {}, 'Take it off this list and keep the video file, or delete the file from your PC too.'),
+            [{ label: 'Cancel' }, { label: 'Keep the file', onclick: drop(false) }, { label: 'Delete the file', danger: true, onclick: drop(true) }]);
+        } }, icon('close'))))));
   },
 
-  async settings(section) {
-    const m = main();
-    m.replaceChildren(h('h1', {}, 'Settings'));
-    const s = h('div', { class: 'settings' });
-    m.append(s);
-    const toggle = (key, def, title, note, after) => h('label', { class: 'set' }, h('div', { class: 'grow' }, h('b', {}, title), note ? h('small', {}, note) : null),
-      h('input', { type: 'checkbox', class: 'toggle', checked: pref(key, def), onchange: async e => { await setPref(key, e.target.checked); after?.(e.target.checked); } }));
-    const row = (title, note, ...right) => h('div', { class: 'set' }, h('div', { class: 'grow' }, h('b', {}, title), note ? h('small', {}, note) : null), ...right);
+  async settings(page, want) {
+    const names = { sources: 'Sources', player: 'Player', network: 'Sites and network', look: 'Appearance', trackers: 'Trackers', data: 'Your data' };
+    section = names[want] ? want : section;
+    const box = h('div', { class: 'settings' });
+    const tabs = h('div', { class: 'tabs' }, Object.entries(names).map(([k, l]) => h('button', { class: k === section ? 'on' : '', onclick: () => go('settings', k, { back: true, still: true }) }, l)));
+    let group;
+    const part = title => { group = h('div', { class: 'group' }); box.append(h('h2', {}, title), group); };
+    const put = el => group.append(el);
+    const again = () => go('settings', section, { back: true, still: true, scroll: main().scrollTop });
+    const words = (title, note) => h('div', { class: 'grow' }, h('b', {}, title), note ? h('small', {}, note) : null);
+    const toggle = (key, def, title, note, after) => put(h('label', { class: 'set' }, words(title, note),
+      h('input', { type: 'checkbox', class: 'toggle', role: 'switch', checked: pref(key, def), onchange: async e => { await setPref(key, e.target.checked); after?.(e.target.checked, e.target); } })));
+    const row = (title, note, ...right) => put(h('div', { class: 'set' }, words(title, note), ...right));
+    const small = (label, onclick, cls = '') => h('button', { class: 'btn small ' + cls, onclick }, label);
+    const choose = (title, note, options, now, done) => {   // [[value, label]]
+      if (!options.some(o => o[0] === now)) options = [[now, now], ...options];
+      put(h('label', { class: 'set' }, words(title, note), h('select', { class: 'text', onchange: e => done(e.target.value) }, options.map(([v, l]) => h('option', { value: v, selected: v === now }, l)))));
+    };
 
-    // Sources
-    const v = await invoke('sources_view');
-    s.append(h('h2', { id: 'sources' }, 'Sources'));
-    if (!v.indexes.includes(v.default_index)) s.append(row('AnantPlay index', 'Streaming sites by category and language, free TV channels, sports events and title links', h('button', { class: 'btn primary small', onclick: addDefaultIndex }, 'Add')));
-    for (const idx of v.indexes) {
-      s.append(row(idx === v.default_index ? 'AnantPlay index' : idx, idx, h('button', { class: 'btn small', onclick: async () => { await invoke('index_remove', { url: idx }); go('settings', 'sources', { back: true }); } }, 'Remove')));
-      for (const src of v.listed[idx] || []) {
-        if (src.adult && !pref('adult', false)) continue;
-        const on = v.added.some(a => a.url === src.url);
-        s.append(h('label', { class: 'set', style: { marginLeft: '28px', opacity: src.type && ['sites', 'playlist', 'deeplinks', 'events'].includes(src.type) ? 1 : .5 } },
-          h('div', { class: 'grow' }, h('b', {}, src.name || src.url), h('small', {}, src.description || src.type)),
-          h('input', { type: 'checkbox', class: 'toggle', checked: on, onchange: async e => { toast(e.target.checked ? 'Downloading…' : 'Removed'); e.target.checked ? await invoke('source_add', { source: src }) : await invoke('source_remove', { url: src.url }); } })));
+    if (section === 'sources') {
+      const v = await invoke('sources_view');
+      part('Sources');
+      if (!v.indexes.includes(v.default_index)) row('AnantPlay index', 'Streaming sites by category and language, free TV channels, sports events and title links', small('Add', addDefaultIndex, 'primary'));
+      for (const idx of v.indexes) {
+        const name = idx === v.default_index ? 'AnantPlay index' : idx;
+        row(name, name === idx ? null : idx, small('Remove', async () => { if (await ask('Remove this index?', `${name} and the lists it brought go away. Sites you added yourself stay.`, 'Remove')) { await invoke('index_remove', { url: idx }); again(); } }));
+        for (const src of v.listed[idx] || []) {
+          if (src.adult && !pref('adult', false)) continue;
+          const usable = !!src.type && ['sites', 'playlist', 'deeplinks', 'events'].includes(src.type);
+          put(h('label', { class: 'set sub' + (usable ? '' : ' off') }, words(src.name || src.url, src.description || src.type),
+            h('input', { type: 'checkbox', class: 'toggle', role: 'switch', disabled: !usable, checked: v.added.some(a => a.url === src.url), onchange: async e => {
+              const el = e.target, on = el.checked;
+              el.disabled = true;
+              toast(on ? `Downloading ${src.name || 'the list'}…` : 'Removed', on ? 15000 : 2500);
+              try { on ? await invoke('source_add', { source: src }) : await invoke('source_remove', { url: src.url }); if (on) toast('Added'); }
+              catch (err) { el.checked = !on; toast(String(err)); }
+              el.disabled = false;
+            } })));
+        }
+      }
+      part('Your own');
+      row('Index', 'A JSON list of sources, or the older "name|url" text list', small('Add', () => askUrl('Add an index', 'https://example.com/index.json', async url => { await invoke('index_add', { url, addDefaults: false }); again(); })));
+      row('Site', 'Shown first in its row on Home', small('Add', addSiteDialog));
+      row('Playlist or TV provider', 'M3U, Xtream Codes or a Stalker portal', small('Add', addPlaylistDialog));
+      row('Refresh lists', 'They refresh by themselves every 12 hours', small('Refresh', async () => { toast('Refreshing…', 15000); try { await invoke('sources_refresh', { force: true }); toast('Up to date'); } catch (e) { toast(String(e)); } }));
+    }
+
+    if (section === 'player') {
+      part('Player');
+      toggle('anantPlayer', false, 'AnantPlayer', 'Hands the video a site starts to the native player. Off: the site plays it in its own player, and P on the page hands it over');
+      toggle('fullscreen', true, 'Start full screen');
+      toggle('autoSkip', false, 'Skip intros and recaps', 'Off: the player offers it, press S');
+      part('Languages');
+      const lang = new Intl.DisplayNames(['en'], { type: 'language' });
+      choose('Subtitles', 'Picked first when a stream has several', LANGS.map(([c, two]) => [c, lang.of(two)]).sort((a, b) => a[1].localeCompare(b[1])), pref('subLang', 'eng'), v => setPref('subLang', v));
+      choose('Anime audio', 'For sites whose anime pages say Sub or Dub', [['sub', 'Subtitled'], ['dub', 'Dubbed']], pref('animeAudio', 'sub'), v => setPref('animeAudio', v));
+    }
+
+    if (section === 'network') {
+      part('Sites');
+      toggle('autoSwitch', true, 'Switch sites automatically', 'When a site shows no video within 30 s (45 s if it has to search), the title opens on the next best one, up to 5');
+      toggle('adblock', true, 'Block ads, pop-ups and redirects', 'HaGeZi Pro mini and pop-up lists, refreshed weekly');
+      row('Site ranking', 'Learned from which sites work and how fast', small('Reset', async () => { if (await ask('Reset the site ranking?', 'AnantPlay forgets which sites worked and starts learning again.', 'Reset')) { await invoke('site_stats_reset'); await watch.loadSites(); toast('Site ranking reset'); } }));
+      toggle('adult', false, '18+', 'Shows the Mature lists of the sources you added', () => watch.loadSites());
+      part('Network');
+      toggle('warp', false, 'Cloudflare WARP', 'For sites your network blocks. Only AnantPlay goes through it, no VPN driver', async (on, el) => {
+        toast(on ? 'Connecting WARP…' : 'WARP off', on ? 20000 : 2500);
+        try { await invoke('warp_set', { on }); if (on) toast('WARP on'); }
+        catch (e) { toast('WARP: ' + e); setPref('warp', false); el.checked = false; }
+        updateWarpDot();
+      });
+      row('WARP DNS', 'DNS servers asked first, such as your router\'s, separated by commas', h('input', { class: 'text', value: pref('warpDns', ''), placeholder: 'Automatic', 'aria-label': 'WARP DNS', onchange: e => setPref('warpDns', e.target.value.trim()) }));
+      choose('Country', 'For sports events and languages', [['', 'From Windows'], ...countries()], pref('region', ''), v => setPref('region', v));
+      part('Live TV');
+      toggle('hideDead', true, 'Hide channels that did not start');
+      row('Hidden channels', 'Bring them all back', small('Show again', async () => { await setPref('iptvDead', []); toast('All channels show again'); }));
+    }
+
+    if (section === 'look') {
+      part('Appearance');
+      choose('Liquid glass', 'The side bar and dialogs bend and blur what is behind them, on the graphics card. Automatic turns it off when there is none',
+        [['auto', 'Automatic'], ['on', 'On'], ['off', 'Off (solid)']], pref('glass', 'auto'), async v => { await setPref('glass', v); glass.apply(); });
+      part('Keys');
+      for (const [k, what] of [['Arrows, Enter', 'Move between cards and open one'], ['Ctrl+F or /', 'Search'], ['Esc, Alt+←, Backspace', 'Back'], ['Alt+→', 'On a site\'s page: try the next site']]) row(what, null, h('span', { class: 'muted' }, k));
+    }
+
+    if (section === 'trackers') {
+      part('Trackers');
+      for (const sv of sync.services) {
+        const signed = sync.signedIn(sv.id);
+        row(sv.name, signed ? 'Connected. Titles you watch to 80% are marked watched' : sv.note, small(signed ? 'Disconnect' : 'Connect', async () => {
+          if (signed) { if (!await ask(`Disconnect ${sv.name}?`, 'What you watch is no longer marked there.', 'Disconnect')) return; sync.signOut(sv.id); }
+          else try { await sync.connect(sv.id); } catch (e) { toast(`${sv.name}: ${e}`); }
+          if (route.name === 'settings') again();
+        }, signed ? '' : 'primary'));
       }
     }
-    s.append(row('Your own index', 'A JSON list of sources (or the older "name|url" text list)', h('button', { class: 'btn small', onclick: () => ask('Add an index', 'https://example.com/index.json', async url => { await invoke('index_add', { url, addDefaults: false }); go('settings', 'sources', { back: true }); }) }, 'Add')));
-    s.append(row('Your own site', 'Shown first in its row on Home', h('button', { class: 'btn small', onclick: addSiteDialog }, 'Add')));
-    s.append(row('Refresh now', 'Lists refresh by themselves every 12 hours', h('button', { class: 'btn small', onclick: async () => { toast('Refreshing…'); await invoke('sources_refresh', { force: true }); toast('Up to date'); } }, 'Refresh')));
 
-    // Player
-    s.append(h('h2', {}, 'Player'));
-    s.append(toggle('anantPlayer', false, 'AnantPlayer', 'Hand the video a site starts to the native player. Off: the site plays it in its own player (press P on the page to hand it over anyway)'));
-    s.append(toggle('fullscreen', true, 'Start full screen'));
-    s.append(toggle('autoSkip', false, 'Skip intros and recaps by themselves', 'Off: the player offers it (press S)'));
-    s.append(row('Subtitle language', 'Picked first when a stream has several (ISO 639-2: eng, hin, spa…)', h('input', { class: 'text', value: pref('subLang', 'eng'), onchange: e => setPref('subLang', e.target.value.trim()) })));
-    s.append(row('Anime audio', 'For sites whose anime pages say Sub or Dub', h('select', { class: 'text', onchange: e => setPref('animeAudio', e.target.value) }, ['sub', 'dub'].map(x => h('option', { value: x, selected: pref('animeAudio', 'sub') === x }, x === 'sub' ? 'Subtitled' : 'Dubbed')))));
-
-    // Sites and network
-    s.append(h('h2', {}, 'Sites and network'));
-    s.append(toggle('autoSwitch', true, 'Switch sites by themselves', 'When a site shows no video within 30 s (45 s if it has to search), the title opens on the next best site, up to 5 sites'));
-    s.append(row('Site ranking', 'The Watch on list learns which sites work and how fast. Forget it and start over', h('button', { class: 'btn small', onclick: async () => { await invoke('site_stats_reset'); await watch.loadSites(); toast('Site ranking reset'); } }, 'Reset')));
-    s.append(toggle('adblock', true, 'Block ads, pop-ups and redirects', 'HaGeZi Pro mini + pop-up ads lists, refreshed weekly'));
-    s.append(toggle('warp', false, 'Cloudflare WARP', 'For sites your network blocks: only AnantPlay goes through it, no VPN driver', async on => { toast(on ? 'Connecting WARP…' : 'WARP off'); try { await invoke('warp_set', { on }); if (on) toast('WARP on'); } catch (e) { toast('WARP: ' + e); setPref('warp', false); } updateWarpDot(); }));
-    s.append(row('WARP DNS', 'Optional DNS servers asked first (your router\'s), comma-separated', h('input', { class: 'text', value: pref('warpDns', ''), onchange: e => setPref('warpDns', e.target.value.trim()) })));
-    s.append(toggle('adult', false, '18+', 'Shows the Mature lists of the sources you added', () => watch.loadSites()));
-    s.append(toggle('hideDead', true, 'Hide channels that did not start', null));
-    s.append(row('Show hidden channels again', null, h('button', { class: 'btn small', onclick: async () => { await setPref('iptvDead', []); toast('Done'); } }, 'Reset')));
-    s.append(row('Country', 'For sports events and languages (two letters, empty = from Windows)', h('input', { class: 'text', value: pref('region', ''), placeholder: region(), onchange: e => setPref('region', e.target.value.trim().toUpperCase()) })));
-
-    // Trackers
-    s.append(h('h2', {}, 'Trackers'));
-    for (const sv of sync.services) {
-      const signed = sync.signedIn(sv.id);
-      s.append(row(sv.name, signed ? 'Connected: titles you watch to 80 % are marked watched' : sv.note,
-        h('button', { class: 'btn small' + (signed ? '' : ' primary'), onclick: async () => { signed ? sync.signOut(sv.id) : await sync.connect(sv.id); go('settings', null, { back: true }); } }, signed ? 'Disconnect' : 'Connect')));
+    if (section === 'data') {
+      const [info, folder] = await Promise.all([invoke('app_info'), invoke('downloads_folder')]);
+      part('Your data');
+      row('Downloads folder', folder, small('Change', async () => { const d = await window.__TAURI__.dialog.open({ directory: true }); if (d) { await setPref('downloadDir', d); again(); } }));
+      row('Continue watching', 'What you watched and where you stopped', small('Clear', async () => { if (await ask('Clear Continue watching?', 'Every title loses the place where you stopped. This cannot be undone.', 'Clear')) { await invoke('history_clear'); toast('Cleared'); } }));
+      row('Recent searches', null, small('Clear', async () => { await setPref('searches', []); toast('Cleared'); }));
+      part('About');
+      row(`AnantPlay for Windows ${info.version}`, `${info.adblockHosts.toLocaleString()} blocked hosts · data in ${info.dataDir}`, small('Source code', () => openExternal('https://github.com/notashock/android')));
     }
-
-    // Data
-    s.append(h('h2', {}, 'Your data'));
-    const info = await invoke('app_info');
-    s.append(row('Downloads folder', await invoke('downloads_folder'), h('button', { class: 'btn small', onclick: async () => { const d = await window.__TAURI__.dialog.open({ directory: true }); if (d) { await setPref('downloadDir', d); go('settings', null, { back: true }); } } }, 'Change')));
-    s.append(row('Clear Continue watching', null, h('button', { class: 'btn small', onclick: async () => { await invoke('history_clear'); toast('Cleared'); } }, 'Clear')));
-    s.append(row('About', `AnantPlay for Windows ${info.version} · data in ${info.dataDir} · ${info.adblockHosts.toLocaleString()} blocked hosts`,
-      h('button', { class: 'btn small', onclick: () => openExternal('https://github.com/notashock/android') }, 'Source')));
-    if (section) setTimeout(() => document.getElementById(section)?.scrollIntoView(), 50);
+    page.clear();
+    page.add(h('h1', {}, 'Settings'), h('div', { class: 'settings-page' }, tabs, box));
   },
 };
+let section = 'sources';   // the open section of Settings
 
-async function tab(type, label, genre = '') {
-  await watch.loadSites();
-  const m = main();
-  m.replaceChildren();
-  const sites = watch.siteData.rows.find(r => r.cat === (type === 'movie' ? 'Movies' : 'TV'))?.sites || [];
-  if (sites.length) m.append(h('div', { class: 'row' }, sites.slice(0, 14).map(s => siteCard(s))));
-  else m.append(noSources());
-  const name = type === 'movie' ? 'movies' : 'tv';
-  m.append(h('div', { class: 'chips' }, ['', 'New', ...cat.GENRES].map(g => h('button', { class: 'chip' + (g === genre ? ' on' : ''), onclick: () => go(name, g, { back: true }) }, g || 'Popular'))));
-  const grid = h('div', { class: 'grid' });
-  m.append(grid);
-  await pagedGrid(grid, skip => cat.catalog(type, genre, skip));
+// ISO 639-2 (what players and subtitle sources use) with the two letters Windows names it by
+const LANGS = 'ara:ar ben:bn bul:bg zho:zh hrv:hr ces:cs dan:da nld:nl eng:en est:et fin:fi fra:fr deu:de ell:el guj:gu heb:he hin:hi hun:hu ind:id ita:it jpn:ja kan:kn kor:ko lav:lv lit:lt msa:ms mal:ml mar:mr nor:no fas:fa pol:pl por:pt pan:pa ron:ro rus:ru srp:sr sin:si slk:sk slv:sl spa:es swe:sv tam:ta tel:te tha:th tur:tr ukr:uk urd:ur vie:vi'.split(' ').map(x => x.split(':'));
+const COUNTRIES = 'AE AR AT AU BD BE BG BR CA CH CL CN CO CZ DE DK EE EG ES FI FR GB GR HK HR HU ID IE IL IN IQ IR IS IT JP KE KR KW LK LT LV MA MX MY NG NL NO NP NZ PE PH PK PL PT QA RO RS RU SA SE SG SI SK TH TN TR TW UA US VE VN ZA'.split(' ');
+const countries = () => { const n = new Intl.DisplayNames(['en'], { type: 'region' }); return COUNTRIES.map(c => [c, n.of(c)]).sort((a, b) => a[1].localeCompare(b[1])); };
+
+/** A row of chips, one picked. It marks the pick itself, so the row keeps its place and its scroll. */
+function chips(options, now, pick) {
+  const row = h('div', { class: 'chips' }, options.map(([k, label]) => h('button', { class: 'chip' + (k === now ? ' on' : ''), 'aria-pressed': k === now, onclick: e => {
+    for (const c of row.children) { const on = c === e.currentTarget; c.classList.toggle('on', on); c.setAttribute('aria-pressed', on); }
+    pick(k);
+  } }, label)));
+  return row;
 }
 
-/** A grid that loads the next page when its end scrolls into view. */
-async function pagedGrid(grid, load) {
-  let skip = 0, busy = false, done = false;
-  const seen = new Set();
-  const more = async () => {
-    if (busy || done) return;
+/** A search field with a way to empty it. */
+function searchBox(placeholder, value, oninput) {
+  const input = h('input', { type: 'search', placeholder, value, 'aria-label': placeholder, spellcheck: 'false', autocomplete: 'off', oninput: e => oninput(e.target.value) });
+  return h('label', {}, icon('search'), input, h('button', { class: 'icon-btn', title: 'Clear', 'aria-label': 'Clear', onclick: e => { e.preventDefault(); input.value = ''; oninput(''); input.focus(); } }, icon('close')));
+}
+
+/** Home's opening picture. The next picture is loaded before it shows; the bar in the dot is the clock, so pointing at the picture (or leaving the window) stops both. */
+function drawHero(hero, items) {
+  let at = -1;
+  const shots = [h('div', { class: 'shot' }), h('div', { class: 'shot' })], words = h('div', { class: 'words' });
+  const dots = h('div', { class: 'dots' }, items.map((t, i) => h('button', { 'aria-label': `Show ${t.name}`, onclick: () => show(i) }, h('i'))));
+  const show = i => {
+    if (i === at) return;
+    const t = items[i], img = new Image();
+    const ready = () => {
+      if (!hero.isConnected) return;
+      const first = at < 0;
+      at = i;
+      shots.reverse();
+      shots[0].style.backgroundImage = `url("${t.background}")`;
+      shots[0].classList.add('on');
+      shots[1].classList.remove('on');
+      [...dots.children].forEach((d, j) => d.classList.toggle('on', j === i));
+      const write = () => {
+        words.replaceChildren(h('h1', {}, t.name), h('div', { class: 'meta' }, [t.year, t.rating && '★ ' + t.rating, t.genres].filter(Boolean).map(x => h('span', {}, x))), h('p', {}, t.overview),
+          h('div', { class: 'btns' }, h('button', { class: 'btn primary', onclick: () => go('title', t) }, icon('play'), 'Watch'), mineButton(t)));
+        hero.classList.remove('swap');
+      };
+      if (first) write(); else { hero.classList.add('swap'); setTimeout(write, 250); }
+    };
+    img.onload = img.onerror = ready;
+    img.src = t.background;
+  };
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) dots.addEventListener('animationend', () => show((at + 1) % items.length));
+  hero.replaceChildren(...shots, words, dots);
+  show(0);
+}
+
+async function tab(page, type, label, genre) {
+  genre = genre || '';
+  await watch.loadSites();
+  const sites = watch.siteData.rows.find(r => r.cat === (type === 'movie' ? 'Movies' : 'TV'))?.sites || [];
+  const name = type === 'movie' ? 'movies' : 'tv';
+  page.clear();
+  page.add(headline(label, type === 'movie' ? 'Movies' : 'TV', sites.length), chips(['', 'New', ...cat.GENRES].map(g => [g, g || 'Popular']), genre, g => go(name, g, { back: true, still: true })));
+  if (!sites.length) page.add(noSources());
+  await pagedGrid(page, skip => cat.catalog(type, genre, skip));
+}
+
+/** A tab's name and, across from it, the way to its sites: the posters start right below instead of under a row of site cards. */
+const headline = (label, cat, sites) => h('div', { class: 'headline' }, h('h1', {}, label),
+  sites ? h('button', { class: 'btn small', onclick: () => go('sites', cat) }, `${sites} sites`, icon('right')) : null);
+
+/** Runs `more` whenever `el` is within a screen of being seen, until it returns false. */
+function whenNear(page, el, more) {
+  let busy = false;
+  const near = () => el.getBoundingClientRect().top < main().clientHeight * 2;
+  const look = async () => {
+    if (busy || !page.live()) return;
     busy = true;
-    const page = (await load(skip)).filter(t => !seen.has(t.id));
-    page.forEach(t => seen.add(t.id));
-    if (!page.length) done = true;
-    grid.append(...page.map(posterCard));
-    skip += 20;
+    let on = true;
+    while (on && page.live() && near()) on = await more();   // a tall window or a short page of titles: keep going until the screen is full
     busy = false;
   };
-  await more();
-  const sentinel = h('div', { style: { height: '1px' } });
-  grid.after(sentinel);
-  new IntersectionObserver(es => es.some(e => e.isIntersecting) && more(), { root: main(), rootMargin: '600px' }).observe(sentinel);
+  const seen = new IntersectionObserver(look, { root: main(), rootMargin: '100%' });
+  seen.observe(el);
+  main().addEventListener('scroll', function f() { if (!page.live()) { seen.disconnect(); return main().removeEventListener('scroll', f); } look(); }, { passive: true });
+}
+
+/** Posters, a page at a time as you scroll. */
+async function pagedGrid(page, load) {
+  const grid = h('div', { class: 'grid' }, waiting(18)), end = h('div', { style: { minHeight: '1px' } });
+  page.add(grid, end);
+  let skip = 0;
+  const seen = new Set();
+  const more = async () => {
+    const got = await load(skip);
+    if (!page.live()) return false;
+    if (!skip) grid.replaceChildren();
+    if (got.failed) {   // not the end of the list: say so, and go on from here when asked
+      end.replaceChildren(offline(async () => { end.replaceChildren(h('div', { class: 'spinner' })); if (await more()) whenNear(page, end, more); }));
+      return false;
+    }
+    end.replaceChildren();
+    const fresh = got.filter(t => !seen.has(t.id));
+    fresh.forEach(t => seen.add(t.id));
+    grid.append(...fresh.map(posterCard));
+    skip += 20;
+    return fresh.length > 0;
+  };
+  if (await more()) whenNear(page, end, more);
 }
 
 // ---------------------------------------------------------------- actions
@@ -509,12 +728,12 @@ async function playChannel(c) {
 
 function pickLink(e) {
   if (e.links.length === 1) return invoke('open_site', { url: e.links[0].url, ctx: { site: e.links[0].name, siteUrl: e.links[0].url, title: e.title } });
-  modal(e.title, h('div', { class: 'list' }, e.links.map(l => h('div', { class: 'item', onclick: () => { closeModal(); invoke('open_site', { url: l.url, ctx: { site: l.name, siteUrl: l.url, title: e.title } }); } },
-    h('img', { src: favicon(l.url) }), h('div', { class: 'grow' }, h('b', {}, l.name), h('small', {}, l.url))))), [{ label: 'Close' }]);
+  modal(e.title, h('div', { class: 'list' }, e.links.map(l => h('div', { class: 'item', ...press(() => { closeModal(); invoke('open_site', { url: l.url, ctx: { site: l.name, siteUrl: l.url, title: e.title } }); }, l.name) },
+    badge(favicon(l.url), l.name), h('div', { class: 'grow' }, h('b', {}, l.name), h('small', {}, l.url))))), [{ label: 'Close' }]);
 }
 
-function ask(title, placeholder, done) {
-  const input = h('input', { class: 'text', placeholder });
+function askUrl(title, placeholder, done) {
+  const input = h('input', { class: 'text', placeholder, 'aria-label': title });
   modal(title, h('div', {}, input), [{ label: 'Cancel' }, { label: 'Add', primary: true, onclick: async () => { try { await done(input.value.trim()); } catch (e) { toast(String(e)); return false; } } }]);
 }
 
@@ -561,36 +780,77 @@ function addPlaylistDialog() {
 }
 
 function updateWarpDot() {
-  invoke('warp_status').then(p => $('#warpdot')?.classList.toggle('on', p > 0));
+  invoke('warp_status').then(p => { const d = $('#warpdot'); d.classList.toggle('on', p > 0); d.title = p > 0 ? 'WARP is on' : 'WARP is off'; });
 }
 
 // ---------------------------------------------------------------- start
 
 function sidebar() {
-  const nav = (r, icon, label, cls = '') => h('button', { class: 'nav ' + cls, 'data-route': r, title: label, onclick: () => go(r) }, svg(icon), h('span', {}, label));
+  const nav = (r, pic, label) => h('button', { class: 'nav', 'data-route': r, title: label, onclick: () => {
+    if (route.name !== r) return go(r);
+    main().scrollTo({ top: 0, behavior: 'smooth' });   // the open one again: back to its top
+  } }, icon(pic), h('span', {}, label));
   $('#side').replaceChildren(
-    h('div', { id: 'logo', onclick: () => go('home') }, h('div', { html: '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="none" stroke="#FF3B5C" stroke-width="3"/><path d="M19 14v20l16-10z" fill="#FF3B5C"/></svg>' }), h('div', {}, 'Anant', h('b', {}, 'Play'))),
-    nav('search', 'search', 'Search', 'round'),
-    nav('home', 'home', 'Home'), nav('movies', 'movies', 'Movies'), nav('tv', 'tv', 'TV'), nav('sports', 'sports', 'Sports'), nav('anime', 'anime', 'Anime'), nav('iptv', 'iptv', 'IPTV'),
+    nav('search', 'search', 'Search'), nav('home', 'home', 'Home'), nav('movies', 'movies', 'Movies'), nav('tv', 'tv', 'TV'), nav('sports', 'sports', 'Sports'), nav('anime', 'anime', 'Anime'), nav('iptv', 'iptv', 'Live TV'),
     nav('downloads', 'download', 'Downloads'),
     h('div', { class: 'grow' }),
-    h('button', { class: 'nav round', id: 'warpdot', title: 'WARP', onclick: () => go('settings') }, svg('shield')),
-    nav('settings', 'settings', 'Settings', 'round'));
+    h('button', { class: 'nav', id: 'warpdot', onclick: () => go('settings', 'network') }, icon('shield'), h('span', {}, 'WARP')),
+    nav('settings', 'settings', 'Settings'));
+}
+
+// ---- arrows ----
+// From a focused card the arrows go to the nearest thing that way: its row or column first, then whatever is closest.
+function step(key) {
+  const from = document.activeElement;
+  const root = $('#modal').classList.contains('on') ? $('#modal') : document;
+  const a = from.getBoundingClientRect(), across = key === 'ArrowLeft' || key === 'ArrowRight', dir = key === 'ArrowRight' || key === 'ArrowDown' ? 1 : -1;
+  let best = null, least = Infinity;
+  for (const el of root.querySelectorAll('button:not(:disabled):not([tabindex="-1"]), input, select, a[href], [tabindex="0"]')) {
+    if (el === from || from.contains(el) || (el.classList.contains('icon-btn') && el.closest('[role=button]'))) continue;
+    const b = el.getBoundingClientRect();
+    if (!b.width) continue;
+    const ahead = across ? (dir > 0 ? b.left - a.right : a.left - b.right) : (dir > 0 ? b.top - a.bottom : a.top - b.bottom);
+    if (ahead < -4) continue;
+    const side = across ? Math.max(0, b.top - a.bottom, a.top - b.bottom) : Math.max(0, b.left - a.right, a.left - b.right);
+    if (across && side > 0) continue;   // left and right stay on the line
+    const off = across ? Math.abs(b.top + b.bottom - a.top - a.bottom) / 2 : Math.abs(b.left - a.left);
+    const d = Math.max(0, ahead) * (across ? 1 : 2) + side * 3 + off * .3;
+    if (d < least) { least = d; best = el; }
+  }
+  if (!best) return false;
+  best.focus({ preventScroll: true });
+  best.scrollIntoView({ block: best.closest('#main') ? 'center' : 'nearest', inline: 'nearest', behavior: 'smooth' });
+  return true;
 }
 
 async function start() {
   await loadPrefs();
   sidebar();
+  glass.init();
   watch.init(go);
-  sync.init(() => route.name === 'settings' && go('settings', null, { back: true }));
-  listen('downloads', () => route.name === 'downloads' && go('downloads', null, { back: true }));
+  sync.init(() => route.name === 'settings' && go('settings', null, { back: true, still: true }));
+  let last = 0;
+  listen('downloads', () => {   // progress comes many times a second: the list is drawn again at most once a second
+    if (route.name !== 'downloads' || last) return;
+    last = setTimeout(() => { last = 0; if (route.name === 'downloads' && !$('#modal').classList.contains('on')) go('downloads', null, { back: true, still: true, scroll: main().scrollTop }); }, 700);
+  });
   listen('warp', updateWarpDot);
   listen('site-closed', () => go(null, null, { refreshOnly: true }));
   window.addEventListener('ap-back', goBack);
+  main().addEventListener('scroll', () => document.body.classList.toggle('scrolled', main().scrollTop > 24), { passive: true });
   document.addEventListener('keydown', e => {
-    const typing = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName);
-    if (e.key === 'Escape' || (e.altKey && e.key === 'ArrowLeft') || e.key === 'BrowserBack' || (e.key === 'Backspace' && !typing)) { e.preventDefault(); goBack(); }
-    if (e.ctrlKey && e.key === 'f') { e.preventDefault(); go('search'); }
+    const typing = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && e.target.type !== 'checkbox';
+    if (e.key === 'Escape' || (e.altKey && e.key === 'ArrowLeft') || e.key === 'BrowserBack' || (e.key === 'Backspace' && !typing)) { e.preventDefault(); return goBack(); }
+    if ((e.ctrlKey && e.key === 'f') || (e.key === '/' && !typing)) {
+      e.preventDefault();
+      const box = route.name === 'search' && $('.search-box input');
+      return box ? box.focus() : go('search');
+    }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button]')) { e.preventDefault(); return e.target.click(); }
+    if (/^Arrow/.test(e.key) && !e.altKey && !e.ctrlKey && !e.shiftKey && e.target.tagName !== 'SELECT') {
+      if (typing && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;   // moving in the text
+      if (e.target !== document.body && e.target.id !== 'main' && e.target.matches(':focus-visible, input') && step(e.key)) e.preventDefault();
+    }
   });
   document.addEventListener('mouseup', e => { if (e.button === 3) goBack(); });
   updateWarpDot();

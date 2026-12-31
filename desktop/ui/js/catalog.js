@@ -26,13 +26,22 @@ export function unreleased(t) {
   return t.year && Number(t.year) > new Date().getFullYear();
 }
 
+// Lists already seen this session, so Back and the tabs draw at once instead of asking Rust (and the disk) again
+const seen = new Map();
+
+/** Titles of a catalog address. When it cannot be reached the list is empty and marked `failed`, so a screen can say so. */
 async function list(url) {
+  const hit = seen.get(url);
+  if (hit && Date.now() - hit.at < 600e3) return hit.items;
   try {
     const r = await json(url, { cache: TTL });
-    return (r.metas || []).map(m => title(m, url.startsWith(KITSU))).filter(t => t.name && !unreleased(t));
+    const items = (r.metas || []).map(m => title(m, url.startsWith(KITSU))).filter(t => t.name && !unreleased(t));
+    if (seen.size > 200) seen.clear();
+    seen.set(url, { at: Date.now(), items });
+    return items;
   } catch (e) {
     console.warn(url, e);
-    return [];
+    return Object.assign([], { failed: true });
   }
 }
 
@@ -56,7 +65,7 @@ export async function search(q) {
     list(`${BASE}/catalog/series/top/search=${e}.json`),
     list(`${KITSU}/catalog/anime/kitsu-anime-list/search=${e}.json`),
   ]);
-  return [...m, ...s, ...a];
+  return Object.assign([...m, ...s, ...a], { failed: m.failed && s.failed && a.failed });
 }
 
 export async function meta(t) {

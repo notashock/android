@@ -1,6 +1,6 @@
 // Watch trackers (port of Simkl.java, AniList.java, Mal.java, PunchPlay.java): connect once, then a title watched
 // to 80 % or more in AnantPlayer is marked watched there. Only titles opened from the catalog (they carry ids).
-import { http, json, pref, setPref, modal, h, toast, openExternal, invoke, listen } from './api.js';
+import { http, json, pref, setPref, modal, closeModal, h, toast, openExternal, invoke, listen } from './api.js';
 import { animeIds } from './catalog.js';
 
 const SIMKL_ID = 'fdc9c9da795fdb1d5fd717f714a8f793d88e86f3ee24a935b8c76d10c21bb36c'; // public client ids, as in the Android app
@@ -34,12 +34,12 @@ async function deviceFlow(name, start, poll) {
   modal(`Connect ${name}`, h('div', {},
     h('p', {}, `Open ${c.page} on any device and enter this code:`),
     h('div', { class: 'code' }, c.user),
-    h('button', { class: 'btn', onclick: () => openExternal(c.page) }, 'Open the page')), [{ label: 'Cancel', onclick: () => { open = false; } }]);
+    h('button', { class: 'btn', onclick: () => openExternal(c.page) }, 'Open the page')), [{ label: 'Cancel' }], () => { open = false; });   // Esc and a click outside stop the asking too
   const until = Date.now() + (c.expires || 900) * 1000;
   while (open && Date.now() < until) {
     await sleep((c.interval || 5) * 1000);
     const r = await poll(c).catch(() => null);
-    if (r) { document.querySelector('#modal').classList.remove('on'); toast(`${name} connected`); return true; }
+    if (r) { if (open) closeModal(); toast(`${name} connected`); return true; }
   }
   return false;
 }

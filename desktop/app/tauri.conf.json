@@ -17,7 +17,7 @@
         "minWidth": 960,
         "minHeight": 600,
         "maximized": true,
-        "backgroundColor": "#0E0C13",
+        "backgroundColor": "#0B0B0E",
         "theme": "Dark",
         "decorations": false,
         "shadow": true
