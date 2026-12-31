@@ -50,7 +50,7 @@ public class SearchActivity extends Home {
         firstCard = null;
         // The box drops down the recent searches that start the same while typing; all of them are under it while it is empty
         android.widget.AutoCompleteTextView ac = new android.widget.AutoCompleteTextView(this) {
-            @Override public boolean enoughToFilter() { return true; }   // an empty box lists them all (else the list closes itself)
+            @Override public boolean enoughToFilter() { return getText().length() > 0; }   // an empty box has them all as buttons under it
         };
         ac.setHint(App.t(R.string.search_hint));
         ac.setInputType(InputType.TYPE_CLASS_TEXT);

@@ -2,6 +2,18 @@
 
 Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes.
 
+## 2.34.0
+
+### ✨ New
+- **New look on phone and TV**: one palette and one set of line icons, bigger text and touch targets, pages that run under the status bar, and a floating tab bar (a floating rail on TV) that the page slides under. The Windows app now looks the same.
+- **Liquid glass**: the bars bend and blur the page behind them, drawn on the graphics chip (Android 13; plain blur on Android 12, solid panels before that). Settings, Liquid glass turns it off.
+- **Home**: swipe between the featured titles, Watch and My list buttons on them, and room kept for them so the page no longer jumps when they load.
+- **A series on the phone shows its episodes sooner**: the first 5 sites, then More.
+- **Settings use switches** for everything that is on or off.
+- **Back button on every inner page**, next to the title.
+- **Player menus are floating panels** that leave the film in view.
+- **Search**: recent searches are buttons under the box, no longer a list that covers the page.
+
 ## 2.33.0
 
 ### ✨ New

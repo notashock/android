@@ -255,6 +255,6 @@
     <string name="home_watch">देखें</string>
     <string name="home_back">वापस</string>
     <string name="home_glass">लिक्विड ग्लास</string>
-    <string name="home_glass_help">बार पारदर्शी काँच जैसे हैं, जो पीछे के पेज को मोड़ते हैं। इसे ग्राफ़िक्स चिप बनाती है; स्क्रॉल अटके तो बंद करें।</string>
+    <string name="home_glass_help">पारदर्शी बार, जो पीछे का पेज मोड़ते हैं। स्क्रॉल अटके तो बंद करें।</string>
     <string name="home_glass_old">Android 12 या नया चाहिए। यहाँ बार ठोस हैं।</string>
 </resources>

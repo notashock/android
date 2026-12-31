@@ -2535,6 +2535,7 @@ public class Home extends Activity {
             if (!Glass.can()) return;
             App.prefs.edit().putString(Glass.PREF, Glass.on(this) ? "off" : "on").apply();
             refreshNav();
+            v.requestFocus();   // taken out of the window for a moment with the page: the remote stays on this row
             rebuild();
         }));
         glassValue.setText(App.t(Glass.on(this) ? R.string.home_on : R.string.home_off));

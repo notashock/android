@@ -37,9 +37,10 @@ final class Glass {
 
     /** A dialog's window as a pane of glass: the system's compositor blurs whatever is behind it, a playing film too. Dark and solid where it does not. */
     static void window(android.view.Window w, float radius) {
+        // Dense enough to read on its own: some devices say they blur and then draw nothing
         boolean clear = on(w.getContext()) && blurs(w);
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-            clear ? new int[]{0x99202026, 0xA6101014} : new int[]{0xFA1A1A20, 0xFA131317});
+            clear ? new int[]{0xDC202026, 0xF4101014} : new int[]{0xFA1A1A20, 0xFA131317});
         g.setCornerRadius(radius);
         g.setStroke(1, 0x2EFFFFFF);
         w.setBackgroundDrawable(g);

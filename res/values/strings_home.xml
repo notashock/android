@@ -277,6 +277,6 @@
     <string name="home_watch">Watch</string>
     <string name="home_back">Back</string>
     <string name="home_glass">Liquid glass</string>
-    <string name="home_glass_help">The bars are clear glass that bends the page behind them. Drawn by the graphics chip; turn it off if scrolling stutters.</string>
+    <string name="home_glass_help">Clear bars that bend the page behind them. Turn off if scrolling stutters.</string>
     <string name="home_glass_old">Needs Android 12 or newer. The bars are solid here.</string>
 </resources>

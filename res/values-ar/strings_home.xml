@@ -255,6 +255,6 @@
     <string name="home_watch">مشاهدة</string>
     <string name="home_back">رجوع</string>
     <string name="home_glass">الزجاج السائل</string>
-    <string name="home_glass_help">الأشرطة زجاج شفاف يثني الصفحة خلفه. ترسمه شريحة الرسوم؛ أوقفه إذا تقطّع التمرير.</string>
+    <string name="home_glass_help">أشرطة شفافة تثني الصفحة خلفها. أوقفه إذا تقطّع التمرير.</string>
     <string name="home_glass_old">يحتاج إلى Android 12 أو أحدث. الأشرطة هنا مصمتة.</string>
 </resources>

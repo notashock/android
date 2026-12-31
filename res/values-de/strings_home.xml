@@ -255,6 +255,6 @@
     <string name="home_watch">Ansehen</string>
     <string name="home_back">Zurück</string>
     <string name="home_glass">Flüssiges Glas</string>
-    <string name="home_glass_help">Die Leisten sind klares Glas, das die Seite dahinter bricht. Gezeichnet vom Grafikchip; ausschalten, wenn das Scrollen ruckelt.</string>
+    <string name="home_glass_help">Klare Leisten, die die Seite brechen. Ausschalten, wenn es ruckelt.</string>
     <string name="home_glass_old">Braucht Android 12 oder neuer. Hier sind die Leisten undurchsichtig.</string>
 </resources>

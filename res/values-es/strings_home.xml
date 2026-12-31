@@ -255,6 +255,6 @@
     <string name="home_watch">Ver</string>
     <string name="home_back">Atrás</string>
     <string name="home_glass">Cristal líquido</string>
-    <string name="home_glass_help">Las barras son de cristal y curvan la página que hay detrás. Lo dibuja el chip gráfico; desactívalo si el desplazamiento va a tirones.</string>
+    <string name="home_glass_help">Barras transparentes que curvan la página. Desactívalo si va a tirones.</string>
     <string name="home_glass_old">Necesita Android 12 o posterior. Aquí las barras son opacas.</string>
 </resources>

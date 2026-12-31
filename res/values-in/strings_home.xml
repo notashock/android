@@ -255,6 +255,6 @@
     <string name="home_watch">Tonton</string>
     <string name="home_back">Kembali</string>
     <string name="home_glass">Kaca cair</string>
-    <string name="home_glass_help">Bilah berupa kaca bening yang membiaskan halaman di belakangnya. Digambar oleh chip grafis; matikan jika gulir tersendat.</string>
+    <string name="home_glass_help">Bilah bening yang membiaskan halaman. Matikan jika gulir tersendat.</string>
     <string name="home_glass_old">Perlu Android 12 atau lebih baru. Di sini bilahnya solid.</string>
 </resources>
