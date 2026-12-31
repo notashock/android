@@ -273,4 +273,5 @@
     <string name="aio_help">Your own AIOMetadata link (from its Configure page): title pages get its pictures, logo, cast and age rating, and Home gets its catalogs. Empty: the app\'s own public setup.</string>
     <string name="aio_bad">Could not use this link. Paste the manifest link AIOMetadata gave you after saving your setup.</string>
     <string name="aio_default">Built-in</string>
+    <string name="home_qmode_help">How Auto picks the quality: by the connection, always the best this device plays, or the lowest to save data</string>
 </resources>

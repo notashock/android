@@ -2418,10 +2418,10 @@ public class Home extends Activity {
         if (App.tv) {
             TextView cursor = new TextView(this);
             secBox.addView(settingRow(R.drawable.ic_cursor, App.t(R.string.home_cursor_on_sites), App.t(R.string.home_cursor_help), cursor, v -> {
-                App.prefs.edit().putBoolean("pointer", !App.prefs.getBoolean("pointer", true)).apply();
+                App.prefs.edit().putBoolean("pointer", !App.prefs.getBoolean("pointer", false)).apply();
                 rebuild();
             }));
-            boolean on = App.prefs.getBoolean("pointer", true);
+            boolean on = App.prefs.getBoolean("pointer", false);
             cursor.setText(App.t(on ? R.string.home_on : R.string.home_off));
             cursor.setTextColor(on ? GREEN : MUTED);
             TextView lookValue = new TextView(this);
@@ -2521,6 +2521,17 @@ public class Home extends Activity {
         secBox.addView(settingRow(R.drawable.ic_p_quality, App.t(R.string.home_max_quality), App.t(R.string.home_max_quality_help), qualityValue, v -> qualityDialog()));
         qualityValue.setText(cap == 0 ? App.t(R.string.home_auto_value, PlayerActivity.heightLabel(PlayerActivity.autoMaxHeight(this))) : PlayerActivity.heightLabel(cap));
         qualityValue.setTextColor(cap == 0 ? MUTED : GREEN);
+        TextView modeValue = new TextView(this);
+        secBox.addView(settingRow(R.drawable.ic_p_quality, App.t(R.string.player_qmode), App.t(R.string.home_qmode_help), modeValue, v -> {
+            String[] names = new String[PlayerActivity.QUALITY_MODES.length];
+            for (int i = 0; i < names.length; i++) names[i] = App.t(PlayerActivity.QUALITY_MODES[i]) + (i == PlayerActivity.qualityModeNow() ? "  \u2713" : "");
+            new AlertDialog.Builder(this).setTitle(App.t(R.string.player_qmode)).setItems(names, (d, i) -> {
+                App.prefs.edit().putInt("qualityMode", i).apply();
+                rebuild();
+            }).show();
+        }));
+        modeValue.setText(App.t(PlayerActivity.QUALITY_MODES[PlayerActivity.qualityModeNow()]));
+        modeValue.setTextColor(PlayerActivity.qualityModeNow() == 0 ? MUTED : GREEN);
         TextView audioValue = new TextView(this);
         secBox.addView(settingRow(R.drawable.ic_p_audio, App.t(R.string.home_audio_language), App.t(R.string.home_audio_language_help), audioValue, v -> audioLanguageDialog()));
         audioValue.setText(audioLanguageName(App.prefs.getString("audioLang", "")));
@@ -2672,8 +2683,8 @@ public class Home extends Activity {
         tapOnce = this::tapAbout;
         section(App.t(R.string.home_about), R.drawable.ic_info, true);
         secBox.addView(settingRow(R.drawable.ic_language, App.t(R.string.home_about_site), "anantplay.github.io/android", null, v -> openLink("https://anantplay.github.io/android/")));
-        secBox.addView(settingRow(R.drawable.ic_code, App.t(R.string.home_about_source), "github.com/AnantPlay/android", null, v -> openLink("https://github.com/AnantPlay/android")));
-        secBox.addView(settingRow(R.drawable.ic_info, App.t(R.string.home_about_bug), "github.com/AnantPlay/android/issues", null, v -> openLink("https://github.com/AnantPlay/android/issues")));
+        secBox.addView(settingRow(R.drawable.ic_code, App.t(R.string.home_about_source), "github.com/notashock/android", null, v -> openLink("https://github.com/notashock/android")));
+        secBox.addView(settingRow(R.drawable.ic_info, App.t(R.string.home_about_bug), "github.com/notashock/android/issues", null, v -> openLink("https://github.com/notashock/android/issues")));
         TextView about = text(App.t(App.tv ? R.string.home_about_tv : R.string.home_about_phone, ver), sp(12, 11), MUTED, false);
         about.setPadding(u(52, 50), dp(6), dp(14), dp(12));
         about.setVisibility(secOpen ? View.VISIBLE : View.GONE);

@@ -301,6 +301,8 @@ public class WebActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         active = this;
+        nativeByDefault();
+        watchServiceWorkers();
         site = getIntent().getStringExtra("site");
         siteUrl = getIntent().getStringExtra("siteUrl");
         adultSite = getIntent().getBooleanExtra("adult", false) || Sites.adultSite(siteUrl) || Sites.adultSite(getIntent().getStringExtra("url"));
@@ -415,6 +417,9 @@ public class WebActivity extends Activity {
         if (pointer != null && pointer.on && !App.prefs.getBoolean("pointerHint", false)) {
             App.prefs.edit().putBoolean("pointerHint", true).apply();
             Toast.makeText(this, App.t(R.string.web_cursor_hint), Toast.LENGTH_LONG).show();
+        } else if (pointer != null && !pointer.on && !App.prefs.getBoolean("focusHint", false)) {
+            App.prefs.edit().putBoolean("focusHint", true).apply();
+            Toast.makeText(this, App.t(R.string.web_focus_hint), Toast.LENGTH_LONG).show();
         }
 
         WebSettings s = web.getSettings();
@@ -505,6 +510,14 @@ public class WebActivity extends Activity {
                 pageError = true;   // the error page that follows is "finished" too: it is not the page to press play on
                 App.checkConnection();   // the internet itself may be out: then a toast says so
                 if (opening != null && opening.getVisibility() == View.VISIBLE) fail(sorry());
+                siteDown();
+            }
+
+            // The site answered with an error page (502, 503, 521 from Cloudflare, 404 for a removed title): no use waiting 30 s for it
+            @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse e) {
+                if (!r.isForMainFrame()) return;
+                int code = e.getStatusCode();
+                if (code == 404 || code == 410 || code >= 500) siteDown();
             }
 
             @Override public void onReceivedHttpAuthRequest(WebView v, HttpAuthHandler h, String host, String realm) {
@@ -552,8 +565,51 @@ public class WebActivity extends Activity {
      * AnantPlayer on (Settings): the app drives the page (types the title in its search, presses Play and episodes, reads its servers)
      * and moves its video over, with the AnantPlayer button. Off: the page is the site's alone, as in a browser: none of that.
      */
-    static boolean drives() {
-        return App.prefs.getBoolean("native", true);
+    boolean drives() {
+        return App.prefs.getBoolean("native", true) && !sitePlayerOnly(siteKey());
+    }
+
+    /** "Use the site's player" from the player: for that site only, so one site that needs its own player does not turn AnantPlayer off everywhere. */
+    static boolean sitePlayerOnly(String key) {
+        return App.prefs.getStringSet("sitePlayer", Collections.<String>emptySet()).contains(key);
+    }
+
+    static void sitePlayerOnly(String key, boolean on) {
+        java.util.Set<String> keys = new java.util.HashSet<>(App.prefs.getStringSet("sitePlayer", Collections.<String>emptySet()));
+        if (on ? keys.add(key) : keys.remove(key)) App.prefs.edit().putStringSet("sitePlayer", keys).apply();
+    }
+
+    /**
+     * AnantPlayer is the default player. Once, after this update: turn it back on if a single tap on "Use the site's player" had turned
+     * it off for every site, and forget which stream servers were left to their page (they get another try in this version).
+     * Settings can still turn it off afterwards.
+     */
+    static void nativeByDefault() {
+        if (App.prefs.getBoolean("nativeDefault1", false)) return;
+        App.prefs.edit().putBoolean("nativeDefault1", true).putBoolean("native", true).remove("pageOnly").remove("pageOnlyAt").apply();
+    }
+
+    /**
+     * A site that fetches its stream from a service worker: those requests never reach shouldInterceptRequest, so the player never
+     * heard of the stream and the site's own player kept it. The worker's requests are looked at too (the page in front gets them).
+     */
+    static boolean workersWatched;
+
+    static void watchServiceWorkers() {
+        if (workersWatched) return;
+        workersWatched = true;
+        try {
+            android.webkit.ServiceWorkerController.getInstance().setServiceWorkerClient(new android.webkit.ServiceWorkerClient() {
+                @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest r) {
+                    WebActivity a = active;
+                    if (a != null) a.sniffer.request(r.getUrl().toString(), r.getRequestHeaders());
+                    String host = r.getUrl().getHost();
+                    if (a != null && host != null && AdBlock.enabled() && AdBlock.blocked(host) && !a.sameSite("https://" + host, a.siteUrl))
+                        return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+                    return null;
+                }
+            });
+        } catch (RuntimeException ignored) { }   // a WebView without service workers
     }
 
     // Sites fill in the poster (og:image) a few seconds after the title, so look twice
@@ -630,7 +686,17 @@ public class WebActivity extends Activity {
      * in a way this version cannot read): never handed over by itself. Kept per app version: the next one may have learned to play it.
      */
     static boolean pageOnly(String url) {
-        return App.prefs.getStringSet("pageOnly", java.util.Collections.<String>emptySet()).contains(pageKey(url));
+        String key = pageKey(url);
+        if (!App.prefs.getStringSet("pageOnly", java.util.Collections.<String>emptySet()).contains(key)) return false;
+        // not for good: a server that refused once (a busy night, a short block) gets AnantPlayer again after a day
+        long at = pageOnlyAt().optLong(key, 0);
+        return System.currentTimeMillis() - at < PAGE_ONLY_MS;
+    }
+
+    static final long PAGE_ONLY_MS = 24 * 3600 * 1000L;
+
+    static org.json.JSONObject pageOnlyAt() {
+        try { return new org.json.JSONObject(App.prefs.getString("pageOnlyAt", "{}")); } catch (org.json.JSONException e) { return new org.json.JSONObject(); }
     }
 
     /** By registrable domain, not host: these CDNs rotate hostnames per video (phncdn, xvideos-cdn numbered hosts), so a per-host memory never matches the next video. */
@@ -650,7 +716,10 @@ public class WebActivity extends Activity {
     static void pageOnly(String url, boolean on) {
         java.util.Set<String> hosts = new java.util.HashSet<>(App.prefs.getStringSet("pageOnly", java.util.Collections.<String>emptySet()));
         hosts.removeIf(h -> !h.endsWith("@" + Update.installed()));   // what an older version could not play
-        if (on ? hosts.add(pageKey(url)) : hosts.remove(pageKey(url))) App.prefs.edit().putStringSet("pageOnly", hosts).apply();
+        org.json.JSONObject at = pageOnlyAt();
+        if (on) { hosts.add(pageKey(url)); try { at.put(pageKey(url), System.currentTimeMillis()); } catch (org.json.JSONException ignored) { } }
+        else { hosts.remove(pageKey(url)); at.remove(pageKey(url)); }
+        App.prefs.edit().putStringSet("pageOnly", hosts).putString("pageOnlyAt", at.toString()).apply();
     }
 
     void playNative() {
@@ -674,7 +743,7 @@ public class WebActivity extends Activity {
             .putExtra("siteUrl", siteUrl).putExtra("image", pagePoster == null || pagePoster.isEmpty() ? lastPoster : pagePoster).putExtra("live", in.getBooleanExtra("live", false))
             .putExtra("imdb", in.getStringExtra("imdb")).putExtra("series", in.getBooleanExtra("series", false))
             .putExtra("tmdb", in.getStringExtra("tmdb")).putExtra("anime", in.getBooleanExtra("anime", false)).putExtra("fromStart", in.getBooleanExtra("fromStart", false))
-            .putExtra("season", in.getIntExtra("season", 0)).putExtra("episode", in.getIntExtra("episode", 0)), REQ_PLAY);
+            .putExtra("season", in.getIntExtra("season", 0)).putExtra("episode", in.getIntExtra("episode", 0)).putExtra("progressive", h.progressive), REQ_PLAY);
         in.removeExtra("fromStart");   // Restart was for the first play: a server or quality switch carries on from where it is
     }
 
@@ -941,6 +1010,14 @@ public class WebActivity extends Activity {
             sniffer.manifest(url, dash, h);
         }
 
+        // A frame's <video> plays a plain film file (no playlist): hand that address over like a playlist
+        @JavascriptInterface public void file(String url, String referer, String origin) {
+            Map<String, String> h = new HashMap<>();
+            if (!referer.isEmpty()) h.put("Referer", referer);
+            if (!origin.isEmpty()) h.put("Origin", origin);
+            sniffer.progressive(url, h);
+        }
+
         // The page's own frame has finished looking for servers
         @JavascriptInterface public void episodeFound() {
             episodeFound = true;
@@ -1062,6 +1139,13 @@ public class WebActivity extends Activity {
                 getIntent().removeExtra("episode");
             }
             if (drives()) web.evaluateJavascript(CHIP, null);   // not after "Use the site's player" turned it off
+            // AnantPlayer could not play this site's stream: a catalog title moves on to the next best site (its stream may play),
+            // instead of falling back to this site's own player. Without another site, or with switching off, the page's player carries on
+            if (res == PlayerActivity.RESULT_FAILED && hasNextSite() && App.prefs.getBoolean("autoSwitch", true) && triedSites < MAX_SITES) {
+                recordSite(rankKey(), SiteRank.Outcome.FAILED, 0);
+                nextSite(true);
+                return;
+            }
             if (res == PlayerActivity.RESULT_FAILED || res == PlayerActivity.RESULT_SITE) {
                 // The player could not play it, or was turned off: the site's own player carries on (it was held still for ours),
                 // from where ours stopped; a stream whose server refused ours is left to the page from now on
@@ -1136,6 +1220,16 @@ public class WebActivity extends Activity {
             if (nat) web.evaluateJavascript("var c=document.getElementById('fp-native');c&&c.remove()", null);
             toast(App.t(nat ? R.string.web_native_off_toast : R.string.web_native_on_toast));
         });
+        if (nat) {   // this site alone (what "Use the site's player" in the player turns off)
+            boolean here = !sitePlayerOnly(key);
+            items.add(App.t(here ? R.string.web_native_site_on : R.string.web_native_site_off, key));
+            acts.add(() -> {
+                sitePlayerOnly(key, here);
+                if (here) web.evaluateJavascript("var c=document.getElementById('fp-native');c&&c.remove()", null);
+                else if (sniffer.has()) playNative();
+                toast(App.t(here ? R.string.web_native_site_off_toast : R.string.web_native_site_on_toast, key));
+            });
+        }
         items.add(App.t(off ? R.string.web_use_warp : R.string.web_no_warp, key));
         acts.add(() -> { Warp.setBypassed(key, !off); Warp.route(off, web::reload); toast(App.t(off ? R.string.web_warp_on_site : R.string.web_site_direct)); });
         if (pointer != null) {
@@ -1196,6 +1290,26 @@ public class WebActivity extends Activity {
         attemptDone = true;
         recordSite(rankKey(), SiteRank.Outcome.FAILED, 0);
         nextSite(true);
+    }
+
+    /** The device has a network with internet: with none, every site fails alike and switching would only use them up. */
+    boolean online() {
+        try {
+            android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+            android.net.NetworkCapabilities nc = cm.getNetworkCapabilities(cm.getActiveNetwork());
+            return nc != null && nc.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        } catch (RuntimeException e) {
+            return true;
+        }
+    }
+
+    /** The site itself did not answer (no connection to it, or an error page): a catalog title tries the next best site now. */
+    void siteDown() {
+        if (show == null || attemptDone || switching || isFinishing() || !online()) return;
+        attemptDone = true;
+        App.main.removeCallbacks(attemptCheck);
+        recordSite(rankKey(), SiteRank.Outcome.FAILED, 0);
+        App.main.postDelayed(() -> { if (!isFinishing()) nextSite(true); }, 1500);   // the toast about the error shows first
     }
 
     /** The page started a video: the site worked, and how fast. */

@@ -13,11 +13,18 @@ final class Sniffer {
     static final class Hit {
         final String url;
         final boolean dash, master;
+        // A plain file (MP4, WebM, MKV) the page's <video> plays straight from its server: ExoPlayer reads its container itself
+        final boolean progressive;
         final Map<String, String> headers;
 
         Hit(String url, boolean dash, Map<String, String> headers) {
+            this(url, dash, false, headers);
+        }
+
+        Hit(String url, boolean dash, boolean progressive, Map<String, String> headers) {
             this.url = url;
             this.dash = dash;
+            this.progressive = progressive && !dash;
             // by the file's name, not the whole address: a show called "MasterChef" in the folder made every quality a "master"
             String p = path(url);
             this.master = !dash && p.substring(p.lastIndexOf('/') + 1).contains("master");
@@ -118,9 +125,12 @@ final class Sniffer {
         String p = path(url);
         boolean hls = p.endsWith(".m3u8"), dash = p.endsWith(".mpd"), flv = p.endsWith(".flv");   // FLV: live sports pages (mpegts.js)
         if (hls || dash || flv) manifest(url, dash, headers);
-        else if (p.endsWith(".mp4") && probed.add(url)) App.io.execute(() -> { if (wholeMovie(url, headers)) manifest(url, false, headers); });
+        else if (FILE.matcher(p).find() && probed.add(url)) App.io.execute(() -> { if (wholeMovie(url, headers)) manifest(url, false, true, headers); });
         else if ((p.endsWith(".vtt") || p.endsWith(".srt")) && subs.size() < 12 && !subs.contains(url)) subs.add(url);
     }
+
+    // A whole film served as one file: MP4 and its kin, WebM, Matroska
+    static final java.util.regex.Pattern FILE = java.util.regex.Pattern.compile("\\.(mp4|m4v|webm|mkv|mov)$");
 
     private final java.util.Set<String> probed = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
 
@@ -153,15 +163,28 @@ final class Sniffer {
 
     /** A playlist the page downloaded under a URL with no .m3u8 in it (found by its first bytes). Any thread. */
     void manifest(String url, boolean dash, Map<String, String> headers) {
+        manifest(url, dash, false, headers);
+    }
+
+    /**
+     * A film the page's own <video> plays from a plain address (any name, also with no extension): frame.js tells once it has
+     * played a little and is long enough not to be an ad. Any thread.
+     */
+    void progressive(String url, Map<String, String> headers) {
+        if (url.startsWith("http")) manifest(url, false, true, headers);
+    }
+
+    void manifest(String url, boolean dash, boolean progressive, Map<String, String> headers) {
         if (PROMO.matcher(path(url)).find()) return;
         String host = Uri.parse(url).getHost();
         if (host == null || AdBlock.blocked(host) || manifests.size() >= 20) return;
-        last = new Hit(url, dash, headers);
+        Hit hit = new Hit(url, dash, progressive, headers);
+        last = hit;
         if (isStale(url)) return;
         for (Hit h : manifests) if (h.url.equals(url)) return;
         // After Back, a stream from somewhere else (the user picked another server on the page) goes native again
         if (!armed && !handed.isEmpty() && !related(handed, folder(url))) fresh();
-        manifests.add(new Hit(url, dash, headers));
+        manifests.add(hit);
         // Wait a moment: a master playlist usually follows the variant that was asked for first
         if (armed && !pending) {
             pending = true;
@@ -190,20 +213,21 @@ final class Sniffer {
         stale.clear();
         Hit h = last;
         fresh();
-        if (h != null) manifest(h.url, h.dash, h.headers);
+        if (h != null) manifest(h.url, h.dash, h.progressive, h.headers);
     }
 
-    /** HLS before DASH; among HLS the newest master playlist, else the first one asked for. */
+    /** HLS before DASH, both before a plain file; among HLS the newest master playlist, else the first one asked for. */
     Hit best() {
-        Hit first = null, master = null, dash = null;
+        Hit first = null, master = null, dash = null, file = null;
         Hit[] all = manifests.toArray(new Hit[0]);   // a copy: the WebView's threads add to the list meanwhile
         for (int i = since < all.length ? since : 0; i < all.length; i++) {
             Hit h = all[i];
             if (h.dash) { if (dash == null) dash = h; continue; }
+            if (h.progressive) { if (file == null) file = h; continue; }
             if (first == null) first = h;
             if (h.master) master = h;
         }
-        return master != null ? master : first != null ? first : dash;
+        return master != null ? master : first != null ? first : dash != null ? dash : file;
     }
 
     List<String> subtitles() {

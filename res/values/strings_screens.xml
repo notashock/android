@@ -23,6 +23,11 @@
     <string name="web_native_off">AnantPlayer: off</string>
     <string name="web_native_off_toast">AnantPlayer off</string>
     <string name="web_native_on_toast">AnantPlayer on</string>
+    <string name="web_native_site_on">AnantPlayer on %1$s: on</string>
+    <string name="web_native_site_off">AnantPlayer on %1$s: off (site\'s player)</string>
+    <string name="web_native_site_off_toast">%1$s keeps its own player. Menu turns AnantPlayer back on here</string>
+    <string name="web_native_site_on_toast">AnantPlayer on for %1$s</string>
+    <string name="web_focus_hint">Remote mode: arrows move between the site\'s buttons, OK presses. On a video: OK pauses, left / right seek. Hold OK 5 s for the cursor.</string>
     <string name="web_use_warp">Use WARP for %1$s</string>
     <string name="web_no_warp">Don\'t use WARP for %1$s</string>
     <string name="web_warp_on_site">WARP on for this site</string>
