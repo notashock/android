@@ -27,6 +27,7 @@
 
 # OkHttp (its own rules, META-INF/proguard/okhttp3.pro in the jar) and Okio: parts for other Java platforms, not packed
 -dontwarn org.codehaus.mojo.animal_sniffer.*
+-dontwarn org.jetbrains.annotations.**
 -dontwarn okhttp3.internal.platform.**
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
