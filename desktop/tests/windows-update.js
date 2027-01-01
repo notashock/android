@@ -1,7 +1,7 @@
-// The installed app on a real Windows updates itself: a made-up list of releases offers the installer it came from as
-// version 99. Broken download, good download, install, and the app open again. Needs playwright-core (it joins the app's
+// The installed app on a real Windows updates itself: a made-up list of releases offers its own installer, made
+// into version 99 (see the workflow). Broken download, good download, install, and the app open again. Needs playwright-core (it joins the app's
 // own WebView2 over its debugging port; no browser is downloaded).
-// Run: node desktop/tests/windows-update.js <LetsPlay.exe> <the .msi>
+// Run: node desktop/tests/windows-update.js <LetsPlay.exe> <the .msi of version 99>
 const { chromium } = require('playwright-core');
 const { spawn, execFileSync } = require('child_process');
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
@@ -47,10 +47,13 @@ const join = async () => {
     ok(await until(() => !pids().some(p => old.includes(p)), 15000), 'the app closed for the installer');
     ok(await until(() => pids().length, 150000), 'the app opened again');
     const text = fs.readFileSync(installLog, 'utf16le');
-    ok(/success or error status: 0\./.test(text), 'Windows installed it', (text.match(/.*success or error status.*/) || [text.slice(-1500)])[0]);
+    if (!ok(/success or error status: 0\./.test(text), 'Windows installed it', (text.match(/.*success or error status.*/) || [''])[0])) {
+      const l = text.split(/\r?\n/), i = l.findIndex(x => /return value 3/i.test(x));
+      console.log(l.slice(Math.max(0, i < 0 ? l.length - 60 : i - 40), i < 0 ? undefined : i + 5).join('\n'));
+    }
     ui = await join();
     ok(ui, 'and works');
-    // it is the same version again, so to the app this is an update that did not happen
+    // the program in it is still the old one, so to the app this is an update that did not happen
     await until(async () => await button(), 20000);
     await ui.click('#tb-update');
     ok(/99\.0\.0 was not installed/.test(await ui.$eval('#modal', m => m.textContent)), 'an update that did not happen is said');
