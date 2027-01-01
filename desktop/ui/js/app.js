@@ -8,6 +8,7 @@ import * as find from './find.js';
 import * as watch from './watch.js';
 import * as sync from './sync.js';
 import * as stalker from './stalker.js';
+import * as loading from './loading.js';
 
 const main = () => $('#main');
 let route = { name: 'home', arg: null };
@@ -62,6 +63,7 @@ export async function go(name, arg, { back = false, refreshOnly = false, scroll 
   m.style.scrollBehavior = '';
 }
 export function goBack() {
+  if (loading.cancel()) return;
   if ($('#modal').classList.contains('on')) return closeModal();
   const r = stack.pop();
   if (r) go(r.name, r.arg, { back: true, scroll: r.scroll || 0 });
@@ -208,7 +210,7 @@ async function resume(e) {
     if (t) return go('title', { ...t, poster: t.poster, name: t.name });
   }
   try {
-    if (e.url) { toast(`Opening ${e.title}…`); return await invoke('open_site', { url: e.url, ctx: { site: e.site, siteUrl: e.siteUrl, title: e.title, image: e.image } }); }
+    if (e.url) { return await watch.openPage(e.url, { site: e.site, siteUrl: e.siteUrl, title: e.title, image: e.image }); }
     if (e.stream) return await invoke('play_stream', { req: { url: e.stream, title: e.title, image: e.image, start: -1 } });
   } catch (err) { toast(String(err)); }
 }
@@ -510,10 +512,7 @@ const VIEWS = {
     // resume on the last site unless it has been failing lately; else the best-ranked site
     const lastOne = sites.find(s => s.url === lastSite);
     const best = lastOne && (watch.scores[lastOne.key]?.score ?? 0.5) >= 0.3 ? lastOne : sites[0];
-    const play = (s, e) => {
-      toast(`Opening ${s.name}…`);
-      return watch.watchOn(t, s, e).catch(err => toast(String(err)));
-    };
+    const play = (s, e) => watch.watchOn(t, s, e).catch(err => toast(String(err)));
     const going = hist && (last || hist.pos > 0);
     const epName = ep ? ` S${ep.season} E${ep.episode}` : '';
     const pick = () => modal('Watch on', h('div', { class: 'sites-grid' }, sites.slice(0, 40).map(s => siteCard(s, () => { closeModal(); play(s, ep); }, s === best))), [{ label: 'Close' }]);

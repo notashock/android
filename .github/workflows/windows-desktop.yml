@@ -85,6 +85,21 @@ jobs:
           if (($desk.BaseName -join ', ') -ne "Let's Play") { throw 'The desktop shortcut is wrong' }
           if (Test-Path "$dir\Uninstall AnantPlay.lnk") { throw 'The old uninstall shortcut is still there' }
           if (-not (Test-Path "$dir\LetsPlay.exe") -or (Test-Path "$dir\anantplay.exe")) { throw 'The program is not in the folder AnantPlay was in' }
+      # the installed app opens a title on made-up sites: no site's window may ever be seen, and the player must open
+      - name: Loading a title shows no site
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          npm i --no-save --prefix "$env:RUNNER_TEMP\pw" playwright-core@1.56.1
+          $env:NODE_PATH = "$env:RUNNER_TEMP\pw\node_modules"
+          $ffmpeg = (Get-ChildItem 'C:\Other_Files\Anant-play' -Recurse -Filter ffmpeg.exe | Select-Object -First 1).FullName
+          node desktop/tests/windows-loading.js 'C:\Other_Files\Anant-play\LetsPlay.exe' $ffmpeg "$env:RUNNER_TEMP\loading"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: loading-pictures
+          path: ${{ runner.temp }}/loading
+          if-no-files-found: ignore
       # archive: false uploads the file as is, so the download is the .msi, not a zip (upload-artifact v7+)
       - uses: actions/upload-artifact@v7
         with:

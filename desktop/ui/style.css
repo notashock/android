@@ -333,3 +333,15 @@ input.text:focus, select.text:focus { outline: 2px solid #fff; outline-offset: 0
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
 @media (max-width: 1080px) { .settings-page { grid-template-columns: 140px minmax(0, 1fr); gap: 28px; } .title-page { gap: 26px; } .title-page .poster-big { flex-basis: 180px; } }
+
+/* the loading screen (js/loading.js): over everything but the title bar */
+#loading { position: fixed; inset: 0; z-index: 35; background: #0b0b0e; display: grid; place-items: center; outline: none; overflow: hidden; }
+#loading .pic { position: absolute; inset: -40px; background-size: cover; background-position: center 25%; filter: blur(28px); opacity: .28; }
+#loading .in { position: relative; width: min(560px, 88vw); text-align: center; }
+#loading .spinner { margin: 0 auto 26px; }
+#loading h2 { margin: 0 0 4px; font-size: 26px; justify-content: center; }
+#loading .ep-name { margin: 0; }
+#loading .tried { min-height: 84px; margin-top: 22px; }
+#loading .tried p { margin: 0 0 6px; }
+#loading .out { min-height: 20px; margin: 6px 0 20px; font-size: 13px; }
+#loading .actions { display: flex; gap: 10px; justify-content: center; }

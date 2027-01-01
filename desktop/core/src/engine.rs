@@ -20,6 +20,19 @@ pub fn race_delay(avg_ms: f64) -> Duration {
     Duration::from_millis(ms as u64)
 }
 
+/// How many sites are tried at the same time at most: each is a whole web page with a player in it.
+pub const LANES: usize = 3;
+
+/// When the next site joins in, with `open` of them being tried and the `newest` at it for so long (and its usual time,
+/// as [`race_delay`] takes it). `hurry`: one has just failed, or was skipped. `None`: not before one of them is out.
+pub fn joins(open: usize, newest: Option<(Duration, f64)>, hurry: bool) -> Option<Duration> {
+    match newest {
+        _ if open >= LANES => None,
+        Some((since, usual)) if open > 0 && !hurry => Some(race_delay(usual).saturating_sub(since)),
+        _ => Some(Duration::ZERO),
+    }
+}
+
 /// A site without a video after this long has failed: 20 s (12 more when it has to search), up to 30 for one that is
 /// known to be slow.
 pub fn limit(avg_ms: f64, searches: bool) -> Duration {
@@ -317,6 +330,17 @@ fn resolve(base: &str, reference: &str) -> String {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn the_next_site_joins_when_the_newest_is_slow() {
+        let s = Duration::from_secs;
+        assert_eq!(joins(0, None, false), Some(s(0)));
+        assert_eq!(joins(1, Some((s(1), 2000.0)), false), Some(s(2)));
+        assert_eq!(joins(1, Some((s(9), 2000.0)), false), Some(s(0)));
+        assert_eq!(joins(2, Some((s(1), 0.0)), false), Some(s(4)));
+        assert_eq!(joins(2, Some((s(1), 0.0)), true), Some(s(0)));
+        assert_eq!(joins(3, Some((s(60), 0.0)), true), None);
+    }
 
     #[test]
     fn the_second_site_waits_for_the_usual_time() {

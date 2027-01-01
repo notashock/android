@@ -890,7 +890,9 @@ fn give_up(app: &AppHandle, pid: u32) {
     if req.id.is_empty() {
         let _ = app.emit("error", format!("LetsPlayer could not play {}", req.title));
     }
-    leave(&state, if req.id.is_empty() { After::OwnPlayer } else { After::Failed });
+    // browsing a site: its page is still there and plays the film itself
+    let browsing = req.id.is_empty() && app.get_webview_window(browser::LABEL).is_some();
+    leave(&state, if browsing { After::OwnPlayer } else { After::Failed });
 }
 
 pub fn focus_main(app: &AppHandle) {
@@ -933,7 +935,7 @@ fn closed(app: &AppHandle, pid: u32) {
     match s.after {
         After::Nothing => {}
         After::OwnPlayer if !s.req.page_url.is_empty() => browser::own_player(app, &s.req),
-        After::Failed => browser::nothing_worked(app, Some(&s.req)),
+        After::Failed => browser::nothing_worked(app, SiteContext { page_url: s.req.page_url.clone(), ..s.req.context() }),
         After::Page if !s.req.page_url.is_empty() => browser::show_page(app, &s.req),
         // Back, or the film's end: to AnantPlay. The site's page was only the way to the stream
         After::Normal => browser::close(app),

@@ -1,0 +1,122 @@
+// The installed app on a real Windows: opens a title on made-up sites and watches every window of the app meanwhile.
+// No site may be seen, the page out of sight must still play, and the player must open. Needs playwright-core (it joins
+// the app's own WebView2 over its debugging port; no browser is downloaded).
+// Run: node desktop/tests/windows-loading.js <LetsPlay.exe> <ffmpeg.exe> <folder for pictures>
+const { chromium } = require('playwright-core');
+const { spawn, execFileSync } = require('child_process');
+const http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
+const [exe, ffmpeg, out] = process.argv.slice(2);
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'film-'));
+fs.mkdirSync(out, { recursive: true });
+const wait = ms => new Promise(r => setTimeout(r, ms));
+let bad = 0;
+const ok = (good, name, more = '') => { bad += !good; console.log(good ? 'PASS' : 'FAIL', name, more); };
+const until = async (what, ms) => { for (const end = Date.now() + ms; Date.now() < end; await wait(200)) { const r = await what().catch(() => null); if (r) return r; } return null; };
+
+// ---- the sites ----
+execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=10', '-t', '60', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '20', '-hls_time', '4', '-hls_list_size', '0', path.join(dir, 'film.m3u8')]);
+execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=10', '-t', '20', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', path.join(dir, 'clip.mp4')]);
+const PAGES = {
+  dead: '<h1>Sorry, this video is not available</h1>',
+  slow: '<h1>SITE PAGE</h1><p>It loads and loads</p>',
+  // brings its film only when it is really seen as open: visible, drawn, and its own video runs. It asks for full screen first
+  good: `<h1>SITE PAGE</h1><video id=v muted playsinline width=640 height=360 src=/clip.mp4></video>
+    <button class="play-btn" aria-label="Play" style="width:90px;height:50px">Play</button><script>
+    let frames = 0; (function f() { frames++; requestAnimationFrame(f); })();
+    const say = t => fetch('/say?' + encodeURIComponent(t));
+    document.querySelector('button').onclick = async () => {
+      await document.documentElement.requestFullscreen().then(() => say('FULL SCREEN'), () => say('no full screen'));
+      await v.play(); const f = frames;
+      setTimeout(() => { say(document.visibilityState + ' frames=' + (frames - f) + ' video=' + v.currentTime.toFixed(1));
+        if (document.visibilityState === 'visible' && frames - f > 5 && v.currentTime > .3) fetch('/film.m3u8'); }, 1500);
+    }; </script>`,
+};
+const said = [];
+const srv = http.createServer((q, r) => {
+  const p = q.url.slice(1);
+  if (p.startsWith('say?')) { said.push(decodeURIComponent(p.slice(4))); r.writeHead(204); return r.end(); }
+  const page = PAGES[p.replace(/\d+$/, '')];
+  if (page) { r.writeHead(200, { 'content-type': 'text/html' }); return r.end('<!doctype html><title>' + p + '</title><body style="background:#fd0">' + page); }
+  const f = path.join(dir, path.basename(p));
+  if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); }
+  const all = fs.readFileSync(f), m = /bytes=(\d+)-(\d*)/.exec(q.headers.range || '');
+  const from = m ? +m[1] : 0, to = m && m[2] ? Math.min(+m[2], all.length - 1) : all.length - 1;
+  r.writeHead(m ? 206 : 200, { 'content-type': f.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : f.endsWith('.ts') ? 'video/mp2t' : 'video/mp4', 'accept-ranges': 'bytes', ...(m ? { 'content-range': `bytes ${from}-${to}/${all.length}` } : {}) });
+  r.end(all.subarray(from, to + 1));
+}).listen(8791, '127.0.0.1');
+const site = n => ({ url: 'http://127.0.0.1:8791/' + n, ctx: { site: 'Site ' + n, siteUrl: 'http://127.0.0.1:8791', key: n, title: 'Test Film', id: 'tt0000001', kind: 'movie' } });
+
+// ---- the windows: every 60 ms, each top-level window of the app that is open ----
+const WATCH = `
+Add-Type -TypeDefinition @'
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+public static class W {
+  delegate bool P(IntPtr h, IntPtr l); [StructLayout(LayoutKind.Sequential)] public struct R { public int l, t, r, b; }
+  [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l); [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r); [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int n);
+  public static void Run(int w, int h) { var seen = new HashSet<string>(); while (true) {
+    EnumWindows((x, _) => { if (!IsWindowVisible(x)) return true; uint p; GetWindowThreadProcessId(x, out p); string n; try { n = System.Diagnostics.Process.GetProcessById((int)p).ProcessName; } catch { return true; }
+      if (n != "LetsPlay" && n != "mpv" && n != "msedgewebview2") return true; R r; GetWindowRect(x, out r); int c; DwmGetWindowAttribute(x, 14, out c, 4);
+      var t = new StringBuilder(200); GetWindowText(x, t, 200); var k = new StringBuilder(200); GetClassName(x, k, 200);
+      bool on = r.r > 0 && r.b > 0 && r.l < w && r.t < h && r.r - r.l > 1 && r.b - r.t > 1;
+      var s = string.Join("|", x, n, k, c != 0 ? "cloaked" : "drawn", on ? "onscreen" : "away", r.l + "," + r.t + "," + (r.r - r.l) + "x" + (r.b - r.t), t);
+      if (seen.Add(s)) Console.WriteLine(s); return true; }, IntPtr.Zero); System.Threading.Thread.Sleep(60); } }
+}
+'@
+Add-Type -AssemblyName System.Windows.Forms; $b = [System.Windows.Forms.SystemInformation]::VirtualScreen; [Console]::WriteLine('ready'); [W]::Run($b.Width, $b.Height)`;
+const ps = s => ['-NoProfile', '-EncodedCommand', Buffer.from(s, 'utf16le').toString('base64')];
+const picture = name => execFileSync('powershell', ps(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [System.Windows.Forms.SystemInformation]::VirtualScreen; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save('${path.join(out, name)}.png')`), { stdio: 'ignore' });
+
+(async () => {
+  const lines = [];
+  const watch = spawn('powershell', ps(WATCH)); watch.stdout.on('data', d => lines.push(...String(d).split(/\r?\n/).filter(Boolean))); watch.stderr.on('data', d => process.stderr.write(d));
+  await until(async () => lines.includes('ready'), 30000);
+  const app = spawn(exe, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9333' }, stdio: 'ignore' });
+  let browser;
+  try {
+    browser = await until(() => chromium.connectOverCDP('http://127.0.0.1:9333'), 40000);
+    ok(browser, 'the app started'); if (!browser) return;
+    const ui = await until(async () => browser.contexts().flatMap(c => c.pages()).find(p => /tauri/.test(p.url())), 20000);
+    await ui.waitForSelector('.nav', { timeout: 20000 });
+    const open = l => ui.evaluate(x => window.__TAURI__.core.invoke('open_title', { line: x }), l.map(site));
+    const text = s => ui.$eval(s, e => e.textContent).catch(() => '');
+
+    // slow sites: the screen, Next site, Cancel
+    await open(['slow1', 'slow2', 'slow3', 'slow4']);
+    ok(await until(async () => /Site slow1 Looking/.test(await text('#loading .tried')), 15000), 'the app says which site is being tried', await text('#loading .tried'));
+    picture('1-loading');
+    await ui.click('#loading .next');
+    ok(await until(async () => { const t = await text('#loading .tried'); return /slow2/.test(t) && !/slow1/.test(t); }, 3000), 'Next site goes on at once', await text('#loading .tried'));
+    await wait(1500); picture('2-next-site');
+    await ui.click('#loading .cancel'); await wait(1500);
+    const open_ = () => execFileSync('powershell', ps('(Get-Process msedgewebview2 -ErrorAction Ignore | Measure-Object).Count')).toString().trim();
+    ok(!(await ui.$('#loading')), 'Cancel closes the loading screen', open_() + ' WebView2 processes left');
+
+    // a site that cannot play, a slow one, and one that plays only for somebody who looks
+    const began = Date.now();
+    await open(['dead', 'slow5', 'good']);
+    const mpv = await until(async () => lines.find(l => l.split('|')[1] === 'mpv'), 45000);
+    ok(mpv, 'the player opened', ((Date.now() - began) / 1000).toFixed(1) + ' s, ' + mpv);
+    ok(said.includes('no full screen') && !said.includes('FULL SCREEN'), 'a page out of sight does not get full screen');
+    ok(said.some(s => s.startsWith('visible')), 'the page out of sight plays as if it was seen', said.join('; '));
+    await wait(2500); picture('3-player');
+    ok(!(await ui.$('#loading')), 'the loading screen is gone');
+  } catch (e) { ok(false, 'the run', e.stack); picture('failed'); } finally {
+    const main = l => /^\d+\|LetsPlay\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|Let's Play$/.test(l);
+    const all = lines.filter(l => l.includes('|'));
+    console.log('windows seen:\n  ' + all.join('\n  '));
+    // a page's window has the app's name too: only the first window of the app is the real one
+    const first = (all.find(main) || '').split('|')[0];
+    const seen = all.filter(l => { const f = l.split('|'); return f[1] !== 'mpv' && f[0] !== first && f[3] === 'drawn' && f[4] === 'onscreen'; });
+    ok(!seen.length, 'no other window was ever seen', seen.join('\n  '));
+    ok(all.some(l => l.split('|')[3] === 'cloaked'), 'the sites were there, unseen');
+    const log = path.join(process.env.LOCALAPPDATA, 'AnantPlay', 'anantplay.log');
+    if (fs.existsSync(log)) { fs.copyFileSync(log, path.join(out, 'log.txt')); console.log(fs.readFileSync(log, 'utf8').split('\n').filter(l => /race|finder|open title|next site|play |cloak|sent back|WARN|ERROR/.test(l)).join('\n')); }
+    await browser?.close().catch(() => {});
+    app.kill(); watch.kill(); srv.close();
+    process.exit(bad ? 1 : 0);
+  }
+})();

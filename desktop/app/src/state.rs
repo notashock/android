@@ -29,12 +29,6 @@ pub struct SiteContext {
     /// The page plays it itself: AnantPlayer could not, so it does not take this page's stream again.
     #[serde(skip_deserializing)]
     pub own_player: bool,
-    /// The page itself was asked for: it is shown, without the app's cover (cover.js).
-    #[serde(skip)]
-    pub uncovered: bool,
-    /// What the cover says.
-    #[serde(skip)]
-    pub line: String,
     /// The page's own title, updated as it navigates.
     #[serde(skip_deserializing)]
     pub page_title: String,
@@ -63,9 +57,9 @@ pub struct AppState {
     /// Self-learning site order, and the site attempt in progress.
     pub ranker: Mutex<anant_core::ranking::Ranker>,
     pub attempt: Mutex<crate::ranking::Attempt>,
-    /// The other sites for the title being opened, and the one being looked at out of sight.
+    /// The other sites for the title being opened, and the pages being looked at out of sight.
     pub race: Mutex<crate::race::Race>,
-    pub finder: Mutex<Option<crate::finder::Page>>,
+    pub finder: Mutex<Vec<crate::finder::Page>>,
 }
 
 impl AppState {
@@ -85,7 +79,7 @@ impl AppState {
             ranker: Mutex::new(Default::default()),
             attempt: Mutex::new(Default::default()),
             race: Mutex::new(Default::default()),
-            finder: Mutex::new(None),
+            finder: Mutex::new(Vec::new()),
         }
     }
 

@@ -151,12 +151,14 @@ pub fn run() {
                     app.exit(0);
                 }
             }
-            // the site window closed with its X: the attempt there ends (and must not fail over to the next site)
+            // the site window closed with its X: the attempt there ends, with no other site opening for it
             if w.label() == browser::LABEL {
                 if let tauri::WindowEvent::Destroyed = e {
                     ranking::end_early(w.app_handle());
-                    race::stop(w.app_handle());
                 }
+            }
+            if let (true, tauri::WindowEvent::Moved(to)) = (finder::is(w.label()), e) {
+                browser::keep_away(w, *to);
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -183,6 +185,7 @@ pub fn run() {
             browser::open_site,
             browser::open_own,
             browser::open_title,
+            race::next_site,
             browser::close_site,
             browser::site_context,
             player::play_stream,

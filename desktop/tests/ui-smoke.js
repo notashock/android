@@ -13,7 +13,7 @@ const MOCK = `(() => {
   const R = { prefs_get: {}, warp_status: 0, sites, site_scores: {}, history_list: [], iptv: { channels }, sources_view: { indexes: [], default_index: 'x' }, downloads_list: [], downloads_folder: 'C:/x', app_info: { version: '0.2.0', dataDir: 'C:/d', adblockHosts: 1000 }, events: [] };
   window.__calls = [];
   window.__TAURI__ = {
-    core: { invoke: async (c, a) => { __calls.push(c); if (c === 'http') { const u = a.req.url; if (window.__fail) throw 'offline'; const q = (u.match(/search=(\\w+)/) || [])[1]; if (window.__titles && q) { const k = u.includes('kitsu') ? 'anime' : u.includes('/movie/') ? 'movie' : 'series'; return { status: 200, text: JSON.stringify({ metas: (window.__titles[k] || []).map(x => ({ ...x, genres: undefined })) }) }; }
+    core: { invoke: async (c, a) => { __calls.push(c); (window.__args ||= {})[c] = a; if (c === 'http') { const u = a.req.url; if (window.__fail) throw 'offline'; const q = (u.match(/search=(\\w+)/) || [])[1]; if (window.__titles && q) { const k = u.includes('kitsu') ? 'anime' : u.includes('/movie/') ? 'movie' : 'series'; return { status: 200, text: JSON.stringify({ metas: (window.__titles[k] || []).map(x => ({ ...x, genres: undefined })) }) }; }
       if (window.__titles && u.includes('lastVideosIds=')) return { status: 200, text: JSON.stringify({ metasDetailed: [null, ...(window.__titles[u.includes('/movie/') ? 'movie' : 'series'] || []).filter(x => u.includes(x.id))] }) };   /* as the real one: genres only here */ if (window.__slow) await new Promise(r => setTimeout(r, 1200)); const m = metas(30); if (q) m.metas.forEach((x, i) => { x.name = 'Movie ' + q + ' ' + i; }); return { status: 200, text: JSON.stringify(u.includes('/meta/') ? series : m) }; } return c in R ? R[c] : null; } },
     event: { listen: async (name, f) => { (window.__on ||= {})[name] = f; return () => {}; } }, opener: {}, dialog: {},
     window: { getCurrentWindow: () => ({ minimize(){}, toggleMaximize(){}, close(){}, isMaximized: async () => true, onResized: async () => {}, startDragging(){}, onFocusChanged: async () => {}, onResized: async () => {}, isFocused: async () => true, outerPosition: async()=>({}), innerSize: async()=>({}) }), PhysicalPosition: function(){} },
@@ -108,6 +108,34 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
   await p.evaluate(() => window.__on['nothing-worked']({ payload: { ctx: { id: 'tt1', title: 'Show', site: 'Site One', key: 's3' }, url: 'https://s3.test/x', tried: 4 } })); await p.waitForTimeout(150);
   ok(await p.$eval('#modal', m => m.classList.contains('on') && /None of 4 sites/.test(m.textContent) && /Open Site One/.test(m.textContent) && /Try again/.test(m.textContent)), 'nothing worked: Try again, or the site itself');
   await p.click('#modal .back'); await p.waitForTimeout(100);
+  // the loading screen: in the app itself from the press of Play until the player opens, with the sites being tried
+  const say = (ev, x) => p.evaluate(([e, d]) => window.__on[e]({ payload: d }), [ev, x]);
+  const calls = c => p.evaluate(n => __calls.filter(x => x === n).length, c);
+  const shows = () => p.evaluate(() => !!document.querySelector('#loading'));
+  await p.click('.title-page .btn.primary'); await p.waitForSelector('#loading'); await p.waitForTimeout(200);
+  ok(await calls('open_title') === 1 && await calls('open_site') === 0, 'Play hands the title over and shows the loading screen');
+  await say('loading', { title: 'Show', season: 1, episode: 1, image: '', open: [{ site: 'Site 0', stage: 'opening' }], out: [], left: 7 });
+  ok(await p.$eval('#loading .tried', x => x.textContent) === 'Site 0 Opening its page' && await p.$eval('#loading .next', b => !b.disabled), 'it names the site being tried, and Next site is ready');
+  ok(await p.evaluate(() => { const r = document.elementFromPoint(40, 400); return !!r.closest('#loading'); }), 'it covers the screen behind it');
+  await p.click('#loading .next'); ok(await calls('next_site') === 1 && await p.$eval('#loading .next', b => b.disabled), 'Next site asks for the next one, once');
+  await say('loading', { title: 'Show', season: 1, episode: 1, image: '', open: [{ site: 'Site 1', stage: 'waiting' }, { site: 'Site 2', stage: 'testing' }], out: ['Site 0'], left: 5 });
+  ok(/Site 1 Looking for the video.*Site 2 Video found/.test(await p.$eval('#loading .tried', x => x.textContent)) && /Site 0/.test(await p.$eval('#loading .out', x => x.textContent)), 'two at a time, and the one that is out');
+  await p.screenshot({ path: path.join(require('os').tmpdir(), 'letsplay-loading.png') });
+  await p.keyboard.press('Alt+ArrowRight'); ok(await calls('next_site') === 2, 'Alt+Right is Next site');
+  await say('loading', { title: 'Show', season: 1, episode: 1, image: '', open: [{ site: 'Site 7', stage: 'waiting' }], out: ['Site 0'], left: 0 });
+  ok(await p.$eval('#loading .next', b => b.disabled), 'no Next site on the last one');
+  await p.keyboard.press('Escape'); await p.waitForTimeout(100);
+  ok(!(await shows()) && await calls('close_site') === 1 && await p.$('.title-page') !== null, 'Esc cancels and stays on the title');
+  // a stream found just before Cancel must not open the player any more
+  await p.click('.title-page .btn.primary'); await p.waitForSelector('#loading');
+  await p.evaluate(() => { window.__slow = true; }); await say('loading', { found: 'Site 1' });
+  await p.evaluate(() => { window.__on.handoff({ payload: { id: 'kitsu:9', season: 1, episodeNumber: 1 } }); }); await p.click('#loading .cancel'); await p.waitForTimeout(1700);
+  await p.evaluate(() => { window.__slow = false; }); ok(await calls('play_stream') === 0 && !(await shows()), 'Cancel also stops a film that was about to start');
+  await p.click('.title-page .btn.primary'); await p.waitForSelector('#loading'); await say('handoff', { id: 'tt1', season: 1, episodeNumber: 1 }); await p.waitForTimeout(1700);
+  await say('player', { state: 'open', title: 'Show' }); await p.waitForTimeout(900);
+  ok(await calls('play_stream') === 1 && !(await shows()), 'it goes when the player is there');
+  await p.click('.title-page .btn.primary'); await p.waitForSelector('#loading'); await say('nothing-worked', { ctx: { id: 'tt1', title: 'Show', site: 'Site 0', key: 's0' }, url: 'x', tried: 8 }); await p.waitForTimeout(100);
+  ok(!(await shows()) && await p.$eval('#modal', m => m.classList.contains('on')), 'no site had it: the question comes instead'); await p.click('#modal .back'); await p.waitForTimeout(100);
   // another audio language, asked for in the player: the sites to look on, the one it plays from first
   const line = await p.evaluate(async () => { const w = await import('./js/watch.js'); return w.languageLine({ id: 'tt1', name: 'Show', type: 'movie', year: '2019' }, { key: 's3' }, 'hi'); });
   ok(line[0].ctx.key === 's3' && !line[0].trusted && line[1].ctx.key === 'h1' && line[1].trusted && line.length === 10, 'language search: this site, then sites in Hindi, then the best ones');
