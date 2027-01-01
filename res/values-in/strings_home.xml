@@ -257,4 +257,8 @@
     <string name="home_glass">Kaca cair</string>
     <string name="home_glass_help">Bilah bening yang membiaskan halaman. Matikan jika gulir tersendat.</string>
     <string name="home_glass_old">Perlu Android 12 atau lebih baru. Di sini bilahnya solid.</string>
+    <string name="home_for_you">Untuk Anda</string>
+    <string name="home_because">Karena Anda menonton</string>
+    <string name="home_by_language">Menurut bahasa</string>
+    <string name="home_dub">Sulih suara %s</string>
 </resources>

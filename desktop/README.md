@@ -71,6 +71,9 @@ the `LetsPlay_x.y.z_x64_en-US.msi` installer as the run's artifact (the .msi its
   same site; other sites: their Next button), Servers (back to the page), cast, download.
 - **Catalog:** Home hero, Continue watching, My list, Movies/TV/Anime grids with genre chips and paging, title pages with
   episodes, cast, trailer, and Watch on (sites with a title link first, then the ones you use most).
+- **Recommendations:** Home's For you, Because you watched and By language rows. `ui/js/taste.js` turns the history into a profile, trains a small model on it (`learn`) and
+  ranks titles (the same rules as `Taste.java`, both tested against `tests/taste-cases.tsv`), `ui/js/foryou.js` fetches.
+  `ui/dubs.json` says which anime have a dub in which language; `scripts/anime-dubs.py` makes it again.
 - **IPTV:** playlist sources with language lists, your own M3U / single stream links, Xtream Codes, Stalker portals;
   groups, languages, favourites, search; channels that fail to start are hidden.
 - **Sports:** live and coming-up events scored for your country, plus the sports and live TV sites.

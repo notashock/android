@@ -5,6 +5,7 @@ import { icon } from './icons.js';
 import * as glass from './glass.js';
 import * as cat from './catalog.js';
 import * as find from './find.js';
+import * as foryou from './foryou.js';
 import * as watch from './watch.js';
 import * as sync from './sync.js';
 import * as stalker from './stalker.js';
@@ -232,6 +233,40 @@ function lateRow(page, title, sub, load, all) {
   });
 }
 
+/** "For you" and "Because you watched": each holds its place while it is worked out. None before something was watched or listed. */
+function forYouRows(page, me, hist) {
+  if (!hist.some(e => e.id || e.url) && !pref('favorites', []).length) return;
+  for (const [kind, name] of [['movie', 'Movies'], ['series', 'TV shows'], ['anime', 'Anime']]) lateRow(page, name, 'For you', me.then(m => foryou.forYou(m, kind)).catch(failed));
+  const row = h('div', { class: 'bleed' });   // its heading names the title, which is known once the history was looked through
+  page.add(row);
+  me.then(m => {
+    const s = foryou.because(m);
+    if (s) lateRow({ live: page.live, add: (...k) => row.append(...k) }, 'Because you watched', s.name, foryou.like(m, s).catch(failed));
+  }).catch(failed);
+}
+const failed = e => { console.warn(e); return []; };
+
+/** Films, series and anime in the language picked on the line above them. */
+function languageRows(page, me) {
+  const box = h('div', { class: 'bleed' }), rows = h('div', { class: 'bleed by-language' });
+  page.add(box);
+  me.catch(() => ({ seen: [], skip: new Set() })).then(m => {
+    if (!page.live()) return;
+    const { all, yours } = foryou.languagesFor(m), kept = pref('homeLang', '');
+    let asked = 0;
+    const draw = lang => {
+      const n = ++asked, part = { live: () => page.live() && n === asked, add: (...k) => rows.append(...k) };
+      rows.replaceChildren();
+      const load = ['movie', 'series', 'anime'].map(kind => foryou.inLanguage(m, lang, kind).catch(failed));
+      for (const [i, name] of ['Movies', 'TV shows', 'Anime'].entries()) lateRow(part, name, i === 2 && lang !== 'Japanese' ? `${lang} dub` : lang, load[i]);
+      Promise.all(load).then(l => { if (part.live() && l.every(x => !x.length)) rows.replaceChildren(notice('globe', `No ${lang} titles right now`, 'Pick another language, or check your connection.')); });
+    };
+    const now = all.includes(kept) ? kept : yours[0];
+    box.append(heading('By language'), filters('Language', all.map(l => [l, l]), now, l => { setPref('homeLang', l); draw(l); }), rows);
+    draw(now);
+  });
+}
+
 /** What a page says when it has nothing to show, and the way on. */
 function notice(pic, title, text, ...buttons) {
   return h('div', { class: 'empty' }, icon(pic), h('b', {}, title), h('div', {}, text), buttons.length ? h('div', { class: 'btns' }, buttons) : null);
@@ -279,6 +314,9 @@ const VIEWS = {
     page.add(hero);
     page.add(rowOf('Continue watching', hist.filter(e => !e.done || e.id).slice(0, 20).map(cwCard)));
     page.add(rowOf('My list', pref('favorites', []).map(posterCard)));
+    const me = foryou.watched(hist);
+    forYouRows(page, me, hist);
+    languageRows(page, me);
     if (!watch.siteData.rows.length) page.add(noSources());
     const rows = [lateRow(page, 'Movies', 'Popular', top, () => go('movies')), lateRow(page, 'TV shows', 'Popular', series, () => go('tv')),
       lateRow(page, 'Anime', 'Trending', anime, () => go('anime'))];

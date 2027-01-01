@@ -1,0 +1,117 @@
+# What the home page recommends, the same on Android (Taste.java) and Windows (taste.js). Tab-separated:
+# learn	kind		the two the model and the rule put first together, or "none" for too little to learn from
+# genres	a source's genres	ours, comma-separated
+# weight	days ago	done	how far (0-1)	episode	the vote
+# seen	kind	genres	language	weight	year (may be missing)	(a watched title for the next rank)
+# item	id	genres	language	rating	votes (empty = not said)	year	(a title for the next rank)
+# rank	kind	ids to leave out	the order of the ids (the year is 2026)	; then seen and item start empty again
+genres	Sci-Fi & Fantasy · Drama	sci-fi,fantasy,drama
+genres	Action & Adventure, Action	action,adventure
+genres	Science Fiction · Sports · Historical	sci-fi,sport,history
+genres		
+weight	0	yes	0	0	1
+weight	45	yes	0	0	0.5
+weight	0	no	0.05	0	0.15
+weight	0	no	0.05	4	1
+weight	0	no	0.5	0	0.7
+weight	0	no	0	1	0.5
+# nothing watched: the list stays as it is, without doubles
+item	a	Drama	Hindi	5	10	2001
+item	b	Comedy	Hindi	9	900	2026
+item	a	Drama	Hindi	5	10	2001
+rank	movie		a,b
+# crime films in Telugu: those first, then the genre, then the language; the watched one is left out
+seen	movie	Crime · Thriller	Telugu	1
+seen	movie	Crime · Drama	Telugu	0.5
+item	romance	Romance · Drama	Hindi	7	500	2020
+item	lang	Comedy · Romance	Telugu	7	500	2020
+item	genre	Crime · Thriller	Hindi	7	500	2020
+item	both	Crime · Thriller	Telugu	7	500	2020
+item	seen	Crime · Thriller	Telugu	9	900	2020
+rank	movie	seen	both,genre,lang,romance
+# a film left after two minutes does not outweigh one that was finished
+seen	movie	Horror	English	0.15
+seen	movie	Comedy	English	1
+item	h	Horror	English	7	500	2020
+item	c	Comedy	English	7	500	2020
+item	x	War	English	7	500	2020
+rank	movie		c,h,x
+# three votes of 10 do not beat a thousand of 8
+seen	movie	Action	Hindi	1
+item	few	Action	Hindi	10	3	2020
+item	many	Action	Hindi	8	1000	2020
+item	other	Drama	Hindi	6	1000	2020
+rank	movie		many,few,other
+# the same genre is not shown over and over when another liked one is close
+seen	movie	Action	Hindi	1
+seen	movie	Comedy	Hindi	0.95
+item	a1	Action	Hindi	7.4	500	2020
+item	a2	Action	Hindi	7.4	500	2020
+item	a3	Action	Hindi	7.4	500	2020
+item	c1	Comedy	Hindi	7.4	500	2020
+item	c2	Comedy	Hindi	7.4	500	2020
+item	c3	Comedy	Hindi	7.4	500	2020
+rank	movie		a1,c1,a2,c2,a3,c3
+# anime says little about films
+seen	anime	Romance	Japanese	1
+seen	movie	Action	English	0.5
+item	r	Romance	English	7	500	2020
+item	a	Action	English	7	500	2020
+rank	movie		a,r
+# the model (learn instead of rank): someone who watches only new films, of any genre; the rule alone puts the old film of the same genre first
+seen	movie	Action	Hindi	1	2026
+seen	movie	Comedy	Hindi	1	2026
+seen	movie	Drama	Hindi	1	2026
+seen	movie	Horror	Hindi	1	2026
+seen	movie	War	Hindi	1	2026
+item	o0	Action	Hindi	7	300	2000
+item	o1	Comedy	Hindi	7	301	2001
+item	o2	Drama	Hindi	7	302	2002
+item	o3	Horror	Hindi	7	303	2003
+item	o4	War	Hindi	7	304	2004
+item	o5	Action	Hindi	7	305	2005
+item	o6	Comedy	Hindi	7	306	2006
+item	o7	Drama	Hindi	7	307	2007
+item	o8	Horror	Hindi	7	308	2008
+item	o9	War	Hindi	7	309	2000
+item	o10	Action	Hindi	7	310	2001
+item	o11	Comedy	Hindi	7	311	2002
+item	o12	Drama	Hindi	7	312	2003
+item	o13	Horror	Hindi	7	313	2004
+item	o14	War	Hindi	7	314	2005
+item	o15	Action	Hindi	7	315	2006
+item	o16	Comedy	Hindi	7	316	2007
+item	o17	Drama	Hindi	7	317	2008
+item	o18	Horror	Hindi	7	318	2000
+item	o19	War	Hindi	7	319	2001
+item	new	Romance	Hindi	7	300	2026
+item	new2	Drama	Hindi	7	300	2025
+learn	movie		new2,new
+# four are too few to learn from: no model
+seen	movie	Action	Hindi	1	2026
+seen	movie	Comedy	Hindi	1	2026
+seen	movie	Drama	Hindi	1	2026
+seen	movie	Horror	Hindi	1	2026
+item	o0	Action	Hindi	7	300	2000
+item	o1	Comedy	Hindi	7	301	2001
+item	o2	Drama	Hindi	7	302	2002
+item	o3	Horror	Hindi	7	303	2003
+item	o4	War	Hindi	7	304	2004
+item	o5	Action	Hindi	7	305	2005
+item	o6	Comedy	Hindi	7	306	2006
+item	o7	Drama	Hindi	7	307	2007
+item	o8	Horror	Hindi	7	308	2008
+item	o9	War	Hindi	7	309	2000
+item	o10	Action	Hindi	7	310	2001
+item	o11	Comedy	Hindi	7	311	2002
+item	o12	Drama	Hindi	7	312	2003
+item	o13	Horror	Hindi	7	313	2004
+item	o14	War	Hindi	7	314	2005
+item	o15	Action	Hindi	7	315	2006
+item	o16	Comedy	Hindi	7	316	2007
+item	o17	Drama	Hindi	7	317	2008
+item	o18	Horror	Hindi	7	318	2000
+item	o19	War	Hindi	7	319	2001
+item	new	Romance	Hindi	7	300	2026
+item	new2	Drama	Hindi	7	300	2025
+learn	movie		none

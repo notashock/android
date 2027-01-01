@@ -2,6 +2,15 @@
 
 Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes.
 
+## Unreleased
+
+### 📱 Android, TV and Windows
+- **For you**: Home has rows of movies, TV shows and anime that fit what you watched. It goes by genre, language, rating and how recent a title is. What you finished counts most, what you left after a few minutes hardly, and older titles count less and less. What you already watched or have on My list is left out.
+- **A model that learns by itself**: after five titles of a kind, a small model trains on your history and finds habits of its own, such as only new films or only well-known ones. It trains again each time you watch something.
+- **Because you watched**: a row that starts from the last title you watched.
+- **By language**: pick a language on Home for its movies, TV shows and anime, the ones that fit you first. Languages you watch and those of your country come first. The anime row has shows with a dub in that language, Hindi, Tamil and Telugu included.
+- All of this is worked out on your device. Your history is not sent anywhere.
+
 ## 2.35.0
 
 ### 🏷️ Renamed
