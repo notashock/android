@@ -144,7 +144,7 @@ function stat(s) {
   const sc = watch.scores[s.key];
   if (!sc || sc.rate == null) return null;
   const secs = sc.avgMs ? ` · ~${Math.max(1, Math.round(sc.avgMs / 1000))} s` : '';
-  return h('small', { class: 'stat ' + (sc.rate >= 70 ? 'good' : sc.rate >= 40 ? 'mid' : 'bad'), title: 'How often this site started a video lately, and how fast' }, `${sc.rate}% worked${secs}`);
+  return h('small', { class: 'stat ' + (sc.rate >= 70 ? 'good' : sc.rate >= 40 ? 'mid' : 'bad'), title: 'How often this site started a video lately, and how fast' }, `${sc.rate}% worked${secs}${watch.multiAudio(s) ? ' · Several languages' : ''}`);
 }
 
 /** Matches on now and coming up, from the events sources: what is on first, then your country's sports and the biggest games. */

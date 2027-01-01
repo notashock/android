@@ -2409,6 +2409,16 @@ public class PlayerActivity extends Activity {
             && WebActivity.lineTitle != null && titleId().equals(WebActivity.lineTitle.id) && !player.isCurrentMediaItemLive();
     }
 
+    /** In how many languages the film can be heard; 1 when its tracks do not say. */
+    static int languages(Tracks t) {
+        java.util.Set<String> all = new java.util.HashSet<>();
+        for (Tracks.Group g : t.getGroups()) if (g.getType() == C.TRACK_TYPE_AUDIO) for (int i = 0; i < g.length; i++) {
+            String c = Lang.code(g.getTrackFormat(i).language);
+            if (c.isEmpty()) all.addAll(Lang.named(g.getTrackFormat(i).label, false)); else all.add(c);
+        }
+        return Math.max(1, all.size());
+    }
+
     /** The one audio track says which language it is. */
     static boolean says(Tracks t) {
         for (Tracks.Group g : t.getGroups()) if (g.getType() == C.TRACK_TYPE_AUDIO) for (int i = 0; i < g.length; i++)
@@ -2472,6 +2482,7 @@ public class PlayerActivity extends Activity {
         for (Tracks.Group g : tracks.getGroups()) audio |= g.getType() == C.TRACK_TYPE_AUDIO;
         if (languageDone || !audio) return;
         languageDone = true;
+        if (getIntent().hasExtra("rankKey")) WebActivity.siteSpeaks(getIntent().getStringExtra("rankKey"), languages(tracks));   // sites with several go first
         if (code.isEmpty() || playTrack(tracks, code) || !canHunt()) return;
         WebActivity page = WebActivity.active;
         if (page != null) for (Map<String, String[]> list : java.util.Arrays.asList(page.audios, page.servers))

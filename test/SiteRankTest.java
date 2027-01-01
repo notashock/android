@@ -39,6 +39,19 @@ public class SiteRankTest {
         check("untried explored", r.rank(Arrays.asList("meh", "new"), T0 + 100), Arrays.asList("new", "meh"));
 
         r = new SiteRank();
+        for (int i = 0; i < 5; i++) {
+            r.record("original", SiteRank.Outcome.WORKED, 3000, T0 + i);
+            r.record("dual", SiteRank.Outcome.WORKED, 9000, T0 + i);
+            r.record("broken", SiteRank.Outcome.FAILED, 0, T0 + i);
+        }
+        r.speaks("original", 1); r.speaks("dual", 2); r.speaks("broken", 3);
+        check("several languages go first", r.rank(Arrays.asList("broken", "original", "dual"), T0 + DAY), Arrays.asList("dual", "original", "broken"));
+        r.speaks("dual", 1);
+        check("one film does not undo it", SiteRank.fromText(r.toText()).multi("dual", false), true);
+        check("the list counts while nothing is known", r.multi("new", true) && !r.multi("original", true) && r.score("new", true, T0) > r.score("new", T0), true);
+        check("stats from before are kept", SiteRank.fromText("s\t2.0\t0.0\t4000.0\t0\t5\t0\n").sites.get("s").multi, -1.0);
+
+        r = new SiteRank();
         r.record("s", SiteRank.Outcome.ABANDONED, 0, T0);
         check("abandon half", r.sites.get("s").fail, 0.5);
         r.record("s", SiteRank.Outcome.OUTRUN, 9000, T0 + 5);

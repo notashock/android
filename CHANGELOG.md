@@ -9,7 +9,12 @@ Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and An
 - **A loading screen in the app itself**: which site is being tried and how far it is, **Next site** (Alt+→) and **Cancel** (Esc).
 - **Faster loading**: up to three sites are tried at once instead of two. A site that fails, says it cannot play or asks whether you are a person is replaced at once, and the film no longer waits for its intro times.
 - **Films without sound**: some sites send picture and sound as two streams, and the app took only the picture. It now finds the playlist that names both, or plays the two together, also in downloads and on a TV. A site whose film has no sound at all is passed over.
+- **New subtitle list in the player.** "Find subtitles" used to open in the main window, behind the film. Now everything is in one list over the film: the film's own subtitles, the site's files by name, and what OpenSubtitles has, your language first. **Try another** takes the next file when the text or timing is wrong. Size, height and timing have − and + buttons, and size and height stay for the next film.
+- What you picked stays on when the film goes on from another site, and a site's file in a language that is not yours no longer comes on by itself.
 - Without an internet connection the app says so, and no longer counts it against the sites.
+
+### 📱 Android, TV and Windows
+- **Sites with several audio languages go first.** The app remembers which sites' films really had more than one, and until it has seen one it goes by the site list's "Dual Audio" tag. A site that often fails still goes below one that works.
 
 ## 2.35.0
 

@@ -22,10 +22,14 @@ async function loadScores() {
 /** LetsPlayer plays the film, and the sites are only asked for it out of sight, where nobody can answer a human check. */
 const ours = () => pref('anantPlayer', true);
 
+/** The site has films in several audio languages: what its films showed (src/ranking.rs), else what its list says of it. */
+export const multiAudio = s => scores[s.key]?.multi ?? (s.tags || []).some(t => /(dual|multi)[ -]?(audio|lang)/i.test(t));
+
 /** How good a site looks for a title right now: the learned score, plus a nudge for sites that open the title
- * directly (no search step), that the user picks often, or that do not start with a human check. */
+ * directly (no search step), that have several audio languages, that the user picks often, or that do not start with a human check. */
 function rankValue(s, uses) {
-  return (scores[s.key]?.score ?? 0.5) + (s.linked ? 0.2 : 0) + Math.min(uses[s.key] || 0, 20) * 0.005 - (s.cloudflare ? (ours() ? 0.4 : 0.1) : 0);
+  const score = scores[s.key]?.score ?? 0.5;
+  return score * (scores[s.key]?.multi == null && multiAudio(s) ? 1.4 : 1) + (s.linked ? 0.2 : 0) + Math.min(uses[s.key] || 0, 20) * 0.005 - (s.cloudflare ? (ours() ? 0.4 : 0.1) : 0);
 }
 
 /** Sites to watch a title on, best first (see rankValue). */
@@ -167,15 +171,22 @@ export async function findSubtitles(req) {
   } catch { return []; }
 }
 
-async function subtitlePicker(req) {
-  const subs = await findSubtitles(req);
-  if (!subs.length) return toast('No subtitles found for this title');
-  const mine = pref('subLang', 'eng');
-  subs.sort((a, b) => (b.lang === mine) - (a.lang === mine));
-  const box = h('div', { class: 'list' }, subs.slice(0, 60).map(s => h('div', {
-    class: 'item', onclick: async () => { await invoke('player_command', { args: ['sub-add', s.url, 'select', s.lang, s.lang] }); closeModal(); toast('Subtitles added'); },
-  }, h('div', { class: 'ico' }, s.lang.slice(0, 3).toUpperCase()), h('div', { class: 'grow' }, h('b', {}, s.lang)))));
-  modal('Subtitles', box, [{ label: 'Close' }]);
+/** The player's subtitle list asks for what there is online: [{name, urls}], the language from the settings first. */
+async function onlineSubtitles(req) {
+  const names = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' });
+  // OpenSubtitles has a few codes of its own
+  const own = { pob: 'Portuguese (Brazil)', pb: 'Portuguese (Brazil)', zht: 'Chinese (traditional)', zhe: 'Chinese and English', spl: 'Spanish (Latin America)', ea: 'Spanish (Latin America)', scc: 'Serbian', mne: 'Montenegrin' };
+  const name = code => { try { return own[code] || names.of(code) || code.toUpperCase(); } catch { return code; } };
+  const all = new Map();
+  for (const s of await findSubtitles(req)) {
+    if (!/^https?:/.test(s.url || '') || !s.lang) continue;
+    const n = name(s.lang);
+    if (!all.has(n)) all.set(n, []);
+    if (all.get(n).length < 12 && !all.get(n).includes(s.url)) all.get(n).push(s.url);
+  }
+  const mine = name(pref('subLang', 'eng'));
+  const list = [...all].map(([name, urls]) => ({ name, urls })).sort((a, b) => (b.name === mine) - (a.name === mine) || a.name.localeCompare(b.name));
+  await invoke('player_command', { args: ['script-message', 'ap-online', JSON.stringify(list)] });
 }
 
 // ---- cast ----
@@ -247,7 +258,7 @@ export function init(go) {
   });
   listen('player-cast', ({ req, pos }) => castPicker(req, pos));
   listen('player-download', ({ req }) => download(req));
-  listen('player-subtitles', ({ req }) => subtitlePicker(req));
+  listen('player-subtitles', ({ req }) => onlineSubtitles(req));
   listen('error', e => { loading.hide(); toast(String(e)); });
   // without AnantPlayer there is no race (src/race.rs): the site showed no video in time, so the next best one opens
   listen('site-failed', ({ site }) => {

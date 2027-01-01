@@ -14,13 +14,13 @@ const ok = (good, name, more = '') => { bad += !good; console.log(good ? 'PASS' 
 const until = async (what, ms) => { for (const end = Date.now() + ms; Date.now() < end; await wait(200)) { const r = await what().catch(() => null); if (r) return r; } return null; };
 
 // ---- the sites ----
-execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=10', '-t', '60', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '20', '-hls_time', '4', '-hls_list_size', '0', path.join(dir, 'film.m3u8')]);
+execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=10', '-f', 'lavfi', '-i', 'sine=440', '-t', '60', '-c:a', 'aac', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '20', '-hls_time', '4', '-hls_list_size', '0', path.join(dir, 'film.m3u8')]);
 execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=10', '-t', '20', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', path.join(dir, 'clip.mp4')]);
 // picture and sound apart, as some sites send them
 const TEST = t => ['-f', 'lavfi', '-t', '60', '-i', t], HLS = ['-hls_time', '4', '-hls_list_size', '0'];
 execFileSync(ffmpeg, ['-v', 'error', ...TEST('testsrc2=s=640x360:r=10'), ...TEST('sine=440'), '-map', '0', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '20', ...HLS, path.join(dir, 'picture.m3u8'), '-map', '1', '-c:a', 'aac', ...HLS, path.join(dir, 'sound.m3u8')]);
 // the playlist that names both, under an address that does not look like one
-fs.writeFileSync(path.join(dir, 'names'), '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Hindi",LANGUAGE="hi",DEFAULT=YES,URI="sound.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=300000,AUDIO="a"\npicture.m3u8\n');
+fs.writeFileSync(path.join(dir, 'names'), '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Hindi",LANGUAGE="hi",DEFAULT=YES,URI="sound.m3u8"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="English",LANGUAGE="en",URI="sound.m3u8?en"\n#EXT-X-STREAM-INF:BANDWIDTH=300000,AUDIO="a"\npicture.m3u8\n');
 const PAGES = {
   silent: `<h1>SITE PAGE</h1><script>fetch('/picture.m3u8?silent')</script>`,
   apart: `<h1>SITE PAGE</h1><script>fetch('/picture.m3u8'); setTimeout(() => fetch('/sound.m3u8'), 1500)</script>`,
@@ -125,8 +125,17 @@ const picture = name => execFileSync('powershell', ps(`Add-Type -AssemblyName Sy
       fs.rmSync(mpvLog, { force: true });
       await open(line);
       const log = await until(async () => { const t = fs.readFileSync(mpvLog, 'utf8'); return /Audio +--aid=1/.test(t) && /restart complete/.test(t) && t; }, 40000);
-      ok(log && log.includes(opens), name, log ? log.split('\n').filter(l => /--aid=|restart complete/.test(l)).slice(0, 3).join(' ') : fs.existsSync(mpvLog) ? fs.readFileSync(mpvLog, 'utf8').split('\n').filter(l => /error|Opening|--vid|Exiting/i.test(l)).slice(-15).join('\n') : 'no player');
+      ok(log && log.includes(opens), name, log ? log.split('\n').filter(l => /--aid=|restart complete/.test(l)).slice(0, 3).join(' ') + ' ' + (log.split('\n').find(l => /audio (device|output)|no sound|\[ao/i.test(l)) || '') : fs.existsSync(mpvLog) ? fs.readFileSync(mpvLog, 'utf8').split('\n').filter(l => /error|Opening|--vid|Exiting/i.test(l)).slice(-15).join('\n') : 'no player');
     }
+    const learned = await ui.evaluate(() => window.__TAURI__.core.invoke('site_scores', { sites: ['apart', 'named'] }));
+    ok(learned.named?.multi === true && learned.apart?.multi === false, 'the app learns which site has several languages', JSON.stringify(learned));
+    // the subtitle list, with what the app found online
+    const say = (...args) => ui.evaluate(a => window.__TAURI__.core.invoke('player_command', { args: a }), args);
+    await say('keypress', 't'); await wait(700);
+    await say('script-message', 'ap-online', JSON.stringify([{ name: 'English', urls: ['http://127.0.0.1:8791/a.vtt', 'http://127.0.0.1:8791/b.vtt'] }, { name: 'Hindi', urls: ['http://127.0.0.1:8791/c.vtt'] }]));
+    await wait(1000); picture('subtitles');
+    const errors = fs.readFileSync(mpvLog, 'utf8').split('\n').filter(l => /anantplayer/.test(l) && /error|traceback/i.test(l));
+    ok(!errors.length, 'the player controls run without an error', errors.slice(0, 4).join(' '));
   } catch (e) { ok(false, 'the run', e.stack); picture('failed'); } finally {
     const main = l => /^\d+\|LetsPlay\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|Let's Play$/.test(l);
     const all = lines.filter(l => l.includes('|'));

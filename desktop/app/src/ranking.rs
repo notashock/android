@@ -56,6 +56,19 @@ pub fn record(app: &AppHandle, site: &str, outcome: Outcome) {
     let _ = app.emit("site-stats", ());
 }
 
+/// A film of `site` has sound in this many languages.
+pub fn speaks(app: &AppHandle, site: &str, languages: usize) {
+    let s = app.state::<AppState>();
+    let json = {
+        let mut r = s.ranker.lock();
+        r.speaks(site, languages);
+        r.to_json()
+    };
+    store::write_atomic(&file(&s), json.as_bytes());
+    log::info!("site {site}: {languages} audio language(s)");
+    let _ = app.emit("site-stats", ());
+}
+
 /// A catalog title was opened on `site`: start timing it, and fail it if no video shows up in time.
 pub fn begin(app: &AppHandle, site: String, searching: bool) {
     end_early(app);

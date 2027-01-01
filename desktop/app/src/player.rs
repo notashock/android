@@ -114,6 +114,8 @@ pub struct PlayerSession {
     speed: u64,
     last_pos: f64,
     proven: bool,
+    /// The audio languages of this stream were counted for its site.
+    counted: bool,
     /// What happens to the site's page when the player closes.
     after: After,
     hunt: Hunt,
@@ -205,6 +207,11 @@ fn args(state: &AppState, req: &PlayRequest, start: f64, pipe: &str) -> Vec<Stri
     }
     if let Some(lang) = state.store.get("subLang").and_then(|v| v.as_str().map(str::to_string)) {
         a.push(format!("--slang={lang}"));
+    }
+    for name in ["sub-scale", "sub-pos"] {
+        if let Some(v) = state.store.get(name).and_then(|v| v.as_f64()) {
+            a.push(format!("--{name}={v:.2}"));
+        }
     }
     let audio = state.store.str("audioLang");
     if !audio.is_empty() {
@@ -372,6 +379,7 @@ pub fn play(app: &AppHandle, mut req: PlayRequest) -> Result<(), String> {
         speed: 0,
         last_pos: start,
         proven: false,
+        counted: false,
         after: After::Normal,
         hunt: Hunt::default(),
     });
@@ -433,7 +441,7 @@ async fn ipc_loop(app: AppHandle, pid: u32, pipe: String, mut rx: mpsc::Unbounde
         log::warn!("mpv IPC did not come up on {pipe}");
         return;
     };
-    for (i, p) in ["time-pos", "duration", "pause", "cache-speed"].iter().enumerate() {
+    for (i, p) in ["time-pos", "duration", "pause", "cache-speed", "track-list"].iter().enumerate() {
         let _ = w.write_all(format!("{}\n", json!({"command": ["observe_property", i + 1, p]})).as_bytes()).await;
     }
     introduce(&app.state::<AppState>(), pid);
@@ -455,6 +463,15 @@ async fn ipc_loop(app: AppHandle, pid: u32, pipe: String, mut rx: mpsc::Unbounde
                 let state = app.state::<AppState>();
                 match ev["event"].as_str() {
                     Some("property-change") => {
+                        if ev["name"] == "track-list" {
+                            if let Some(n) = languages(&ev["data"]) {
+                                let key = session(&state, pid, |p| if std::mem::replace(&mut p.counted, true) { String::new() } else { p.req.key.clone() }).unwrap_or_default();
+                                if !key.is_empty() {
+                                    ranking::speaks(&app, &key, n);
+                                }
+                            }
+                            continue;
+                        }
                         let mut skip_cmd = None;
                         if let Some(p) = state.player.lock().as_mut() {
                             match ev["name"].as_str() {
@@ -491,6 +508,10 @@ async fn ipc_loop(app: AppHandle, pid: u32, pipe: String, mut rx: mpsc::Unbounde
                         if args.first().map(String::as_str) == Some("anantplay") {
                             match args.get(1).map(String::as_str) {
                                 Some("language") => language_action(&app, pid, args.get(2).map(String::as_str).unwrap_or(""), args.get(3).map(String::as_str).unwrap_or("")),
+                                // how the subtitles look stays for the next film
+                                Some("keep") => if let (Some(name @ ("sub-scale" | "sub-pos")), Some(v)) = (args.get(2).map(String::as_str), args.get(3).and_then(|v| v.parse::<f64>().ok())) {
+                                    state.store.set(name, json!(v));
+                                },
                                 Some(action) => player_action(&app, action),
                                 None => {}
                             }
@@ -503,13 +524,34 @@ async fn ipc_loop(app: AppHandle, pid: u32, pipe: String, mut rx: mpsc::Unbounde
     }
 }
 
+/// In how many languages the film can be heard, from mpv's list of tracks; None while it has none.
+fn languages(list: &Value) -> Option<usize> {
+    let sound: Vec<&Value> = list.as_array()?.iter().filter(|t| t["type"] == "audio").collect();
+    if sound.is_empty() {
+        return None;
+    }
+    let mut all: Vec<String> = sound.iter().filter_map(|t| anant_core::lang::of_track(t["lang"].as_str().unwrap_or(""), t["title"].as_str().unwrap_or(""))).collect();
+    all.sort();
+    all.dedup();
+    Some(all.len().max(1))
+}
+
 /// Tells the player's bar (player/anantplayer.lua) what plays and which of the app's buttons fit it.
 fn introduce(state: &AppState, pid: u32) {
     let Some(req) = session(state, pid, |p| p.req.clone()) else { return };
     let line = [req.episode.as_str(), req.site.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("  ·  ");
     command(state, json!(["script-message", "ap-info", req.title, line]));
     command(state, json!(["script-message", "ap-can", bar_buttons(&req)]));
+    command(state, json!(["script-message", "ap-subs", bar_subs(state, &req).to_string()]));
     tell_language(state, pid);
+}
+
+/// The names of the site's subtitle files (mpv knows only their addresses), and the language set for subtitles.
+fn bar_subs(state: &AppState, req: &PlayRequest) -> Value {
+    let files: serde_json::Map<String, Value> = req.subs.iter().map(|s| (s.url.clone(), json!(s.label))).collect();
+    let set = state.store.str("subLang");
+    let mine = anant_core::lang::name(if set.is_empty() { "eng" } else { &set });
+    json!({"files": files, "mine": mine})
 }
 
 fn bar_buttons(req: &PlayRequest) -> String {
@@ -518,7 +560,7 @@ fn bar_buttons(req: &PlayRequest) -> String {
         can.push("download");
     }
     if !req.id.is_empty() && !req.live {
-        can.push("language");
+        can.extend(["language", "subs"]);
     }
     if !req.page_url.is_empty() {
         can.push("servers");
@@ -877,6 +919,7 @@ fn load(state: &AppState, pid: u32, new: Option<PlayRequest>) {
             p.req = new;
         }
         p.recovering = false;
+        p.counted = false;
         (p.stuck, p.came) = (0, 0);
         (p.req.clone(), p.pos)
     }) else {
