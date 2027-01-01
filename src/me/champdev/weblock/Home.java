@@ -634,6 +634,15 @@ public class Home extends Activity {
             posterRow(row(), App.t(R.string.home_my_list), mine);
         }
         String movies = App.t(R.string.home_tab_movies), shows = App.t(R.string.home_tab_tv), anime = App.t(R.string.home_tab_anime);
+        if (ForYou.any()) {   // what fits what you watched; a kind you never watch has no row
+            String you = App.t(R.string.home_for_you);
+            titleRow(movies, you, "movie", ForYou.row("me", ForYou.MOVIE), -1);
+            titleRow(shows, you, "series", ForYou.row("me", ForYou.SERIES), -1);
+            titleRow(anime, you, "series", ForYou.row("me", ForYou.ANIME), -1);
+            History.Entry b = ForYou.because();
+            if (b != null) titleRow(App.t(R.string.home_because), b.title, b.type.equals("series") ? "series" : "movie", ForYou.row("because", b.id, b.anime ? ForYou.ANIME : b.type), -1);
+        }
+        languageSection(movies, shows, anime);
         // The viewer's own country first (its languages' most popular titles), then the world's
         String region = App.region();
         loadHero();
@@ -648,6 +657,58 @@ public class Home extends Activity {
         // The rows below the first screen are added a frame later, so Home shows up at once
         final int id = built;
         col.post(() -> { if (id == built && tab == 0) lowerHome(movies, shows, anime); });
+    }
+
+    /** Films, series and anime in the language picked on the line above them; only the rows are drawn again when another one is picked. */
+    void languageSection(String movies, String shows, String anime) {
+        List<String> all = ForYou.languages(true);
+        String kept = App.prefs.getString("homeLang", "");
+        final String[] now = {all.contains(kept) ? kept : all.get(0)};
+        col.addView(heading(App.t(R.string.home_by_language)));
+        LinearLayout holder = new LinearLayout(this), rows = new LinearLayout(this);
+        for (LinearLayout box : new LinearLayout[]{holder, rows}) {
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setClipChildren(false);
+            box.setClipToPadding(false);
+            col.addView(box);
+        }
+        LinearLayout line = filterLine(holder), chips = (LinearLayout) line.getTag();
+        List<String> quick = new ArrayList<>(all.subList(0, Math.min(12, all.size())));
+        if (!quick.contains(now[0])) quick.add(1, now[0]);
+        Runnable[] draw = new Runnable[1];
+        java.util.function.Consumer<String> pick = l -> {
+            now[0] = l;
+            App.prefs.edit().putString("homeLang", l).apply();
+            draw[0].run();
+        };
+        line.addView(facet(App.t(R.string.filter_language), R.drawable.ic_grid, false, v -> pickFrom(App.t(R.string.filter_language), all, null, all.indexOf(now[0]), i -> {
+            String l = all.get(i);
+            if (!quick.contains(l)) {   // from further down the list: a chip of its own, after the first
+                quick.add(1, l);
+                chips.addView(languageChip(l, pick), 1);
+            }
+            pick.accept(l);
+        })), 0);
+        for (String l : quick) chips.addView(languageChip(l, pick));
+        draw[0] = () -> {
+            for (int i = 0; i < chips.getChildCount(); i++) {
+                TextView c = (TextView) chips.getChildAt(i);
+                dress(c, quick.get(i).equals(now[0]));
+                if (quick.get(i).equals(now[0]) && i > 0) inView(c);
+            }
+            rows.removeAllViews();
+            String l = now[0];
+            titleRow(rows, movies, l, "movie", ForYou.row("in", l, ForYou.MOVIE), -1);
+            titleRow(rows, shows, l, "series", ForYou.row("in", l, ForYou.SERIES), -1);
+            titleRow(rows, anime, l.equals("Japanese") ? l : App.t(R.string.home_dub, l), "series", ForYou.row("in", l, ForYou.ANIME), -1);
+        };
+        draw[0].run();
+    }
+
+    TextView languageChip(String language, java.util.function.Consumer<String> pick) {
+        TextView c = chip(v -> pick.accept(language));
+        c.setText(language);
+        return c;
     }
 
     void lowerHome(String movies, String shows, String anime) {
@@ -1291,11 +1352,15 @@ public class Home extends Activity {
 
     /** A poster row that draws at once from disk if it can, else fills in when the catalog answers. */
     void titleRow(String head, String sub, String type, String extra, int moreTab) {
+        titleRow(col, head, sub, type, extra, moreTab);
+    }
+
+    void titleRow(LinearLayout col, String head, String sub, String type, String extra, int moreTab) {
         View h = heading(head, sub);
         col.addView(h);
-        LinearLayout row = row();
+        LinearLayout row = row(col);
         final int id = built;
-        boolean local = extra.startsWith("local=") || extra.startsWith("rank=") || extra.startsWith(Aio.ROW);   // a bonus row: gone when its source is down, no error line
+        boolean local = extra.startsWith("local=") || extra.startsWith("rank=") || extra.startsWith(Aio.ROW) || extra.startsWith(ForYou.ROW);   // a bonus row: gone when its source is down, no error line
         List<Catalog.Title> hit = Catalog.cached(type, extra);
         if (hit != null && !(local && hit.isEmpty())) { fillPosters(row, head, hit, extra, moreTab); return; }
         skeleton(row, posterW());
@@ -1382,6 +1447,7 @@ public class Home extends Activity {
     /** `extra` "genre=X": More opens the tab on that genre chip. moreTab -1: no More (the row is on that tab already). */
     void fillPosters(LinearLayout row, String head, List<Catalog.Title> list, String extra, int moreTab) {
         if (extra.startsWith(Aio.ROW)) { posterRow(row, head, list, "movie", extra); return; }   // 15 and a More that opens all of the setup's list as a grid
+        if (extra.startsWith(ForYou.ROW)) { posterRow(row, head, list); return; }
         if (extra.startsWith("rank=")) {   // a language's New or Popular: 15 and a More that opens all of it as a grid
             String[] r = extra.substring(5).split(":", 2);
             posterRow(row, App.t(r[0].equals("new") ? R.string.home_new : R.string.home_popular) + (r[1].equals("All") ? "" : "  " + r[1]), list);

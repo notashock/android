@@ -257,4 +257,8 @@
     <string name="home_glass">Cristal líquido</string>
     <string name="home_glass_help">Barras transparentes que curvan la página. Desactívalo si va a tirones.</string>
     <string name="home_glass_old">Necesita Android 12 o posterior. Aquí las barras son opacas.</string>
+    <string name="home_for_you">Para ti</string>
+    <string name="home_because">Porque viste</string>
+    <string name="home_by_language">Por idioma</string>
+    <string name="home_dub">Doblaje: %s</string>
 </resources>

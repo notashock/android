@@ -75,6 +75,11 @@ body.blurred .tb-title, body.blurred .tb-buttons button { opacity: .55; }
 #main { position: absolute; inset: 0; isolation: isolate; overflow-y: auto; overflow-x: hidden; padding: calc(var(--tb) + 26px) 0 56px; scroll-behavior: smooth; outline: none; }
 #main > * { margin-left: var(--left); margin-right: var(--right); }
 #main > .scroller, #main > .hero, #main > .backdrop { margin-left: 0; margin-right: 0; }
+/* a part of Home that is drawn on its own: its headings and rows line up with the page's */
+#main .bleed { margin-left: 0; margin-right: 0; }
+.bleed > h2, .bleed > .filters, .bleed > .empty { margin-left: var(--left); margin-right: var(--right); }
+.bleed > .filters { margin-right: 0; }
+.by-language { min-height: 900px; }   /* the page below does not jump when another language is picked */
 #main.enter > * { animation: rise .32s var(--ease) backwards; }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
 h1 { font-size: 32px; line-height: 1.15; margin: 0 0 18px; letter-spacing: -.4px; }

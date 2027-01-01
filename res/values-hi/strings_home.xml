@@ -257,4 +257,8 @@
     <string name="home_glass">लिक्विड ग्लास</string>
     <string name="home_glass_help">पारदर्शी बार, जो पीछे का पेज मोड़ते हैं। स्क्रॉल अटके तो बंद करें।</string>
     <string name="home_glass_old">Android 12 या नया चाहिए। यहाँ बार ठोस हैं।</string>
+    <string name="home_for_you">आपके लिए</string>
+    <string name="home_because">क्योंकि आपने देखा</string>
+    <string name="home_by_language">भाषा के अनुसार</string>
+    <string name="home_dub">%s डब</string>
 </resources>

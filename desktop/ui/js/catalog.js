@@ -87,10 +87,10 @@ export async function addGenres(titles) {
   return got.some(Boolean);
 }
 
-export async function meta(t) {
+export async function meta(t, keep = TTL) {
   const url = t.anime ? `${KITSU}/meta/anime/${t.id}.json` : `${BASE}/meta/${t.type}/${t.id}.json`;
   try {
-    const r = await json(url, { cache: TTL });
+    const r = await json(url, { cache: keep });
     return r.meta ? { ...t, ...title(r.meta, t.anime), id: t.id } : t;
   } catch { return t; }
 }

@@ -279,4 +279,8 @@
     <string name="home_glass">Liquid glass</string>
     <string name="home_glass_help">Clear bars that bend the page behind them. Turn off if scrolling stutters.</string>
     <string name="home_glass_old">Needs Android 12 or newer. The bars are solid here.</string>
+    <string name="home_for_you">For you</string>
+    <string name="home_because">Because you watched</string>
+    <string name="home_by_language">By language</string>
+    <string name="home_dub">%s dub</string>
 </resources>
