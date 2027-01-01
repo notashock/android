@@ -41,7 +41,7 @@ pub fn load(s: &AppState) {
     for d in &mut l {
         if d.status == "running" || d.status == "queued" {
             d.status = "failed".into();
-            d.error = "Stopped when AnantPlay closed".into();
+            d.error = "Stopped when KinoHop closed".into();
         }
     }
     *s.downloads.lock() = l;
@@ -56,7 +56,7 @@ fn save(app: &AppHandle) {
 
 fn folder(s: &AppState) -> PathBuf {
     let custom = s.store.str("downloadDir");
-    let dir = if !custom.is_empty() { PathBuf::from(custom) } else { dirs::video_dir().unwrap_or_else(|| s.store.dir.clone()).join("AnantPlay") };
+    let dir = if !custom.is_empty() { PathBuf::from(custom) } else { dirs::video_dir().unwrap_or_else(|| s.store.dir.clone()).join("KinoHop") };
     let _ = std::fs::create_dir_all(&dir);
     dir
 }

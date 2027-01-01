@@ -142,7 +142,7 @@ final class Simkl {
         String version = Update.installed();
         HttpURLConnection c = Warp.open(API + path + "?client_id=" + CLIENT_ID + "&app-name=anantplay&app-version=" + version);
         c.setRequestMethod(method);
-        c.setRequestProperty("User-Agent", "AnantPlay/" + version);
+        c.setRequestProperty("User-Agent", "KinoHop/" + version);
         if (token != null) c.setRequestProperty("Authorization", "Bearer " + token);
         if (body != null) {
             c.setDoOutput(true);

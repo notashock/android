@@ -18,11 +18,11 @@
     <string name="web_download_failed">Falha no download: %1$s</string>
     <string name="web_saved">%1$s salvo em Downloads</string>
     <string name="web_reload">Recarregar</string>
-    <string name="web_play_native">Reproduzir no AnantPlayer</string>
-    <string name="web_native_auto">AnantPlayer: automático (troca quando um vídeo começa)</string>
-    <string name="web_native_off">AnantPlayer: desligado</string>
-    <string name="web_native_off_toast">AnantPlayer desligado</string>
-    <string name="web_native_on_toast">AnantPlayer ligado</string>
+    <string name="web_play_native">Reproduzir no KinoPlayer</string>
+    <string name="web_native_auto">KinoPlayer: automático (troca quando um vídeo começa)</string>
+    <string name="web_native_off">KinoPlayer: desligado</string>
+    <string name="web_native_off_toast">KinoPlayer desligado</string>
+    <string name="web_native_on_toast">KinoPlayer ligado</string>
     <string name="web_use_warp">Usar WARP em %1$s</string>
     <string name="web_no_warp">Não usar WARP em %1$s</string>
     <string name="web_warp_on_site">WARP ligado para este site</string>

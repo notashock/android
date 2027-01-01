@@ -212,7 +212,7 @@ pub fn open(app: &AppHandle, url: &str, ctx: SiteContext) -> Result<(), String> 
     let load_app = app.clone();
     let title_app = app.clone();
     let mut b = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(parsed))
-        .title("AnantPlay")
+        .title("KinoHop")
         .inner_size(1280.0, 800.0)
         .maximized(true)
         .background_color(tauri::window::Color(14, 12, 19, 255))
@@ -226,7 +226,7 @@ pub fn open(app: &AppHandle, url: &str, ctx: SiteContext) -> Result<(), String> 
             let s = title_app.state::<AppState>();
             s.site.lock().page_title = t.clone();
             if let Some(w) = title_app.get_webview_window(LABEL) {
-                let _ = w.set_title(&format!("{t} · AnantPlay"));
+                let _ = w.set_title(&format!("{t} · KinoHop"));
             }
         })
         .on_page_load(move |w, p| {

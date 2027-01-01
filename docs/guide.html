@@ -1,43 +1,43 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>User guide - AnantPlay</title>
-<meta name="description" content="How to install and use AnantPlay: the TV remote, touch controls, AnantPlayer, IPTV, WARP, ad blocking, your own playlists and Simkl.">
-<meta property="og:title" content="User guide - AnantPlay"><meta property="og:description" content="How to install and use AnantPlay: the TV remote, touch controls, AnantPlayer, IPTV, WARP, ad blocking, your own playlists and Simkl."><meta property="og:image" content="banner.png">
+<title>User guide - KinoHop</title>
+<meta name="description" content="How to install and use KinoHop: the TV remote, touch controls, KinoPlayer, IPTV, WARP, ad blocking, your own playlists and Simkl.">
+<meta property="og:title" content="User guide - KinoHop"><meta property="og:description" content="How to install and use KinoHop: the TV remote, touch controls, KinoPlayer, IPTV, WARP, ad blocking, your own playlists and Simkl."><meta property="og:image" content="banner.png">
 <meta name="theme-color" content="#120e1a"><link rel="icon" href="icon.png"><link rel="stylesheet" href="style.css">
 </head><body>
 <header class="nav"><div class="in">
 <a class="brand" href="index.html"><img src="icon.png" alt=""><span>Anant<b>Play</b></span></a>
-<nav><a href="index.html">Overview</a><a href="guide.html" class="on">User guide</a><a href="build.html">Build</a><a href="https://github.com/AnantPlay/android">GitHub</a></nav>
+<nav><a href="index.html">Overview</a><a href="guide.html" class="on">User guide</a><a href="build.html">Build</a><a href="https://github.com/notashock/kinohop">GitHub</a></nav>
 </div></header>
 
 <main><div class="layout">
-<aside class="toc"><a href="#install">Install</a><a href="#browse">Browse and play</a><a href="#favorites">Favorites and My list</a><a href="#addsite">Add your own site</a><a href="#remote">TV remote</a><a href="#touch">Phone and tablet</a><a href="#player">AnantPlayer</a><a href="#episodes">Episodes and skipping</a><a href="#cast">Cast to TV</a><a href="#subtitles">Subtitles</a><a href="#downloads">Downloads</a><a href="#simkl">Simkl</a><a href="#punchplay">PunchPlay</a><a href="#animelists">MyAnimeList and AniList</a><a href="#iptv">IPTV</a><a href="#mature">Mature channels</a><a href="#addstream">Add a stream or playlist</a><a href="#sources">Sources</a><a href="#network">WARP and ad blocking</a><a href="#troubleshooting">Troubleshooting</a></aside>
+<aside class="toc"><a href="#install">Install</a><a href="#browse">Browse and play</a><a href="#favorites">Favorites and My list</a><a href="#addsite">Add your own site</a><a href="#remote">TV remote</a><a href="#touch">Phone and tablet</a><a href="#player">KinoPlayer</a><a href="#episodes">Episodes and skipping</a><a href="#cast">Cast to TV</a><a href="#subtitles">Subtitles</a><a href="#downloads">Downloads</a><a href="#simkl">Simkl</a><a href="#punchplay">PunchPlay</a><a href="#animelists">MyAnimeList and AniList</a><a href="#iptv">IPTV</a><a href="#mature">Mature channels</a><a href="#addstream">Add a stream or playlist</a><a href="#sources">Sources</a><a href="#network">WARP and ad blocking</a><a href="#troubleshooting">Troubleshooting</a></aside>
 <article>
 <h1>User guide</h1>
-<p class="sub">Everything you need to use AnantPlay on a TV or a phone.</p>
+<p class="sub">Everything you need to use KinoHop on a TV or a phone.</p>
 
 <h2 id="install">Install</h2>
-<p>Download the right file from the <a href="https://github.com/AnantPlay/android/releases/latest">latest release</a>.</p>
+<p>Download the right file from the <a href="https://github.com/notashock/kinohop/releases/latest">latest release</a>.</p>
 <table><tr><th>File</th><th>Use it on</th></tr>
-<tr><td><code>AnantPlay-TV-vX.Y.Z.apk</code></td><td>Android TV, Google TV, Fire TV and boxes. It adds the launcher entry and banner.</td></tr>
-<tr><td><code>AnantPlay-Android-vX.Y.Z.apk</code></td><td>Phones and tablets.</td></tr></table>
+<tr><td><code>KinoHop-TV-vX.Y.Z.apk</code></td><td>Android TV, Google TV, Fire TV and boxes. It adds the launcher entry and banner.</td></tr>
+<tr><td><code>KinoHop-Android-vX.Y.Z.apk</code></td><td>Phones and tablets.</td></tr></table>
 <p><b>Phone:</b> open the downloaded file and allow installs from your browser or file manager when asked.<br>
 <b>TV:</b> put the APK on a USB drive and open it with a file manager, or install over the network:</p>
 <pre><code>adb connect TV_IP_ADDRESS:5555
-adb install -r AnantPlay-TV-vX.Y.Z.apk</code></pre>
+adb install -r KinoHop-TV-vX.Y.Z.apk</code></pre>
 <h3 id="firetv">Fire TV</h3>
 <p>Works on Fire TV sticks, cubes and TVs with Fire OS 7 or newer (the Fire TV Stick 4K and every model since 2019).</p>
 <ol>
 <li>On the Fire TV: <i>Settings, My Fire TV, About</i>, then press <kbd>OK</kbd> on the device name 7 times until it says you are a developer.</li>
 <li>Install <b>Downloader</b> (by AFTVnews) from the Amazon Appstore: search for "Downloader".</li>
 <li><i>Settings, My Fire TV, Developer options, Install unknown apps</i>: turn on <b>Downloader</b>.</li>
-<li>Open Downloader and type the code <kbd>6664733</kbd>, or this address, then <i>Go</i>:<br><code>https://github.com/AnantPlay/android/releases/latest/download/AnantPlay-TV.apk</code></li>
+<li>Open Downloader and type this address, then <i>Go</i>:<br><code>https://github.com/notashock/kinohop/releases/latest/download/KinoHop-TV.apk</code></li>
 <li><i>Install</i>, then <i>Open</i>. Downloader offers to delete the file afterwards; say yes.</li>
 </ol>
-<p>AnantPlay then updates itself from inside the app. To cast from your phone to the Fire TV, open AnantPlay on it once; the Fire TV shows up in the phone's Cast list as <i>Name - AnantPlay</i>.</p>
+<p>KinoHop then updates itself from inside the app. To cast from your phone to the Fire TV, open KinoHop on it once; the Fire TV shows up in the phone's Cast list as <i>Name - KinoHop</i>.</p>
 <p>Updates install over the old version, because every release is signed with the same key. You can check a file against <code>SHA256SUMS.txt</code> on the release page.</p>
-<p><b>Is it safe?</b> Yes. All of the code is <a href="https://github.com/AnantPlay/android">on GitHub</a>, and every release APK is built from it by GitHub Actions. To check a file yourself, search its SHA-256 from <code>SHA256SUMS.txt</code> on <a href="https://www.virustotal.com">virustotal.com</a> or upload it there. Google Play Protect may still say <i>Harmful app blocked</i> without giving a reason; tap <i>Install anyway</i> (under <i>More details</i> on some phones).</p>
-<p><b>Updates from inside the app</b> (2.14.0 and later): when a newer release is out, Home shows one line with an <i>Install</i> button. AnantPlay downloads it from GitHub and Android asks you to confirm; the first time, allow AnantPlay to install unknown apps. <i>Settings, Check for updates</i> looks right away, and <i>Check automatically</i> turns the automatic check off; it looks every hour and at every boot, even with the app closed.</p>
+<p><b>Is it safe?</b> Yes. All of the code is <a href="https://github.com/notashock/kinohop">on GitHub</a>, and every release APK is built from it by GitHub Actions. To check a file yourself, search its SHA-256 from <code>SHA256SUMS.txt</code> on <a href="https://www.virustotal.com">virustotal.com</a> or upload it there. Google Play Protect may still say <i>Harmful app blocked</i> without giving a reason; tap <i>Install anyway</i> (under <i>More details</i> on some phones).</p>
+<p><b>Updates from inside the app</b> (2.14.0 and later): when a newer release is out, Home shows one line with an <i>Install</i> button. KinoHop downloads it from GitHub and Android asks you to confirm; the first time, allow KinoHop to install unknown apps. <i>Settings, Check for updates</i> looks right away, and <i>Check automatically</i> turns the automatic check off; it looks every hour and at every boot, even with the app closed.</p>
 
 <h2 id="browse">Browse and play</h2>
 <p>The tabs are <b>Home</b>, <b>Movies</b>, <b>TV</b>, <b>Sports</b>, <b>Anime</b> and <b>IPTV</b>: on a rail down the left side on a TV (with Search on top, and WARP and Settings at the foot), along the bottom on a phone (Search, WARP and Settings are in the bar on top). They stay on every screen; pressing one from a title page or a list goes Home on that tab. On a phone, pull down at the top of a tab to load it again.</p>
@@ -55,7 +55,7 @@ adb install -r AnantPlay-TV-vX.Y.Z.apk</code></pre>
 <li>Hold <kbd>OK</kbd> (long-press on a phone) on a site for favorites and mirrors.</li>
 <li><b>Your sites first:</b> on a title's page your favorites come first, then the sites you played the most titles on. To set the order yourself, hold a site there and pick <i>Move</i>: <kbd>Left</kbd> / <kbd>Right</kbd> moves it (<kbd>Up</kbd> / <kbd>Down</kbd> a row in a movie's grid) and <kbd>OK</kbd> places it; on a phone, tap the site it should go before. Your order is kept.</li>
 </ul>
-<p>When a site starts a video, AnantPlay takes it over and opens it in <b>AnantPlayer</b>. <kbd>Back</kbd> returns to the site, and the <b>AnantPlayer</b> button on the site's own player brings it back. Sites' "Join our Discord", "What's new" and donate pop-ups are closed for you.</p>
+<p>When a site starts a video, KinoHop takes it over and opens it in <b>KinoPlayer</b>. <kbd>Back</kbd> returns to the site, and the <b>KinoPlayer</b> button on the site's own player brings it back. Sites' "Join our Discord", "What's new" and donate pop-ups are closed for you.</p>
 
 <h2 id="favorites">Favorites and My list</h2>
 <p>Mark what you use most so it is one press away.</p>
@@ -70,7 +70,7 @@ adb install -r AnantPlay-TV-vX.Y.Z.apk</code></pre>
 <ol>
 <li>On <b>Home</b>, find the <b>Favorites</b> row and press the <b>+ Add a site</b> card.</li>
 <li>Type or paste the address (for example <code>example.com</code>; <code>https://</code> is added for you) and press <i>Add</i>.</li>
-<li>The site appears in Favorites. Open it like any other: AnantPlayer, ad blocking, the remote cursor and the Servers and Quality buttons all work on it.</li>
+<li>The site appears in Favorites. Open it like any other: KinoPlayer, ad blocking, the remote cursor and the Servers and Quality buttons all work on it.</li>
 </ol>
 <p>Hold <kbd>OK</kbd> on it to remove it from your favorites.</p>
 
@@ -102,7 +102,7 @@ adb install -r AnantPlay-TV-vX.Y.Z.apk</code></pre>
 <p>The player follows the rotation lock (the Full screen button turns it), and it keeps clear of camera cut-outs. <b>Picture in picture:</b> press Home while a video plays and it keeps playing in a small window, with play and pause; tap it for full screen, close it to stop.</p>
 <p><b>Back to Home in one step:</b> on a phone the player has a house button at the top right, and the same house sits at the top right of a website. On a TV open <i>More</i> in the player, or press <kbd>Menu</kbd> on a website, and pick <i>Home</i>. Everything open closes, and your place in the video is saved. While the app loads a page, searches for the title, opens the episode or starts the video, a translucent screen with the title, the current step and a spinner (or the cats, if you turn them on in <i>Settings, Sites, Loading screen</i>) covers the site; tap it (or press <kbd>Back</kbd>) to see the page, and it closes by itself if a step gets stuck.</p>
 
-<h2 id="player">AnantPlayer</h2>
+<h2 id="player">KinoPlayer</h2>
 <p>One row of buttons at the bottom; the line under the title says what is playing and what is picked. On a TV, picking something in a button's list (a quality, a server, a speed...) closes it and hides the controls, so the remote is back on the video; <kbd>Back</kbd> in a list returns to its button (for example <i>Season 2 · Episode 3 · 1080p · English · Dub</i>). A button only shows when it has something to offer.</p>
 <table><tr><th>Button</th><th>What it does</th></tr>
 <tr><td>Previous, Next</td><td>The episode before or after this one (series and anime).</td></tr>
@@ -113,29 +113,29 @@ adb install -r AnantPlay-TV-vX.Y.Z.apk</code></pre>
 <tr><td>Subtitles</td><td>The stream's subtitles, <i>Search subtitles</i>, and <i>Settings</i> (size, position, color, background, timing). A file you pick is lined up with the speech by itself (<i>Syncing subtitles…</i> shows at the top); its timing is kept for that movie or episode, so the same file comes back lined up.</td></tr>
 <tr><td>Speed</td><td>0.5x to 2x.</td></tr>
 <tr><td>Download</td><td>Saves the movie, series or anime you are watching (see <a href="#downloads">Downloads</a>).</td></tr>
-<tr><td>More</td><td>Sound boost (Volume boost and Dialog boost, each from 0 to 20, off at 0), Downloads, Zoom (Fit, Crop, which cuts the edges until the screen is full without squashing the picture, black bars inside the video included, and Stretch), Debug overlay and From the start. <i>Debug overlay</i> shows live numbers over the picture: size and frame rate, codec and whether the decoder is hardware or software, video and audio bitrate, network speed (last download, estimate, 30-second average, total), buffer, dropped frames, stream type and host, how long the video took to open, and memory. It stays on or off as you leave it. <i>Use the site's player</i> (videos from a site) turns AnantPlayer off and goes back to the page, whose own player carries on from the same minute.</td></tr>
+<tr><td>More</td><td>Sound boost (Volume boost and Dialog boost, each from 0 to 20, off at 0), Downloads, Zoom (Fit, Crop, which cuts the edges until the screen is full without squashing the picture, black bars inside the video included, and Stretch), Debug overlay and From the start. <i>Debug overlay</i> shows live numbers over the picture: size and frame rate, codec and whether the decoder is hardware or software, video and audio bitrate, network speed (last download, estimate, 30-second average, total), buffer, dropped frames, stream type and host, how long the video took to open, and memory. It stays on or off as you leave it. <i>Use the site's player</i> (videos from a site) turns KinoPlayer off and goes back to the page, whose own player carries on from the same minute.</td></tr>
 <tr><td>Cast, Full screen</td><td>Send the video to a TV (phone), and turn the phone.</td></tr></table>
-<p><b>Rather watch in the site's own player?</b> Turn off <i>Settings, Player, AnantPlayer</i> (or pick <i>Use the site's player</i> in the player's <i>More</i>). Videos then stay on the site; the <i>AnantPlayer</i> button on the page still moves one over when you want it. Switch it back on in the same place.</p>
+<p><b>Rather watch in the site's own player?</b> Turn off <i>Settings, Player, KinoPlayer</i> (or pick <i>Use the site's player</i> in the player's <i>More</i>). Videos then stay on the site; the <i>KinoPlayer</i> button on the page still moves one over when you want it. Switch it back on in the same place.</p>
 <div class="note">For live channels the −10 and +10 buttons and the progress bar are hidden, since there is nothing to seek in. On a phone the buttons are spread over the row, Quality and Download are in <i>More</i>, and Previous / Next sit beside the play button. While a video loads, the download speed shows under the spinner.</div>
 
 <h2 id="episodes">Episodes, skipping and servers</h2>
-<p><b>Episodes:</b> pick a series or anime episode from the catalog, or from the player's <b>Episodes</b>, <b>Previous</b> and <b>Next</b>. On sites whose episode addresses AnantPlay knows (34 TV and 22 anime sites) the episode opens directly; on the others AnantPlay opens the show's page and presses the episode in the site's own list, also when it sits behind the player's Episodes and Season menus. The new stream opens in AnantPlayer by itself.</p>
+<p><b>Episodes:</b> pick a series or anime episode from the catalog, or from the player's <b>Episodes</b>, <b>Previous</b> and <b>Next</b>. On sites whose episode addresses KinoHop knows (34 TV and 22 anime sites) the episode opens directly; on the others KinoHop opens the show's page and presses the episode in the site's own list, also when it sits behind the player's Episodes and Season menus. The new stream opens in KinoPlayer by itself.</p>
 <p><b>Skip intro, recap and credits:</b> during an intro or a "Previously on" a <i>Skip intro</i> button shows over the picture; tap it or press <kbd>OK</kbd>. At the credits it becomes <i>Next episode</i>; only your press moves on before the video ends. <i>Settings, Skip intros</i> skips intros and recaps without asking. The times come from TheIntroDB and AniSkip, so they are there for most popular shows, anime and many movies.</p>
-<p><b>Servers</b> lists the site's own servers (the buttons named Server, Source or Mirror, including ones behind a menu). Choose one: the player closes, AnantPlay presses it on the site, and the new stream opens by itself.</p>
+<p><b>Servers</b> lists the site's own servers (the buttons named Server, Source or Mirror, including ones behind a menu). Choose one: the player closes, KinoHop presses it on the site, and the new stream opens by itself.</p>
 
 <h2 id="cast">Cast to TV</h2>
 <p>Play something on the phone, tap the screen, then tap <b>Cast</b> (the first button in the player) and pick a TV. The TV carries on from the same spot, and the phone becomes the remote: play and pause, the seek bar, −10 s and +10 s, and the TV's volume (the phone's volume keys work too). <b>Stop casting</b> brings the video back to the phone where the TV was. <b>Re-scan</b>, at the end of the list, looks for TVs again.</p>
 <img class="shot" src="cast.svg" alt="Cast from the phone to a TV on the same Wi-Fi">
 <table><tr><th>In the list</th><th>What happens</th></tr>
-<tr><td>Bedroom - AnantPlay (Recommended)</td><td>AnantPlay on the TV plays the stream itself, with the site's headers and cookie, WARP, ad blocking and subtitles.</td></tr>
-<tr><td>Bedroom - Chromecast</td><td>Any Chromecast, Google TV or TV with Cast built in, without AnantPlay on it. The phone relays the stream, so keep it on and on the same Wi-Fi.</td></tr>
+<tr><td>Bedroom - KinoHop (Recommended)</td><td>KinoHop on the TV plays the stream itself, with the site's headers and cookie, WARP, ad blocking and subtitles.</td></tr>
+<tr><td>Bedroom - Chromecast</td><td>Any Chromecast, Google TV or TV with Cast built in, without KinoHop on it. The phone relays the stream, so keep it on and on the same Wi-Fi.</td></tr>
 <tr><td>Living room - DLNA</td><td>Smart TVs with DLNA / UPnP (Samsung, LG, Sony, Kodi and others), also through the phone. Not every TV plays HLS streams; MP4 and TS streams work on most.</td></tr></table>
-<p><b>Setting up the TV for AnantPlay casts:</b> install the TV app and open it once. Then on the TV, open <b>Settings, Cast to this TV</b> and allow <i>Display over other apps</i>: after that a cast opens the player even when AnantPlay is closed.</p>
-<div class="note">TCL and some other TVs do not let apps start by themselves after the TV restarts. On those, open AnantPlay once after a restart and the TV shows up on the phone again.</div>
+<p><b>Setting up the TV for KinoHop casts:</b> install the TV app and open it once. Then on the TV, open <b>Settings, Cast to this TV</b> and allow <i>Display over other apps</i>: after that a cast opens the player even when KinoHop is closed.</p>
+<div class="note">TCL and some other TVs do not let apps start by themselves after the TV restarts. On those, open KinoHop once after a restart and the TV shows up on the phone again.</div>
 
 <h2 id="subtitles">Subtitles</h2>
-<p>Open <b>Subtitles</b>, choose <i>Search subtitles</i>, then a language (the one you picked last, your device's and English are on top, then every language by name) and a file. AnantPlay downloads the file, converts it so every script shows right (Arabic, Hindi, Chinese and the rest), and playback continues from the same spot. Search needs to know which title is playing: it comes from the catalog when you started from there, otherwise from the page's title and address.</p>
-<p><b>Auto-sync:</b> a file made for another release is often off, sometimes by minutes (a release with a recap). AnantPlay listens to the speech for a minute or two and lines the file up by itself; a message says when it did. Change the timing yourself and it leaves it alone.</p>
+<p>Open <b>Subtitles</b>, choose <i>Search subtitles</i>, then a language (the one you picked last, your device's and English are on top, then every language by name) and a file. KinoHop downloads the file, converts it so every script shows right (Arabic, Hindi, Chinese and the rest), and playback continues from the same spot. Search needs to know which title is playing: it comes from the catalog when you started from there, otherwise from the page's title and address.</p>
+<p><b>Auto-sync:</b> a file made for another release is often off, sometimes by minutes (a release with a recap). KinoHop listens to the speech for a minute or two and lines the file up by itself; a message says when it did. Change the timing yourself and it leaves it alone.</p>
 <p>The last entry in <b>Subtitles</b>, <i>Settings</i>, opens a panel with − and + buttons:</p>
 <ul>
 <li><b>Size</b> and <b>Position</b> (+ moves them up, for TVs that show them too low or too high). Both are remembered, and <i>Settings, Subtitles</i> changes them too.</li>
@@ -145,11 +145,11 @@ adb install -r AnantPlay-TV-vX.Y.Z.apk</code></pre>
 </ul>
 
 <h2 id="downloads">Downloads</h2>
-<p>While a movie, series or anime plays, press <b>Download</b> (the arrow pointing down, next to More). AnantPlay looks at the stream and asks first: it shows the file name and the full path of the folder, and the pencil next to each one changes it. Downloads keep going when you leave the app, with the progress in a notification.</p>
+<p>While a movie, series or anime plays, press <b>Download</b> (the arrow pointing down, next to More). KinoHop looks at the stream and asks first: it shows the file name and the full path of the folder, and the pencil next to each one changes it. Downloads keep going when you leave the app, with the progress in a notification.</p>
 <ul>
-<li><b>File names</b> read like <code>Crawlers.2024.1080p.AnantPlay.mp4</code>: the title and year (or <code>S01E02</code> and the episode name for a series), the quality, and the app's mark, with dots between the parts.</li>
+<li><b>File names</b> read like <code>Crawlers.2024.1080p.KinoHop.mp4</code>: the title and year (or <code>S01E02</code> and the episode name for a series), the quality, and the app's mark, with dots between the parts.</li>
 <li><b>Several connections</b> at once, 4 by default: a plain file is fetched in parts, an HLS stream a few pieces at a time. Change it in <i>Settings, Downloads, Connections</i> (1 to 8).</li>
-<li><b>Folder:</b> <i>Download/AnantPlay</i>, or another one under Download, Movies or Documents in <i>Settings, Downloads, Folder</i>.</li>
+<li><b>Folder:</b> <i>Download/KinoHop</i>, or another one under Download, Movies or Documents in <i>Settings, Downloads, Folder</i>.</li>
 <li>The <b>Downloads</b> screen (<i>More, Downloads</i>, or <i>Settings, Downloads</i>) lists them with the file's path and a pause, play and bin button each; a tick marks a finished one. A paused download carries on from where it stopped.</li>
 <li>HLS and DASH streams are saved as <code>.mp4</code> with a seek index, so the video can be skipped through. Pieces that are MPEG-TS, and streams that keep their sound in a playlist of its own, are joined into the <code>.mp4</code> at the end (it takes a moment). When that cannot be done (a sound an MP4 cannot hold, or timestamps the phone cannot read) the file stays a <code>.ts</code> and the Downloads screen says why; its round arrow button makes a finished <code>.ts</code> into an <code>.mp4</code> you can seek in. DASH takes the best MP4 picture and sound it lists (WebM streams are skipped). Live streams, protected (DRM) streams and streams with no sound are not downloaded: the Download button says why at once.</li>
 </ul>
@@ -161,7 +161,7 @@ adb install -r AnantPlay-TV-vX.Y.Z.apk</code></pre>
 <li>On your phone or computer open <code>simkl.com/pin</code>, sign in (or make a free account) and enter the code.</li>
 <li>The TV says <i>Connected</i> by itself.</li>
 </ol>
-<p>Only titles opened from Movies, TV or Anime count, since they carry the title's IMDb id. A title is marked watched once you pass 80% in AnantPlayer. Press <i>Settings, Simkl</i> again to disconnect.</p>
+<p>Only titles opened from Movies, TV or Anime count, since they carry the title's IMDb id. A title is marked watched once you pass 80% in KinoPlayer. Press <i>Settings, Simkl</i> again to disconnect.</p>
 
 <h2 id="punchplay">PunchPlay</h2>
 <p><a href="https://punchplay.tv">PunchPlay</a> is another free tracker, and works the same way. You can connect both.</p>
@@ -173,7 +173,7 @@ adb install -r AnantPlay-TV-vX.Y.Z.apk</code></pre>
 <p>PunchPlay sees when you start, pause and stop a movie or episode opened from Movies, TV or Anime, and marks it watched past 80%. Press <i>Settings, PunchPlay</i> again to disconnect. What is sent is listed on the <a href="privacy.html">privacy page</a>.</p>
 
 <h2 id="animelists">MyAnimeList and AniList</h2>
-<p>Keep your anime list up to date. Open <i>Settings, Player, MyAnimeList</i> (or <i>AniList</i>) and press <i>Connect</i>: the service's own sign-in page opens in the app. Sign in, allow AnantPlay, and the app says <i>connected</i>. When you watch an anime episode opened from Anime to 80% or more, your progress there moves to that episode (never back), and the last episode marks the show completed. Press the row again to disconnect. What is sent is listed on the <a href="privacy.html">privacy page</a>.</p>
+<p>Keep your anime list up to date. Open <i>Settings, Player, MyAnimeList</i> (or <i>AniList</i>) and press <i>Connect</i>: the service's own sign-in page opens in the app. Sign in, allow KinoHop, and the app says <i>connected</i>. When you watch an anime episode opened from Anime to 80% or more, your progress there moves to that episode (never back), and the last episode marks the show completed. Press the row again to disconnect. What is sent is listed on the <a href="privacy.html">privacy page</a>.</p>
 
 <h2 id="iptv">IPTV</h2>
 <p>The <b>IPTV</b> tab starts with what you watched and your favorites, then your own playlists and pins, then your country's channels with its categories (News, Movies, Kids...), then every country and every category. In the player, <i>Previous</i> / <i>Next</i> and the remote's <kbd>Channel +</kbd> / <kbd>Channel −</kbd> move through the channel's category.</p>
@@ -195,7 +195,7 @@ adb install -r AnantPlay-TV-vX.Y.Z.apk</code></pre>
 </ul>
 <p>The tab has three views on chips at the top:</p>
 <ul>
-<li><b>Live and videos:</b> its own Continue watching and Favorites, adult sites (press <b>+</b> to add one of yours; hold one to remove it), live TV channels, then videos in rows by kind and studio. A TV channel that plays from its own page opens that page for a moment and moves to AnantPlayer, so its link never goes stale.</li>
+<li><b>Live and videos:</b> its own Continue watching and Favorites, adult sites (press <b>+</b> to add one of yours; hold one to remove it), live TV channels, then videos in rows by kind and studio. A TV channel that plays from its own page opens that page for a moment and moves to KinoPlayer, so its link never goes stale.</li>
 <li><b>Movies</b> and <b>Series:</b> the streaming sites in one row, adult film studios, and the <b>Erotic</b> list.</li>
 </ul>
 <ol>
@@ -208,7 +208,7 @@ adb install -r AnantPlay-TV-vX.Y.Z.apk</code></pre>
 <p>Press <b>+ Playlist</b> on the IPTV tab (or <i>Settings, Add a playlist or stream</i>), paste a link and press <i>Add</i>. Give it a name: that is its row on the IPTV tab. Two kinds of link work:</p>
 <table><tr><th>You paste</th><th>You get</th></tr>
 <tr><td>A <b>playlist</b>: an M3U file that lists channels (<code>#EXTINF</code> lines)</td><td>Every channel in it, with its name, logo and group, in its own row at the top of the IPTV tab</td></tr>
-<tr><td>A single <b>stream</b>: an <code>.m3u8</code> (HLS) link, for example a camera, a live feed or a channel your provider gave you</td><td>One channel in <b>My streams</b>, under the name you gave it or named after the address (for example <code>cdn.example.com · news</code>). It plays in AnantPlayer like any other.</td></tr></table>
+<tr><td>A single <b>stream</b>: an <code>.m3u8</code> (HLS) link, for example a camera, a live feed or a channel your provider gave you</td><td>One channel in <b>My streams</b>, under the name you gave it or named after the address (for example <code>cdn.example.com · news</code>). It plays in KinoPlayer like any other.</td></tr></table>
 <ul>
 <li><b>Xtream Codes</b>: if your provider gave you a server, username and password instead of a link, press <i>Xtream login</i> in the same dialog. The provider's live channels show in their categories. The background channel check never tests them, so the account's connection limit is not used up.</li>
 <li><b>Stalker portal (MAC)</b>: if your provider gave you a portal address (often ending in <code>/c/</code>) and a MAC address for a MAG box, press <i>Stalker portal (MAC)</i> in the same dialog and enter both. The channels get their own row; each one asks the portal for a fresh link when you play it, and the background check never tests them.</li>
@@ -219,7 +219,7 @@ adb install -r AnantPlay-TV-vX.Y.Z.apk</code></pre>
 </ul>
 
 <h2 id="sources">Sources</h2>
-<p>AnantPlay comes with no sites, channels or title links of its own. They come from <b>sources</b> you add in <i>Settings, Sources</i>:</p>
+<p>KinoHop comes with no sites, channels or title links of its own. They come from <b>sources</b> you add in <i>Settings, Sources</i>:</p>
 <ol>
 <li>Open <i>Settings, Sources</i>. The <b>AnantPlay index</b> is listed there; press <i>Add this index</i>.</li>
 <li>Its sources appear below it, each with an <b>Add</b> button: streaming sites, channel playlists, title links. Add the ones you want; they download at once and refresh every 12 hours (<i>Settings, Sites, Refresh sources</i> does it now).</li>
@@ -230,7 +230,7 @@ adb install -r AnantPlay-TV-vX.Y.Z.apk</code></pre>
 
 <h2 id="network">WARP and ad blocking</h2>
 <p><b>WARP</b> (Settings, Connection) is a Cloudflare tunnel that carries only this app's traffic, with no VPN permission. It helps with networks that block sites or DNS. Addresses on your own network are never sent through it. Turn it off if a network does not allow it.</p>
-<p><b>If WARP says it cannot connect</b> (<i>Settings, WARP log</i> shows why): the first start signs up for a free WARP account with Cloudflare. AnantPlay looks for Cloudflare's address in several places at once and tries three times. If your network blocks DNS, open <i>Settings, WARP DNS</i> and type your internet provider's DNS addresses (they are on your router's status page); they are asked first. If the log says <i>HTTP 429</i>, Cloudflare is limiting sign-ups from your network: try again later or on another connection. WARP is optional: the app works without it, only blocked sites need it.</p>
+<p><b>If WARP says it cannot connect</b> (<i>Settings, WARP log</i> shows why): the first start signs up for a free WARP account with Cloudflare. KinoHop looks for Cloudflare's address in several places at once and tries three times. If your network blocks DNS, open <i>Settings, WARP DNS</i> and type your internet provider's DNS addresses (they are on your router's status page); they are asked first. If the log says <i>HTTP 429</i>, Cloudflare is limiting sign-ups from your network: try again later or on another connection. WARP is optional: the app works without it, only blocked sites need it.</p>
 <p><b>Light pages</b> (<i>Settings, Sites</i>, on by default; on a TV also <kbd>Menu</kbd> on a site) makes sites open faster on slow TVs and connections: animated GIFs are skipped, background and preview videos are stopped before they download, motion effects end at once, animation drawn by script (moving backgrounds, canvas and 3D effects) runs at about 12 frames a second instead of 60, and very large film pictures are fetched in a smaller size. The video you play is never touched: only clips shorter than 10 minutes that start by themselves are stopped. On a Mac or PC only the motion and video parts apply. Turn it off if a site looks wrong.</p>
 <p><b>Ad block</b> blocks ad and tracker domains, pop-ups and redirects on every site, using a domain list that refreshes weekly. If a site breaks, turn it off for a moment in Settings.</p>
 
@@ -238,13 +238,13 @@ adb install -r AnantPlay-TV-vX.Y.Z.apk</code></pre>
 <table><tr><th>Problem</th><th>Try</th></tr>
 <tr><td>Play Protect says "Harmful app blocked"</td><td>Google gives no reason, and you can check the file on <a href="https://www.virustotal.com">VirusTotal</a> yourself. Tap <i>Install anyway</i> (under <i>More details</i> on some phones). See <a href="#install">Is it safe?</a></td></tr>
 <tr><td>A site does not open</td><td>Turn WARP on, or try a mirror (hold <kbd>OK</kbd> on the site).</td></tr>
-<tr><td>The player does not start</td><td>Press Play on the page first. Some sites start the stream only after a click. Then use the <b>AnantPlayer</b> button on the site's player.</td></tr>
-<tr><td>"AnantPlayer could not play this"</td><td>It goes back to the page, which still plays the video itself. Try another server from the page.</td></tr>
+<tr><td>The player does not start</td><td>Press Play on the page first. Some sites start the stream only after a click. Then use the <b>KinoPlayer</b> button on the site's player.</td></tr>
+<tr><td>"KinoPlayer could not play this"</td><td>It goes back to the page, which still plays the video itself. Try another server from the page.</td></tr>
 <tr><td>No Servers button</td><td>It appears only when the site's own buttons were found. Use the page's own controls for that site.</td></tr>
-<tr><td>Picture looks zoomed after a quality change</td><td>Seen only on the Android emulator's software decoder; AnantPlay restarts the decoder there. On a device, set Zoom back to Fit.</td></tr>
+<tr><td>Picture looks zoomed after a quality change</td><td>Seen only on the Android emulator's software decoder; KinoHop restarts the decoder there. On a device, set Zoom back to Fit.</td></tr>
 <tr><td>IPTV channels disappear</td><td>They failed the check. Bring them back with <i>Show offline</i> on the IPTV tab, turn off <i>Hide offline channels</i>, or run <i>Check channels now</i> later.</td></tr></table>
 </article>
 </div></main>
-<footer>MIT licensed. AnantPlay does not host or distribute any media and is not affiliated with Cloudflare, Stremio, OpenSubtitles, the maintainers of any source, or any streaming site.<br>
-<a href="https://github.com/AnantPlay/android">Source</a> · <a href="https://github.com/AnantPlay/android/releases/latest">Releases</a> · <a href="https://github.com/AnantPlay/android/blob/main/THIRD_PARTY.md">Third-party notices</a></footer>
+<footer>MIT licensed. KinoHop does not host or distribute any media and is not affiliated with Cloudflare, Stremio, OpenSubtitles, the maintainers of any source, or any streaming site.<br>
+<a href="https://github.com/notashock/kinohop">Source</a> · <a href="https://github.com/notashock/kinohop/releases/latest">Releases</a> · <a href="https://github.com/notashock/kinohop/blob/main/THIRD_PARTY.md">Third-party notices</a></footer>
 </body></html>

@@ -34,10 +34,10 @@
     <string name="player_portrait">Portrait</string>
     <string name="player_full_screen">Full screen</string>
     <string name="player_exit_full_screen">Exit full screen</string>
-    <string name="player_full_screen_failed">Full screen needs the latest AnantPlay installer</string>
+    <string name="player_full_screen_failed">Full screen needs the latest KinoHop installer</string>
     <string name="player_subs_file">Subtitles %1$d (%2$s)</string>
     <string name="player_channel_offline">Channel is offline (%1$s)</string>
-    <string name="player_cant_play">AnantPlayer could not play this (%1$s), back to the page</string>
+    <string name="player_cant_play">KinoPlayer could not play this (%1$s), back to the page</string>
     <string name="player_resumed_at">Resumed at %1$s</string>
     <string name="player_live">LIVE</string>
     <string name="player_no_servers">No servers list found on this page</string>
@@ -93,9 +93,9 @@
     <string name="cast_channel">Cast</string>
     <string name="cast_ready">Ready for casts from your phone</string>
     <string name="cast_sending_video">Sending a video to your TV</string>
-    <string name="cast_label_app">%1$s - AnantPlay (Recommended)</string>
+    <string name="cast_label_app">%1$s - KinoHop (Recommended)</string>
     <string name="cast_label_chromecast">%1$s - Chromecast</string>
-    <string name="cast_blocked">The TV did not open it. On the TV: AnantPlay, Settings, Cast to this TV, and allow it</string>
+    <string name="cast_blocked">The TV did not open it. On the TV: KinoHop, Settings, Cast to this TV, and allow it</string>
     <string name="cast_tv_cant_open">The TV could not open this video</string>
     <string name="cast_volume_down">Volume −</string>
     <string name="cast_volume_up">Volume +</string>
@@ -125,7 +125,7 @@
     <string name="player_sub_dub">Sub / Dub: %1$s</string>
     <string name="player_home">Home</string>
     <string name="player_site_player">Use the site\'s player</string>
-    <string name="player_site_player_toast">This site keeps its own player now. The page\'s Menu turns AnantPlayer back on for it</string>
+    <string name="player_site_player_toast">This site keeps its own player now. The page\'s Menu turns KinoPlayer back on for it</string>
     <string name="player_more">More</string>
     <string name="player_settings">Playback settings</string>
     <string name="player_qmode">Auto quality</string>

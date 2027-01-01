@@ -112,9 +112,10 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            // the folder keeps the app's earlier name: settings, history and site stats of every install are in it
             let dir = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("AnantPlay");
             init_log(&dir);
-            log::info!("AnantPlay {} starting, data in {}", app.package_info().version, dir.display());
+            log::info!("KinoHop {} starting, data in {}", app.package_info().version, dir.display());
             app.manage(AppState::new(store::Store::open(dir)));
             downloads::load(&app.state::<AppState>());
             ranking::load(&app.state::<AppState>());
@@ -192,5 +193,5 @@ pub fn run() {
             warp::warp_status,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running AnantPlay");
+        .expect("error while running KinoHop");
 }

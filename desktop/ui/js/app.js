@@ -1,4 +1,4 @@
-// AnantPlay for Windows: the screens (port of Home.java, TitleActivity, SearchActivity, IptvActivity, SourcesActivity,
+// KinoHop for Windows: the screens (port of Home.java, TitleActivity, SearchActivity, IptvActivity, SourcesActivity,
 // DownloadsActivity). One page, a sidebar like the TV app, and a router that redraws #main.
 import { invoke, listen, loadPrefs, pref, setPref, h, $, toast, modal, closeModal, ask, ago, favicon, region, openExternal } from './api.js';
 import { icon } from './icons.js';
@@ -211,7 +211,7 @@ const offline = retry => notice('wifi', 'The catalog did not answer', 'Check you
   h('button', { class: 'btn primary', onclick: retry }, 'Try again'), h('button', { class: 'btn', onclick: () => go('settings', 'network') }, 'Network settings'));
 
 function noSources() {
-  return notice('tv', 'Add your first source', 'AnantPlay ships with no sites or channels. The index brings streaming sites, free TV channels and title links.',
+  return notice('tv', 'Add your first source', 'KinoHop ships with no sites or channels. The index brings streaming sites, free TV channels and title links.',
     h('button', { class: 'btn primary', onclick: addDefaultIndex }, 'Add the AnantPlay index'), h('button', { class: 'btn', onclick: () => go('settings', 'sources') }, 'Choose sources'));
 }
 
@@ -472,7 +472,7 @@ const VIEWS = {
     const [list, folder] = await Promise.all([invoke('downloads_list'), invoke('downloads_folder')]);
     page.clear();
     page.add(h('h1', {}, 'Downloads'));
-    if (!list.length) return page.add(notice('download', 'Nothing downloaded yet', 'While a movie or episode plays in AnantPlayer, press D or its download button. It is saved here as an MP4.'));
+    if (!list.length) return page.add(notice('download', 'Nothing downloaded yet', 'While a movie or episode plays in KinoPlayer, press D or its download button. It is saved here as an MP4.'));
     page.add(h('p', { class: 'muted' }, 'Saved as MP4 in ', h('a', { href: '#', onclick: e => { e.preventDefault(); window.__TAURI__.opener.revealItemInDir(folder); } }, folder)));
     const again = () => go('downloads', null, { back: true, still: true, scroll: main().scrollTop });
     const size = d => d.bytes > 1e9 ? (d.bytes / 1073741824).toFixed(1) + ' GB' : (d.bytes / 1048576).toFixed(0) + ' MB';
@@ -540,7 +540,7 @@ const VIEWS = {
 
     if (section === 'player') {
       part('Player');
-      toggle('anantPlayer', false, 'AnantPlayer', 'Hands the video a site starts to the native player. Off: the site plays it in its own player, and P on the page hands it over');
+      toggle('anantPlayer', false, 'KinoPlayer', 'Hands the video a site starts to the native player. Off: the site plays it in its own player, and P on the page hands it over');
       toggle('fullscreen', true, 'Start full screen');
       toggle('autoSkip', false, 'Skip intros and recaps', 'Off: the player offers it, press S');
       part('Languages');
@@ -553,10 +553,10 @@ const VIEWS = {
       part('Sites');
       toggle('autoSwitch', true, 'Switch sites automatically', 'When a site shows no video within 30 s (45 s if it has to search), the title opens on the next best one, up to 5');
       toggle('adblock', true, 'Block ads, pop-ups and redirects', 'HaGeZi Pro mini and pop-up lists, refreshed weekly');
-      row('Site ranking', 'Learned from which sites work and how fast', small('Reset', async () => { if (await ask('Reset the site ranking?', 'AnantPlay forgets which sites worked and starts learning again.', 'Reset')) { await invoke('site_stats_reset'); await watch.loadSites(); toast('Site ranking reset'); } }));
+      row('Site ranking', 'Learned from which sites work and how fast', small('Reset', async () => { if (await ask('Reset the site ranking?', 'KinoHop forgets which sites worked and starts learning again.', 'Reset')) { await invoke('site_stats_reset'); await watch.loadSites(); toast('Site ranking reset'); } }));
       toggle('adult', false, '18+', 'Shows the Mature lists of the sources you added', () => watch.loadSites());
       part('Network');
-      toggle('warp', false, 'Cloudflare WARP', 'For sites your network blocks. Only AnantPlay goes through it, no VPN driver', async (on, el) => {
+      toggle('warp', false, 'Cloudflare WARP', 'For sites your network blocks. Only KinoHop goes through it, no VPN driver', async (on, el) => {
         toast(on ? 'Connecting WARP…' : 'WARP off', on ? 20000 : 2500);
         try { await invoke('warp_set', { on }); if (on) toast('WARP on'); }
         catch (e) { toast('WARP: ' + e); setPref('warp', false); el.checked = false; }
@@ -596,7 +596,7 @@ const VIEWS = {
       row('Continue watching', 'What you watched and where you stopped', small('Clear', async () => { if (await ask('Clear Continue watching?', 'Every title loses the place where you stopped. This cannot be undone.', 'Clear')) { await invoke('history_clear'); toast('Cleared'); } }));
       row('Recent searches', null, small('Clear', async () => { await setPref('searches', []); toast('Cleared'); }));
       part('About');
-      row(`AnantPlay for Windows ${info.version}`, `${info.adblockHosts.toLocaleString()} blocked hosts · data in ${info.dataDir}`, small('Source code', () => openExternal('https://github.com/notashock/android')));
+      row(`KinoHop for Windows ${info.version}`, `${info.adblockHosts.toLocaleString()} blocked hosts · data in ${info.dataDir}`, small('Source code', () => openExternal('https://github.com/notashock/kinohop')));
     }
     page.clear();
     page.add(h('h1', {}, 'Settings'), h('div', { class: 'settings-page' }, tabs, box));

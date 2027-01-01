@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="sources_title">Quellen</string>
-    <string name="sources_hint">AnantPlay bringt keine eigenen Seiten oder Sender mit. Füge einen Index hinzu und dann die Quellen daraus, die du willst.</string>
+    <string name="sources_hint">KinoHop bringt keine eigenen Seiten oder Sender mit. Füge einen Index hinzu und dann die Quellen daraus, die du willst.</string>
     <string name="sources_index_name">AnantPlay-Index</string>
     <string name="sources_index_help">Die Quellen, die das AnantPlay-Projekt aktuell hält</string>
     <string name="sources_index_add">Diesen Index hinzufügen</string>
@@ -14,7 +14,7 @@
     <string name="sources_unreachable">Konnte nicht geladen werden. Auswählen, um es erneut zu versuchen</string>
     <string name="sources_unreachable_toast">Nicht erreichbar, versuch es später noch einmal</string>
     <string name="sources_added_toast">%1$s hinzugefügt</string>
-    <string name="sources_newer">Braucht eine neuere AnantPlay-Version</string>
+    <string name="sources_newer">Braucht eine neuere KinoHop-Version</string>
     <string name="sources_title_links">Titel-Links</string>
     <string name="sources_type_sites">Seiten</string>
     <string name="sources_type_playlist">Sender</string>
@@ -31,7 +31,7 @@
     <string name="sources_checking">Quellen werden geprüft…</string>
     <string name="sources_updated">Quellen aktualisiert</string>
     <string name="sources_current">Quellen sind aktuell</string>
-    <string name="sources_notice_title">FMHYPlay heißt jetzt AnantPlay</string>
+    <string name="sources_notice_title">FMHYPlay heißt jetzt KinoHop</string>
     <string name="sources_notice_msg">Seiten und Sender kommen jetzt aus Quellen, die du unter Einstellungen, Quellen wählst. Deine wurden für dich hinzugefügt.</string>
     <string name="sources_notice_open">Quellen öffnen</string>
     <string name="sources_type_events">Events</string>

@@ -1,4 +1,4 @@
-# Builds AnantPlay for Windows (desktop/) into an MSI installer.
+# Builds KinoHop for Windows (desktop/) into an MSI installer.
 # Runs on pushes that touch desktop/, on pull requests, and by hand (Actions → Windows desktop → Run workflow).
 # The run's artifact is the .msi itself (not a zip). A tag like desktop-v0.1.0 also publishes it as a GitHub release.
 name: Windows desktop
@@ -67,4 +67,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ steps.msi.outputs.path }}
-          make_latest: 'false'   # "Latest" stays on the Android release: releases/latest/download/AnantPlay-*.apk point there
+          make_latest: 'false'   # "Latest" stays on the Android release: releases/latest/download/KinoHop-*.apk point there

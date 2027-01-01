@@ -1,13 +1,13 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Build from source - AnantPlay</title>
-<meta name="description" content="Build AnantPlay with plain Android SDK tools, set up signing, and publish releases from GitHub Actions.">
-<meta property="og:title" content="Build from source - AnantPlay"><meta property="og:description" content="Build AnantPlay with plain Android SDK tools, set up signing, and publish releases from GitHub Actions."><meta property="og:image" content="banner.png">
+<title>Build from source - KinoHop</title>
+<meta name="description" content="Build KinoHop with plain Android SDK tools, set up signing, and publish releases from GitHub Actions.">
+<meta property="og:title" content="Build from source - KinoHop"><meta property="og:description" content="Build KinoHop with plain Android SDK tools, set up signing, and publish releases from GitHub Actions."><meta property="og:image" content="banner.png">
 <meta name="theme-color" content="#120e1a"><link rel="icon" href="icon.png"><link rel="stylesheet" href="style.css">
 </head><body>
 <header class="nav"><div class="in">
 <a class="brand" href="index.html"><img src="icon.png" alt=""><span>Anant<b>Play</b></span></a>
-<nav><a href="index.html">Overview</a><a href="guide.html">User guide</a><a href="build.html" class="on">Build</a><a href="https://github.com/AnantPlay/android">GitHub</a></nav>
+<nav><a href="index.html">Overview</a><a href="guide.html">User guide</a><a href="build.html" class="on">Build</a><a href="https://github.com/notashock/kinohop">GitHub</a></nav>
 </div></header>
 
 <main><div class="layout">
@@ -21,11 +21,11 @@
 <li>JDK 17 or newer</li><li>Go (version in <code>warp/go.mod</code>) and the <b>Android NDK</b> (any recent one, from the SDK manager or <code>ANDROID_NDK_HOME</code>) for the WARP helper</li><li><code>curl</code>, <code>zip</code>, <code>openssl</code></li></ul>
 
 <h2 id="build">Build</h2>
-<pre><code>git clone https://github.com/AnantPlay/android
+<pre><code>git clone https://github.com/notashock/kinohop
 cd android
 warp/build.sh     # builds the WARP helper into jni/ with the NDK
 ./build.sh        # downloads the data files, then builds both APKs</code></pre>
-<p>You get <code>AnantPlay-TV-vX.Y.Z.apk</code> and <code>AnantPlay-Android-vX.Y.Z.apk</code>. On the first run <code>build.sh</code> creates a signing key (<code>release.jks</code> and <code>release.pass</code>). Keep it: a release signed with another key cannot update an installed one.</p>
+<p>You get <code>KinoHop-TV-vX.Y.Z.apk</code> and <code>KinoHop-Android-vX.Y.Z.apk</code>. On the first run <code>build.sh</code> creates a signing key (<code>release.jks</code> and <code>release.pass</code>). Keep it: a release signed with another key cannot update an installed one.</p>
 <p><code>VERSION_NAME</code> and <code>VERSION_CODE</code> can be set in the environment. <code>TEST_EXPORT=1 ./build.sh</code> builds emulator test APKs instead (<a href="#emulator">below</a>).</p>
 
 <h2 id="layout">Project layout</h2>
@@ -60,11 +60,11 @@ git push origin v2.12.0</code></pre>
 <p>The workflow takes the version from the tag (<code>v2.12.0</code> becomes version name <code>2.12.0</code> and version code <code>21200</code>, so codes always rise with the tag), builds and signs both APKs, writes <code>SHA256SUMS.txt</code> and creates the GitHub release with that version's section of <code>CHANGELOG.md</code> as its notes, so write it before you tag. Build releases only this way, so the version codes stay in order.</p>
 
 <h2 id="emulator">Emulator testing</h2>
-<p><code>TEST_EXPORT=1 ./build.sh</code> builds <code>AnantPlay-TV-test.apk</code> and <code>AnantPlay-Android-test.apk</code>. They export the browser and IPTV screens so you can open a test page from the command line, and the TV one also answers the Home key (an emulator image without a launcher shows a black screen otherwise).</p>
+<p><code>TEST_EXPORT=1 ./build.sh</code> builds <code>KinoHop-TV-test.apk</code> and <code>KinoHop-Android-test.apk</code>. They export the browser and IPTV screens so you can open a test page from the command line, and the TV one also answers the Home key (an emulator image without a launcher shows a black screen otherwise).</p>
 <pre><code>adb shell am start -n me.champdev.weblock/.WebActivity \
   --es site Test --es siteUrl http://10.0.2.2:8000/ --es url http://10.0.2.2:8000/test.html</code></pre>
 </article>
 </div></main>
-<footer>MIT licensed. AnantPlay does not host or distribute any media and is not affiliated with Cloudflare, Stremio, OpenSubtitles, the maintainers of any source, or any streaming site.<br>
-<a href="https://github.com/AnantPlay/android">Source</a> · <a href="https://github.com/AnantPlay/android/releases/latest">Releases</a> · <a href="https://github.com/AnantPlay/android/blob/main/THIRD_PARTY.md">Third-party notices</a></footer>
+<footer>MIT licensed. KinoHop does not host or distribute any media and is not affiliated with Cloudflare, Stremio, OpenSubtitles, the maintainers of any source, or any streaming site.<br>
+<a href="https://github.com/notashock/kinohop">Source</a> · <a href="https://github.com/notashock/kinohop/releases/latest">Releases</a> · <a href="https://github.com/notashock/kinohop/blob/main/THIRD_PARTY.md">Third-party notices</a></footer>
 </body></html>

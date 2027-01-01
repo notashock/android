@@ -2,6 +2,11 @@
 
 Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes.
 
+## Renamed
+
+- **AnantPlay is now KinoHop**, and its player is KinoPlayer. It installs over the app you have: history, settings, sources and sign-ins stay, and phones and TVs on either name still cast to each other.
+- New downloads go to *Download/KinoHop*, unless you picked a folder yourself. Finished ones stay where they are.
+
 ## 2.34.1
 
 ### 🐞 Fixed

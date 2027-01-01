@@ -1,6 +1,6 @@
 # Third-party software and data
 
-AnantPlay is MIT licensed (see `LICENSE`). It includes, or downloads at build or run time, the following.
+KinoHop is a fork of [AnantPlay](https://github.com/AnantPlay/android) and MIT licensed (see `LICENSE`). It includes, or downloads at build or run time, the following.
 
 ## Libraries in the app
 
@@ -25,9 +25,9 @@ AnantPlay is MIT licensed (see `LICENSE`). It includes, or downloads at build or
 | [Tenor](https://tenor.com)'s CDN (`media.tenor.com`) | three cat GIFs on the loading screen, only when you turn the cats on in Settings: fetched once and kept on the device (not bundled; they belong to their creators) |
 | Cloudflare WARP | the optional tunnel; registered through Cloudflare's own endpoint at first start |
 
-Sites, channel playlists and title links come only from the sources a user adds in *Settings, Sources*; the app carries none. The list AnantPlay offers by default is [AnantPlay/index](https://github.com/AnantPlay/index).
+Sites, channel playlists and title links come only from the sources a user adds in *Settings, Sources*; the app carries none. The list KinoHop offers by default is [AnantPlay/index](https://github.com/AnantPlay/index).
 
-This product uses the TMDB API but is not endorsed or certified by TMDB. AnantPlay is not affiliated with or endorsed by Cloudflare, Tenor, Stremio, OpenSubtitles, TMDB, Kitsu, the maintainers of any source, or any streaming site.
+This product uses the TMDB API but is not endorsed or certified by TMDB. KinoHop is not affiliated with or endorsed by Cloudflare, Tenor, Stremio, OpenSubtitles, TMDB, Kitsu, the maintainers of any source, or any streaming site.
 
 ## Icons
 

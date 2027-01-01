@@ -22,7 +22,7 @@ for from in https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard 
 done
 
 # Neither has it: the list packed in an earlier release. The app replaces it with a newer one as soon as it can.
-OLD=https://github.com/notashock/android/releases/download/v2.32.0/AnantPlay-Android.apk
+OLD=https://github.com/notashock/kinohop/releases/download/v2.32.0/AnantPlay-Android.apk
 if curl -fsSL --retry 3 "$OLD" -o "$TMP/old.apk" && unzip -p "$TMP/old.apk" assets/blocklist.txt > "$TMP/list" && enough "$TMP/list"; then
   mv "$TMP/list" $OUT; echo "WARNING: took $OUT from release v2.32.0, the list's own sources did not answer"; exit 0
 fi
