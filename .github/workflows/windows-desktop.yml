@@ -90,9 +90,29 @@ jobs:
         with:
           path: ${{ steps.msi.outputs.path }}
           archive: false
+      # the installed app finds, downloads and installs an update (this same installer, offered as version 99)
+      - name: The app updates itself
+        shell: pwsh
+        timeout-minutes: 6
+        env: { MSI: '${{ steps.msi.outputs.path }}' }
+        run: |
+          npm i --no-save --prefix "$env:RUNNER_TEMP\pw" playwright-core@1.56.1
+          $env:NODE_PATH = "$env:RUNNER_TEMP\pw\node_modules"
+          # the app's own page is driven over its debugging port; WebView2 reads this policy also in an elevated process
+          New-Item 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' -Force | New-ItemProperty -Name 'LetsPlay.exe' -Value '--remote-debugging-port=9333' -Force | Out-Null
+          node desktop/tests/windows-update.js 'C:\Other_Files\Anant-play\LetsPlay.exe' $env:MSI
+      # "## Windows 0.5.0" in CHANGELOG.md becomes the release's text, which the app shows before it updates
+      - name: Release notes
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        shell: bash
+        run: |
+          v="${GITHUB_REF_NAME#desktop-v}"
+          tr -d '\r' < CHANGELOG.md | awk -v v="$v" '/^## /{p = ($2 == "Windows" && $3 == v); next} p' > notes.md
+          grep -q '[^[:space:]]' notes.md || echo "Let's Play for Windows $v" > notes.md
       - name: Release
         if: startsWith(github.ref, 'refs/tags/desktop-v')
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ steps.msi.outputs.path }}
+          body_path: notes.md
           make_latest: 'false'   # "Latest" stays on the Android release: releases/latest/download/LetsPlay-*.apk point there

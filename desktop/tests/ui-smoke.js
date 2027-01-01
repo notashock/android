@@ -138,6 +138,23 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
   ok(await p.evaluate(() => document.documentElement.classList.contains('liquid') && /url/.test(getComputedStyle(document.querySelector('#side')).backdropFilter)), 'Liquid glass On bends the backdrop');
   await p.selectOption('.settings select', 'off'); await p.waitForTimeout(100);
   ok(await p.evaluate(() => getComputedStyle(document.querySelector('#side')).backdropFilter) === 'none', 'Liquid glass Off is a plain panel');
+  // updates: a button in the title bar once a newer version is out, its dialog through every step, and skipping it
+  const upd = (more = {}) => p.evaluate(x => window.__on.update({ payload: x }), { current: '0.4.0', version: '0.5.0', notes: '## 0.5.0\n### New\n- **Bold** <b id=evil>thing</b>', size: 127e6, done: 0, phase: 'idle', error: '', skipped: false, downloads: 0, ...more });
+  ok(await p.$eval('#tb-update', b => getComputedStyle(b).display) === 'none', 'no update: no button');
+  await p.click('.tabs >> text=Your data'); await p.waitForSelector('text=Look for updates automatically'); await p.click('.btn >> text=Check now'); await p.waitForTimeout(150);
+  ok(/newest version/.test(await p.$eval('#toast', t => t.textContent)), 'Check now says this is the newest version');
+  await upd(); ok(await p.$eval('#tb-update', b => b.textContent) === 'Update to 0.5.0', 'an update shows in the title bar');
+  await p.click('#tb-update'); ok(await p.$eval('#modal .notes', n => n.querySelector('li').textContent === 'Bold <b id=evil>thing</b>' && !n.querySelector('#evil')), 'the notes are text, not HTML');
+  await p.waitForTimeout(250); await p.screenshot({ path: path.join(require('os').tmpdir(), 'letsplay-update.png') });
+  await p.click('#modal .btn.primary'); ok(await p.evaluate(() => __calls.at(-1)) === 'update_download', 'Download asks for the download');
+  await upd({ phase: 'downloading', done: 50.8e6 }); ok(await p.$eval('#modal .progress i', i => i.style.width) === '40%' && await p.$eval('#tb-update', b => b.textContent) === 'Downloading 40%', 'the progress shows in the dialog and the title bar');
+  await upd({ phase: 'downloading', done: 63.5e6 }); ok(await p.$eval('#modal .progress i', i => i.style.width) === '50%', 'the progress moves');
+  await p.click('#modal .back'); await upd({ phase: 'ready', downloads: 2 }); ok(!(await p.$eval('#modal', m => m.classList.contains('on'))) && /ready to install/.test(await p.$eval('#toast', t => t.textContent)), 'a closed dialog stays closed when the download is done');
+  await p.click('#tb-update'); ok(/2 downloads that are running stop/.test(await p.$eval('#modal', m => m.textContent)), 'installing warns about running downloads');
+  await p.click('#modal .btn.primary'); ok(await p.evaluate(() => __calls.at(-1)) === 'update_install', 'Install and restart asks for the installer');
+  await upd({ error: 'The download broke off' }); ok(/broke off/.test(await p.$eval('#modal .wrong', m => m.textContent)), 'an error shows in the open dialog');
+  await p.click('#modal .btn >> text=Skip this version'); ok(await p.evaluate(() => __calls.at(-1)) === 'update_skip', 'Skip is remembered');
+  await upd({ skipped: true }); ok(await p.$eval('#tb-update', b => b.hidden), 'a skipped version has no button');
   // narrow window
   await p.setViewportSize({ width: 900, height: 600 }); await p.click('.nav[data-route=movies]'); await p.waitForSelector('.chips .chip'); await p.screenshot({ path: path.join(require('os').tmpdir(), 'anantplay-narrow.png') });
   ok(errs.length === 0, 'no page errors ' + errs.join(' | '));

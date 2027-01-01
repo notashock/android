@@ -238,6 +238,12 @@ pub fn downloads_folder(state: State<'_, AppState>) -> String {
     folder(&state).to_string_lossy().into()
 }
 
+/// Ends every running download (the app is closing for an update; the list shows them as stopped next time).
+pub fn stop_all(s: &AppState) {
+    let pids: Vec<u32> = s.downloads.lock().iter().filter(|d| d.status == "running" && d.pid > 0).map(|d| d.pid).collect();
+    pids.into_iter().for_each(kill);
+}
+
 pub fn kill(pid: u32) {
     #[cfg(windows)]
     {

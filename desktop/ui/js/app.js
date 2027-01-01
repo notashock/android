@@ -8,6 +8,7 @@ import * as find from './find.js';
 import * as watch from './watch.js';
 import * as sync from './sync.js';
 import * as stalker from './stalker.js';
+import * as update from './update.js';
 
 const main = () => $('#main');
 let route = { name: 'home', arg: null };
@@ -672,6 +673,8 @@ const VIEWS = {
       row('Continue watching', 'What you watched and where you stopped', small('Clear', async () => { if (await ask('Clear Continue watching?', 'Every title loses the place where you stopped. This cannot be undone.', 'Clear')) { await invoke('history_clear'); toast('Cleared'); } }));
       row('Recent searches', null, small('Clear', async () => { await setPref('searches', []); toast('Cleared'); }));
       part('About');
+      row('Updates', update.line(), small(update.state.version ? 'See what is new' : 'Check now', async () => { if (await update.ask()) again(); }));
+      toggle('updateCheck', true, 'Look for updates automatically', 'When the app starts and every few hours. Nothing is downloaded until you say so');
       row(`Let\'s Play for Windows ${info.version}`, `${info.adblockHosts.toLocaleString()} blocked hosts · data in ${info.dataDir}`, small('Source code', () => openExternal('https://github.com/notashock/letsplay')));
     }
     page.clear();
@@ -956,6 +959,7 @@ async function start() {
     last = setTimeout(() => { last = 0; if (route.name === 'downloads' && !$('#modal').classList.contains('on')) go('downloads', null, { back: true, still: true, scroll: main().scrollTop }); }, 700);
   });
   listen('warp', updateWarpDot);
+  update.init();
   listen('site-closed', () => go(null, null, { refreshOnly: true }));
   window.addEventListener('ap-back', goBack);
   main().addEventListener('scroll', () => document.body.classList.toggle('scrolled', main().scrollTop > 24), { passive: true });

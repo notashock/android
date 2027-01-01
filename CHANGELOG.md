@@ -1,6 +1,11 @@
 # Changelog
 
-Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes.
+Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes. The Windows app's releases (`desktop-vX.Y.Z` tags) take theirs from a section named `## Windows X.Y.Z`.
+
+## Windows, next version
+
+### ✨ New
+- **Updates in the app**: when a newer version is out, a button shows at the top of the window. It tells what changed, downloads the installer and checks it, then installs it and opens the new version. Settings, Your data has Check now and a switch for looking automatically.
 
 ## 2.35.0
 
