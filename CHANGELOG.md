@@ -10,6 +10,7 @@ Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and An
 - **A film that breaks off goes on by itself**, at the same second: first the same address again, then a fresh link from the site's page, then another site.
 - **Video is kept on disk while it plays**, so seeking back does not download it again, and the player keeps its connections open (HTTP/2).
 - **Sites are ranked by what really played**: a site gets its point after 30 seconds of film, not when a stream is found.
+- **Back in the player returns to the app**, to the screen you came from, and no longer to the site. The same goes for a site's own player. Servers in the player still opens another server.
 - **New player layout**, in the style of the Windows 11 Media Player: one bar at the bottom with the seek bar across the top of it, the title on the left, play in the middle, everything else on the right. Upright, the same bar stacks into rows.
 
 ## 2.34.1

@@ -289,7 +289,7 @@ local function render()
 		rect(0, H - BAR * S, W, H, DARK, 0.86)
 		seek_bar(H - 82 * S)
 		buttons(H - 38 * S)
-		if state.can.back then button('leave', 'arrow_back', 40 * S, 36 * S, 'Back to AnantPlay', function() mp.command('quit') end, 26) end
+		button('leave', 'arrow_back', 40 * S, 36 * S, 'Back to AnantPlay', function() mp.command('quit') end, 26)
 	end
 	if state.shown and state.list then draw_list(H - (BAR + 2) * S) else skip_offer(state.shown and H - (BAR - 4) * S or H) end
 	for _, s in ipairs(spots) do
@@ -458,8 +458,8 @@ mp.register_script_message('ap-skip', function(kind, to)
 	state.skip = kind and tonumber(to) and { kind = kind, to = tonumber(to) } or nil
 	redraw()
 end)
--- Esc: the open list goes first, then full screen
+-- Esc: the open list goes first, then full screen, then the player
 mp.add_key_binding(nil, 'esc', function()
-	if state.list then state.list = nil; redraw() else mp.set_property_bool('fullscreen', false) end
+	if state.list then state.list = nil; redraw() elseif prop['fullscreen'] then mp.set_property_bool('fullscreen', false) else mp.command('quit') end
 end)
 mp.add_key_binding('s', 'skip', function() if state.skip then mp.commandv('seek', state.skip.to, 'absolute') end end)

@@ -115,7 +115,7 @@ pub struct PlayerSession {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum After {
-    /// Back to AnantPlay for a catalog title, to the page for a site opened by hand.
+    /// Back to AnantPlay, and the site's page closes.
     Normal,
     /// The site's page was asked for.
     Page,
@@ -468,7 +468,7 @@ fn player_action(app: &AppHandle, action: &str) {
     let Some((req, pos)) = req else { return };
     match action {
         // back to the site's page to pick another server, quality or episode there
-        "servers" | "back" => leave(&state, After::Page),
+        "servers" => leave(&state, After::Page),
         "next" | "prev" => {
             leave(&state, if req.id.is_empty() { After::Page } else { After::Nothing });
             let _ = app.emit("player-episode", json!({"dir": action, "req": req}));
@@ -764,8 +764,8 @@ fn closed(app: &AppHandle, pid: u32) {
                 log::warn!("the page of {}: {e}", s.req.url);
             }
         }
-        // done with a title: its page was only the way to the stream
-        After::Normal if !s.req.id.is_empty() => browser::close(app),
+        // Back, or the film's end: to AnantPlay. The site's page was only the way to the stream
+        After::Normal => browser::close(app),
         _ => browser::restore(app),
     }
 }

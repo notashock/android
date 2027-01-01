@@ -704,7 +704,7 @@ public class WebActivity extends Activity {
 
     // (not Handler.hasCallbacks: it needs Android 10 and the app runs on 8 and 9)
     volatile boolean handoffWaiting;
-    String backAt;   // the page Back from the player came to: a stream it starts after that waits for the AnantPlayer button
+    String backAt;   // the page whose own player was asked for: a stream it starts after that waits for the AnantPlayer button
     int scanGen, listsGen;   // the newest scan asked for, and the scan the Servers / Quality lists come from
     final Runnable waitedHandoff = () -> { handoffWaiting = false; if (resumed && !isFinishing() && !holdForEpisode && sniffer.best() != null && !test(sniffer.best())) playNative(); };
 
@@ -1176,10 +1176,15 @@ public class WebActivity extends Activity {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         if (req == REQ_PLAY) {
-            // Back from the player: offer the way back (a server switch keeps the page going, it is about to load the new stream)
+            // Back, or the film's end: to the screen of the app the site was opened from, not to the site. Only a server or an episode
+            // picked in the player still needs the page
+            if (res == RESULT_CANCELED && pendingServer == null && pendingEpisode == null) {
+                finish();
+                return;
+            }
             // The episode the catalog opened may not be the one picked on the site from here on
-            // Back, not a server or episode asked for: the page's player wakes and often loads another stream (its fallback), which
-            // must not open the player again. The next page, or the AnantPlayer button, hands over as before
+            // "Use the site's player": the page's player wakes and may load another stream, which must not open ours again. The next
+            // page, or the AnantPlayer button, hands over as before
             backAt = res != PlayerActivity.RESULT_FAILED && pendingServer == null && pendingEpisode == null ? String.valueOf(web.getUrl()) : null;
             if (pendingEpisode == null) {
                 getIntent().removeExtra("season");
@@ -1571,7 +1576,10 @@ public class WebActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (fullscreen != null) chrome.onHideCustomView();
+        if (fullscreen != null) {   // the site's own player: back to the app, as from ours
+            chrome.onHideCustomView();
+            finish();
+        }
         else if (opening.getVisibility() == View.VISIBLE) hideOpening();   // see the page
         else closePopupOrGoBack();
     }
@@ -1654,11 +1662,13 @@ public class WebActivity extends Activity {
     }
 
     void goBackOrFinish() {
-        if (web.canGoBack()) web.goBack(); else finish();
+        // a film or a match opened from the app plays here: its page is the player, and what is behind it is the site
+        boolean player = (show != null || getIntent().getBooleanExtra("live", false)) && sniffer.lastSeen() != null;
+        if (web.canGoBack() && !player) web.goBack(); else finish();
     }
 
     @Override protected void onStop() {
-        hideOpening();   // the player is on screen now: the page is what you find when you come back
+        hideOpening();   // the player is on screen now: the page is what is left if it cannot play
         super.onStop();
     }
 
