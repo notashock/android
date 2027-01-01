@@ -46,12 +46,18 @@ if grep -q "state ON" "$OUT/warp.log"; then ok "WARP connects"
 elif grep -q "account ok\|sign-up try\|lookup " "$OUT/warp.log"; then echo "::warning::WARP did not connect here: $(tail -1 "$OUT/warp.log")"
 else bad "the WARP helper does not run"; fi
 
+# What is on screen, into the log itself: the emulator may be gone before the screenshots are looked at
+look() {
+  echo "--- on screen"; adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp"; adb shell uptime
+  echo "--- $1.jpg, small, base64"; ffmpeg -loglevel error -i "$OUT/$1.png" -vf scale=270:-2 -q:v 8 -f mjpeg - | base64 -w 0; echo
+}
+
 # $1 = what, $2 = pattern of a late piece of the video in the server's log, $3 = screenshot
 plays() {
   for _ in $(seq 40); do grep -q "$2" "$OUT/server.log" && break; sleep 1; done
   grep -q "$2" "$OUT/server.log" || { shot "$3"; bad "$1: not loaded"; return; }
   for _ in $(seq 10); do C=$(colour "$3"); [ "${C:-0}" -ge 30 ] && break; sleep 1; done
-  [ "${C:-0}" -ge 30 ] && ok "$1 (colour $C, home screen $HOME_COLOUR)" || bad "$1: no picture (colour $C, home screen $HOME_COLOUR)"
+  [ "${C:-0}" -ge 30 ] && ok "$1 (colour $C, home screen $HOME_COLOUR)" || { bad "$1: no picture (colour $C, home screen $HOME_COLOUR)"; look "$3"; }
 }
 adb shell am start -n $APP/.PlayerActivity --es url http://10.0.2.2:8099/hls/video.m3u8 --es headers '{}' --es site Test --es pageTitle Film > /dev/null
 plays "HLS plays" "video6.ts" 2-hls
