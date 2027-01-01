@@ -92,8 +92,13 @@ jobs:
         run: |
           npm i --no-save --prefix "$env:RUNNER_TEMP\pw" playwright-core@1.56.1
           $env:NODE_PATH = "$env:RUNNER_TEMP\pw\node_modules"
+          # the app's own page is driven over its debugging port; WebView2 reads this policy also in an elevated process
+          New-Item 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' -Force | New-ItemProperty -Name 'LetsPlay.exe' -Value '--remote-debugging-port=9333' -Force | Out-Null
           $ffmpeg = (Get-ChildItem 'C:\Other_Files\Anant-play' -Recurse -Filter ffmpeg.exe | Select-Object -First 1).FullName
           node desktop/tests/windows-loading.js 'C:\Other_Files\Anant-play\LetsPlay.exe' $ffmpeg "$env:RUNNER_TEMP\loading"
+          $failed = $LASTEXITCODE
+          Get-ChildItem "$env:RUNNER_TEMP\loading\*.jpg" | ForEach-Object { "PICTURE $($_.BaseName) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)))" }
+          exit $failed
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -60,7 +60,7 @@ public static class W {
   public static void Run(int w, int h) { var seen = new HashSet<string>(); while (true) {
     EnumWindows((x, _) => { if (!IsWindowVisible(x)) return true; uint p; GetWindowThreadProcessId(x, out p); string n; try { n = System.Diagnostics.Process.GetProcessById((int)p).ProcessName; } catch { return true; }
       if (n != "LetsPlay" && n != "mpv" && n != "msedgewebview2") return true; R r; GetWindowRect(x, out r); int c; DwmGetWindowAttribute(x, 14, out c, 4);
-      var t = new StringBuilder(200); GetWindowText(x, t, 200); var k = new StringBuilder(200); GetClassName(x, k, 200);
+      var t = new StringBuilder(200); GetWindowText(x, t, 200); var k = new StringBuilder(200); GetClassName(x, k, 200); if (k.ToString() == "Tao Thread Event Target") return true; /* tao's own message window, which draws nothing */
       bool on = r.r > 0 && r.b > 0 && r.l < w && r.t < h && r.r - r.l > 1 && r.b - r.t > 1;
       var s = string.Join("|", x, n, k, c != 0 ? "cloaked" : "drawn", on ? "onscreen" : "away", r.l + "," + r.t + "," + (r.r - r.l) + "x" + (r.b - r.t), t);
       if (seen.Add(s)) Console.WriteLine(s); return true; }, IntPtr.Zero); System.Threading.Thread.Sleep(60); } }
@@ -68,7 +68,7 @@ public static class W {
 '@
 Add-Type -AssemblyName System.Windows.Forms; $b = [System.Windows.Forms.SystemInformation]::VirtualScreen; [Console]::WriteLine('ready'); [W]::Run($b.Width, $b.Height)`;
 const ps = s => ['-NoProfile', '-EncodedCommand', Buffer.from(s, 'utf16le').toString('base64')];
-const picture = name => execFileSync('powershell', ps(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [System.Windows.Forms.SystemInformation]::VirtualScreen; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save('${path.join(out, name)}.png')`), { stdio: 'ignore' });
+const picture = name => execFileSync('powershell', ps(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [System.Windows.Forms.SystemInformation]::VirtualScreen; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save('${path.join(out, name)}.png'); $s = New-Object Drawing.Bitmap $i, 700, ([int](700 * $b.Height / $b.Width)); $s.Save('${path.join(out, name)}.jpg', [Drawing.Imaging.ImageFormat]::Jpeg)`), { stdio: 'ignore' });
 
 (async () => {
   const lines = [];
@@ -78,7 +78,12 @@ const picture = name => execFileSync('powershell', ps(`Add-Type -AssemblyName Sy
   let browser;
   try {
     browser = await until(() => chromium.connectOverCDP('http://127.0.0.1:9333'), 40000);
-    ok(browser, 'the app started'); if (!browser) return;
+    ok(browser, 'the app started');
+    if (!browser) {
+      picture('failed');
+      console.log(await fetch('http://127.0.0.1:9333/json/version').then(r => r.text(), e => String(e.cause || e)));
+      return console.log(execFileSync('powershell', ps("Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Select-Object -First 2 | ForEach-Object { $_.CommandLine }"), { stdio: ['ignore', 'pipe', 'ignore'] }).toString());
+    }
     const ui = await until(async () => browser.contexts().flatMap(c => c.pages()).find(p => /tauri/.test(p.url())), 20000);
     await ui.waitForSelector('.nav', { timeout: 20000 });
     const open = l => ui.evaluate(x => window.__TAURI__.core.invoke('open_title', { line: x }), l.map(site));
