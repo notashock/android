@@ -143,4 +143,12 @@
     <string name="player_fresh_link">Obtendo um novo link…</string>
     <string name="player_trying_site">Tentando %1$s…</string>
     <string name="player_quality_auto_slow">Conexão lenta: qualidade em Automático</string>
+    <string name="player_lang_now">Áudio em %1$s ativado</string>
+    <string name="player_lang_only_here">Nenhum outro servidor daqui tem áudio em %1$s. Abra o título pelo Início para procurar também em outros sites</string>
+    <string name="player_lang_none">Nenhum site tem este título com áudio em %1$s. Ele continua como estava</string>
+    <string name="player_lang_looking">Procurando áudio em %1$s em %2$s (%3$d de %4$d)</string>
+    <string name="player_lang_from">Áudio em %1$s, de %2$s</string>
+    <string name="player_lang_stop">Parar de procurar %1$s</string>
+    <string name="player_lang_back">Voltar ao áudio de %1$s</string>
+    <string name="player_lang_other">Outros idiomas…</string>
 </resources>

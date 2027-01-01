@@ -12,6 +12,10 @@ Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and An
 - **Sites are ranked by what really played**: a site gets its point after 30 seconds of film, not when a stream is found.
 - **Back in the player returns to the app**, to the screen you came from, and no longer to the site. The same goes for a site's own player. Servers in the player still opens another server.
 - **New player layout**, in the style of the Windows 11 Media Player: one bar at the bottom with the seek bar across the top of it, the title on the left, play in the middle, everything else on the right. Upright, the same bar stacks into rows.
+- **A Back arrow on every pop-up**, in the player and in the rest of the app. A list opened from another list goes back to that one.
+
+### 🐞 Fixed
+- **The audio language setting does something**: a pick in the player used to change only streams with several marked tracks, and said it had worked when nothing changed. It now also takes tracks that are only named, then the site's own language buttons and servers, then looks for the title in that language on other sites while the film plays on. It moves over at the same second, or says that no site has it. The Audio list has a way back to the stream before. The Windows app has the setting now too.
 
 ## 2.34.1
 

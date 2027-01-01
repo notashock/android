@@ -181,7 +181,7 @@ final class Cast {
             shown = new java.lang.ref.WeakReference<>(this);
             shownAt = android.os.SystemClock.elapsedRealtime();
             java.util.concurrent.CompletableFuture<Integer> q = asking;
-            android.app.AlertDialog d = new android.app.AlertDialog.Builder(this).setTitle(App.t(R.string.cast_ask_title, getIntent().getStringExtra("name")))
+            android.app.AlertDialog d = new Popup(this).setTitle(App.t(R.string.cast_ask_title, getIntent().getStringExtra("name")))
                 .setMessage(getIntent().getStringExtra("title"))
                 .setPositiveButton(App.t(R.string.cast_ask_play), (x, w) -> q.complete(1))
                 .setNeutralButton(App.t(R.string.cast_ask_always), (x, w) -> q.complete(2))

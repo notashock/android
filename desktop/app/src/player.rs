@@ -111,6 +111,34 @@ pub struct PlayerSession {
     proven: bool,
     /// What happens to the site's page when the player closes.
     after: After,
+    hunt: Hunt,
+}
+
+/// Looking for the title in another audio language, on other sites, while it plays on.
+#[derive(Default)]
+struct Hunt {
+    /// The language looked for right now.
+    code: String,
+    task: Option<tauri::async_runtime::JoinHandle<()>>,
+    /// Looked for once already: not again by itself.
+    done: bool,
+    /// What played before the film moved for its language.
+    before: Option<Box<PlayRequest>>,
+}
+
+impl Hunt {
+    fn stop(&mut self) {
+        self.code.clear();
+        if let Some(t) = self.task.take() {
+            t.abort();
+        }
+    }
+}
+
+impl Drop for Hunt {
+    fn drop(&mut self) {
+        self.stop();
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -170,6 +198,10 @@ fn args(state: &AppState, req: &PlayRequest, start: f64, pipe: &str) -> Vec<Stri
     }
     if let Some(lang) = state.store.get("subLang").and_then(|v| v.as_str().map(str::to_string)) {
         a.push(format!("--slang={lang}"));
+    }
+    let audio = state.store.str("audioLang");
+    if !audio.is_empty() {
+        a.push(format!("--alang={}", anant_core::lang::tags(&audio).join(",")));
     }
     a.extend(cache_args(&state.store));
     let h = Headers::of(req);
@@ -315,6 +347,7 @@ pub fn play(app: &AppHandle, mut req: PlayRequest) -> Result<(), String> {
         last_pos: start,
         proven: false,
         after: After::Normal,
+        hunt: Hunt::default(),
     });
     let _ = app.emit("player", json!({"state": "open", "title": req.title, "episode": req.episode}));
     let handle = app.clone();
@@ -429,7 +462,11 @@ async fn ipc_loop(app: AppHandle, pid: u32, pipe: String, mut rx: mpsc::Unbounde
                         // the bar's buttons (player/anantplayer.lua): script-message anantplay <action>
                         let args: Vec<String> = ev["args"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
                         if args.first().map(String::as_str) == Some("anantplay") {
-                            if let Some(action) = args.get(1) { player_action(&app, action); }
+                            match args.get(1).map(String::as_str) {
+                                Some("language") => language_action(&app, pid, args.get(2).map(String::as_str).unwrap_or(""), args.get(3).map(String::as_str).unwrap_or("")),
+                                Some(action) => player_action(&app, action),
+                                None => {}
+                            }
                         }
                     }
                     _ => {}
@@ -445,12 +482,16 @@ fn introduce(state: &AppState, pid: u32) {
     let line = [req.episode.as_str(), req.site.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("  ·  ");
     command(state, json!(["script-message", "ap-info", req.title, line]));
     command(state, json!(["script-message", "ap-can", bar_buttons(&req)]));
+    tell_language(state, pid);
 }
 
 fn bar_buttons(req: &PlayRequest) -> String {
     let mut can = vec!["cast"];
     if !req.live {
         can.push("download");
+    }
+    if !req.id.is_empty() && !req.live {
+        can.push("language");
     }
     if !req.page_url.is_empty() {
         can.push("servers");
@@ -488,6 +529,128 @@ fn player_action(app: &AppHandle, action: &str) {
             let _ = app.emit("player-subtitles", json!({"req": req}));
         }
         _ => {}
+    }
+}
+
+// ---- another audio language ----
+
+/// The bar's audio list: the language set, the one looked for right now, and the site the film came from before.
+fn tell_language(state: &AppState, pid: u32) {
+    let Some((code, before)) = session(state, pid, |p| (p.hunt.code.clone(), p.hunt.before.as_ref().map(|r| r.site.clone()).unwrap_or_default())) else { return };
+    command(state, json!(["script-message", "ap-language", state.store.str("audioLang"), code, before]));
+}
+
+/// From the bar: `here` the stream has the language and plays it, `want` it has not, `missing` a stream began without the
+/// language that is set, `stop` and `back` are the rows of the audio list.
+fn language_action(app: &AppHandle, pid: u32, what: &str, code: &str) {
+    let state = app.state::<AppState>();
+    let Some(req) = session(&state, pid, |p| p.req.clone()) else { return };
+    let title = format!("{} {code}", req.id);
+    match what {
+        "here" | "want" => {
+            session(&state, pid, |p| p.hunt.stop());
+            state.store.set("audioLang", json!(code));
+            state.store.set("huntFor", json!(if what == "want" { title.as_str() } else { "" }));
+            let _ = app.emit("player-language", json!({"code": code, "hunt": what == "want", "req": req}));
+            if what == "want" && req.id.is_empty() {
+                say(&state, "This server has no other audio. Open the title from Home to look on other sites too", 6000);
+            }
+        }
+        // the next episode of a title you asked another language for
+        "missing" => {
+            let first = session(&state, pid, |p| !std::mem::replace(&mut p.hunt.done, true)).unwrap_or(false);
+            if first && !req.id.is_empty() && state.store.str("huntFor") == title {
+                let _ = app.emit("player-language", json!({"code": code, "hunt": true, "req": req}));
+            }
+        }
+        "stop" => {
+            session(&state, pid, |p| p.hunt.stop());
+            state.store.set("huntFor", json!(""));
+        }
+        "back" => {
+            state.store.set("huntFor", json!(""));
+            let before = session(&state, pid, |p| {
+                p.hunt.stop();
+                p.hunt.before.take()
+            })
+            .flatten();
+            if let Some(req) = before {
+                change(app, pid, *req);
+            }
+        }
+        _ => {}
+    }
+    tell_language(&state, pid);
+}
+
+/// The title on one more site, for its language.
+#[derive(Clone, Debug, Deserialize)]
+pub struct LanguageEntry {
+    #[serde(flatten)]
+    pub entry: Entry,
+    /// The site is listed under that language.
+    #[serde(default)]
+    pub trusted: bool,
+}
+
+/// Looks through `line` for the title in this audio language, out of sight, while the film plays on; it moves over at the
+/// same second when one has it, and says so when none has.
+#[tauri::command]
+pub fn player_language(app: AppHandle, code: String, name: String, anime: bool, line: Vec<LanguageEntry>) {
+    let state = app.state::<AppState>();
+    let Some(pid) = state.player.lock().as_ref().filter(|p| !p.recovering).map(|p| p.pid) else { return };
+    let (handle, wanted) = (app.clone(), code.clone());
+    session(&state, pid, |p| {
+        p.hunt.stop();
+        p.hunt.done = true;
+        p.hunt.code = code;
+        p.hunt.task = Some(tauri::async_runtime::spawn(async move { hunt(handle, pid, wanted, name, anime, line).await }));
+    });
+    tell_language(&state, pid);
+}
+
+async fn hunt(app: AppHandle, pid: u32, code: String, name: String, anime: bool, line: Vec<LanguageEntry>) {
+    let state = app.state::<AppState>();
+    let all = line.len();
+    for (i, e) in line.into_iter().enumerate() {
+        say(&state, &format!("Looking for {name} audio on {} ({} of {all})", e.entry.ctx.site, i + 1), 6000);
+        // a site without it is not a bad site: this says nothing for its ranking
+        let Ok(f) = finder::search(&app, &e.entry, Some(finder::Want { code: code.clone(), anime, trusted: e.trusted })).await else { continue };
+        let Some(old) = session(&state, pid, |p| {
+            p.hunt.code.clear();
+            p.hunt.task = None; // this very task: it must not be stopped half-way through the move
+            p.req.clone()
+        }) else {
+            return;
+        };
+        let site = f.ctx.site.clone();
+        let new = move_to(&state, &old, f);
+        session(&state, pid, |p| p.hunt.before.get_or_insert_with(|| Box::new(old)).id.clone());
+        change(&app, pid, new);
+        return say(&state, &format!("{name} audio, from {site}"), 5000);
+    }
+    session(&state, pid, |p| {
+        p.hunt.code.clear();
+        p.hunt.task = None;
+    });
+    tell_language(&state, pid);
+    say(&state, &format!("No site has {name} audio for this title. It plays on as it was"), 6000);
+}
+
+/// The film goes on from another site's stream, in the open player.
+fn change(app: &AppHandle, pid: u32, new: PlayRequest) {
+    let state = app.state::<AppState>();
+    session(&state, pid, |p| {
+        (p.played, p.proven) = (0, false);
+        p.ladder.reset();
+    });
+    *state.site.lock() = SiteContext { page_url: new.page_url.clone(), ..new.context() };
+    save_position(&state);
+    remember(&state, &new);
+    load(&state, pid, Some(new));
+    // the site window holds a page of the site before
+    if let Some(w) = app.get_webview_window(browser::LABEL) {
+        let _ = w.destroy();
     }
 }
 
@@ -570,6 +733,7 @@ fn trouble(app: &AppHandle, pid: u32, known: Option<Trouble>) {
     let first = session(&state, pid, |p| {
         p.stuck = 0;
         p.calm = 0;
+        p.hunt.stop(); // first a film that plays at all
         !std::mem::replace(&mut p.recovering, true)
     });
     if first == Some(true) {
@@ -639,24 +803,9 @@ async fn climb(app: AppHandle, pid: u32, mut known: Option<Trouble>) {
                     continue;
                 };
                 score_failure(&app, pid); // the site that let it down
-                if session(&state, pid, |p| {
-                    (p.played, p.proven) = (0, false);
-                    p.ladder.reset();
-                })
-                .is_none()
-                {
-                    return;
-                }
                 let site = f.ctx.site.clone();
-                *state.site.lock() = f.ctx.clone();
                 let new = move_to(&state, &req, f);
-                save_position(&state);
-                remember(&state, &new);
-                load(&state, pid, Some(new));
-                // the site window holds a page of the site before
-                if let Some(w) = app.get_webview_window(browser::LABEL) {
-                    let _ = w.destroy();
-                }
+                change(&app, pid, new);
                 return say(&state, &format!("Playing from {site}"), 4000);
             }
             Step::GiveUp => return give_up(&app, pid),

@@ -143,4 +143,12 @@
     <string name="player_fresh_link">नया लिंक ला रहे हैं…</string>
     <string name="player_trying_site">%1$s आज़मा रहे हैं…</string>
     <string name="player_quality_auto_slow">धीमा कनेक्शन: क्वालिटी ऑटो पर</string>
+    <string name="player_lang_now">%1$s ऑडियो चालू है</string>
+    <string name="player_lang_only_here">यहाँ किसी और सर्वर पर %1$s ऑडियो नहीं है। दूसरी साइटों पर भी ढूँढने के लिए टाइटल को होम से खोलें</string>
+    <string name="player_lang_none">इस टाइटल का %1$s ऑडियो किसी साइट पर नहीं मिला। यह पहले की तरह चलता रहेगा</string>
+    <string name="player_lang_looking">%2$s पर %1$s ऑडियो ढूँढ रहे हैं (%4$d में से %3$d)</string>
+    <string name="player_lang_from">%1$s ऑडियो, %2$s से</string>
+    <string name="player_lang_stop">%1$s ढूँढना बंद करें</string>
+    <string name="player_lang_back">%1$s के ऑडियो पर वापस</string>
+    <string name="player_lang_other">दूसरी भाषाएँ…</string>
 </resources>

@@ -1,11 +1,12 @@
 -- The controls of AnantPlayer on Windows, laid out like the Windows media player: one bar along the bottom with the
 -- seek bar over its whole width, then the title on the left, the transport buttons in the middle and everything else on
 -- the right. (The Android player has the same bar: PlayerActivity.fitChips.) Its buttons open small lists above them.
--- uosc still brings the icons and the long menu (More, All settings); its own timeline and controls are off in uosc.conf.
+-- uosc still brings the icons; its own timeline and controls are off in uosc.conf.
 --
 -- The app (desktop/app/src/player.rs) talks to it with script messages:
 --   ap-info <title> <line>     what plays, and the smaller line under it (episode, site)
 --   ap-skip <kind> <seconds>   offer to skip an intro; without arguments the offer goes
+--   ap-language <set> <looking> <from>   the audio language set, the one looked for, the site the film came from
 --   ap-can <names>             the app's buttons that make sense for this video: "prev next servers download cast"
 -- and the buttons answer with `script-message anantplay <action>`.
 
@@ -61,7 +62,6 @@ local function icon(name, x, y, size, colour, alpha) text(x, y, name, { an = 5, 
 local function spot(id, x0, y0, x1, y1, tip, act) spots[#spots + 1] = { id = id, x0 = x0, y0 = y0, x1 = x1, y1 = y1, tip = tip, act = act } end
 
 local function app(action) return function() mp.commandv('script-message', 'anantplay', action) end end
-local function uosc(name) return function() mp.command('script-binding uosc/' .. name) end end
 
 local function button(id, name, x, y, tip, act, size)
 	local r = 20 * S
@@ -101,7 +101,6 @@ local lists = {
 		out[#out + 1] = { 'Find subtitles', 'T', false, app('subtitles') }
 		return out
 	end,
-	audio = function() return track_rows('audio', 'aid') end,
 	quality = function()
 		local list = tracks('video')
 		table.sort(list, function(a, b) return (a['demux-h'] or 0) == (b['demux-h'] or 0) and (a['hls-bitrate'] or 0) > (b['hls-bitrate'] or 0) or (a['demux-h'] or 0) > (b['demux-h'] or 0) end)
@@ -122,28 +121,135 @@ local lists = {
 	menu = function()
 		local out = { { 'Speed', string.format('%g×', prop['speed'] or 1), false, 'speed' } }
 		if #tracks('video') > 1 then out[#out + 1] = { 'Quality', '', false, 'quality' } end
-		if #tracks('audio') > 1 then out[#out + 1] = { 'Audio language', '', false, 'audio' } end
+		out[#out + 1] = { 'Audio language', '', false, 'audio' }
 		out[#out + 1] = { 'Subtitles', '', false, 'subs' }
 		for _, a in ipairs({ { 'servers', 'Servers', '' }, { 'cast', 'Cast to a TV', 'C' }, { 'download', 'Download', 'D' } }) do
 			if state.can[a[1]] then out[#out + 1] = { a[2], a[3], false, app(a[1]) } end
 		end
 		if prop['duration'] and prop['duration'] > 0 then out[#out + 1] = { 'From the start', '', false, function() mp.command('seek 0 absolute') end } end
-		out[#out + 1] = { 'All settings', '', false, uosc('menu') }
+		out[#out + 1] = { 'More settings', '', false, 'settings' }
 		return out
 	end,
 }
 
-local function open(name) return function() state.list = state.list ~= name and name or nil end end
+-- ---- the audio language ----
+
+local LANGUAGES = { { 'en', 'English' }, { 'hi', 'Hindi' }, { 'ta', 'Tamil' }, { 'te', 'Telugu' }, { 'ml', 'Malayalam' }, { 'kn', 'Kannada' }, { 'bn', 'Bengali' }, { 'mr', 'Marathi' },
+	{ 'es', 'Spanish' }, { 'pt', 'Portuguese' }, { 'fr', 'French' }, { 'de', 'German' }, { 'it', 'Italian' }, { 'ru', 'Russian' }, { 'tr', 'Turkish' }, { 'ar', 'Arabic' },
+	{ 'id', 'Indonesian' }, { 'ja', 'Japanese' }, { 'ko', 'Korean' }, { 'zh', 'Chinese' } }
+
+local function language_name(code)
+	for _, l in ipairs(LANGUAGES) do if l[1] == code then return l[2] end end
+	return LANG[code] or code
+end
+
+-- this stream's track in the language: its tag decides, its title when it has none
+local function language_track(code)
+	local name = language_name(code)
+	for _, t in ipairs(tracks('audio')) do
+		local tag = (t.lang or ''):lower():gsub('[-_].*', '')
+		if tag == '' or tag == 'und' then
+			if (t.title or ''):lower():find(name:lower(), 1, true) then return t end
+		elseif tag == code or LANG[tag] == name then return t end
+	end
+end
+
+local function language(...) mp.commandv('script-message', 'anantplay', 'language', ...) end
+
+-- the stream's own track when it has one; else the app looks on the site's other servers and on other sites (player.rs)
+local function want_language(code)
+	local t = language_track(code)
+	state.language = code
+	if t then
+		mp.set_property_number('aid', t.id)
+		mp.osd_message(language_name(code) .. ' audio is on', 2.5)
+	end
+	language(t and 'here' or 'want', code)
+end
+
+lists.audio = function()
+	local out = track_rows('audio', 'aid')
+	if state.hunting then out[#out + 1] = { 'Stop looking for ' .. language_name(state.hunting), '', false, function() language('stop') end } end
+	if state.before then out[#out + 1] = { 'Back to ' .. state.before, '', false, function() language('back') end } end
+	out[#out + 1] = { 'Other languages…', '', false, 'languages' }
+	return out
+end
+lists.languages = function()
+	local out = {}
+	for _, l in ipairs(LANGUAGES) do out[#out + 1] = { l[2], '', state.language == l[1], function() want_language(l[1]) end } end
+	return out
+end
+
+-- a stream began: the language that is set, also when its tracks carry only a name (mpv itself goes by their tags)
+local function start_language()
+	if not state.fresh or not state.language or #tracks('audio') == 0 then return end
+	state.fresh = false
+	local t = language_track(state.language)
+	if not t then language('missing', state.language) elseif not t.selected then mp.set_property_number('aid', t.id) end
+end
+
+lists.settings = function()
+	return {
+		{ 'Picture shape', '', false, 'shape' },
+		{ 'Subtitle size', string.format('%d%%', (prop['sub-scale'] or 1) * 100 + 0.5), false, 'subsize' },
+		{ 'Subtitle timing', string.format('%+.1f s', prop['sub-delay'] or 0), false, 'subdelay' },
+		{ 'Sound goes to', '', false, 'device' },
+		{ 'Take a picture', '', false, function() mp.command('screenshot') end },
+	}
+end
+lists.shape = function()
+	local out, now = {}, prop['video-aspect-override'] or -1
+	for _, v in ipairs({ { 'As it is', -1 }, { '16:9', 16 / 9 }, { '4:3', 4 / 3 }, { '21:9', 21 / 9 } }) do
+		out[#out + 1] = { v[1], '', math.abs(now - v[2]) < 0.02 or v[2] < 0 and now <= 0, function() mp.set_property_number('video-aspect-override', v[2]) end }
+	end
+	return out
+end
+lists.subsize = function()
+	local out = {}
+	for _, v in ipairs({ 0.6, 0.8, 1, 1.25, 1.5, 2 }) do out[#out + 1] = { string.format('%d%%', v * 100), '', math.abs((prop['sub-scale'] or 1) - v) < 0.01, function() mp.set_property_number('sub-scale', v) end } end
+	return out
+end
+lists.subdelay = function()
+	local out, now = {}, prop['sub-delay'] or 0
+	for _, v in ipairs({ -0.5, -0.1, 0.1, 0.5 }) do
+		out[#out + 1] = { string.format('%.1f s %s', math.abs(v), v < 0 and 'earlier' or 'later'), '', false, function() mp.set_property_number('sub-delay', now + v); state.list = 'subdelay' end }
+	end
+	out[#out + 1] = { 'In time with the file', '', math.abs(now) < 0.01, function() mp.set_property_number('sub-delay', 0) end }
+	return out
+end
+lists.device = function()
+	local out = {}
+	for _, d in ipairs(mp.get_property_native('audio-device-list') or {}) do
+		out[#out + 1] = { d.name == 'auto' and 'Automatic' or d.description, '', d.name == prop['audio-device'], function() mp.set_property('audio-device', d.name) end }
+	end
+	return out
+end
+
+-- a list opened from another one goes back to it
+local TITLES = { subs = 'Subtitles', audio = 'Audio language', languages = 'Other languages', quality = 'Quality', speed = 'Speed', menu = 'More', settings = 'More settings', shape = 'Picture shape',
+	subsize = 'Subtitle size', subdelay = 'Subtitle timing', device = 'Sound goes to' }
+local function list_back()
+	state.list, state.first = state.parents and table.remove(state.parents) or nil, 1
+end
+
+local function open(name) return function() state.list, state.parents = state.list ~= name and name or nil, {} end end
 
 local function draw_list(bottom)
 	local rows = lists[state.list]()
 	local h, w = 38 * S, 250 * S
-	local most = math.max(1, math.min(#rows, math.floor((bottom - 30 * S) / h)))
+	local top = 44 * S   -- Back, and what the list is for
+	local most = math.max(1, math.min(#rows, math.floor((bottom - 30 * S - top) / h)))
 	state.first = math.max(1, math.min(state.first or 1, #rows - most + 1))
 	local x1 = math.min(W - 16 * S, (state.list_x or W) + w / 2)
-	local x0, y0 = x1 - w, bottom - most * h - 12 * S
+	local x0, y0 = x1 - w, bottom - most * h - 12 * S - top
 	rect(x0, y0, x1, bottom, '1C1717', 0.97, 10 * S)
 	spot('list', x0, y0, x1, bottom)
+	if state.over == 'listback' then rect(x0 + 6 * S, y0 + 6 * S, x1 - 6 * S, y0 + top, 'FFFFFF', 0.1, 6 * S) end
+	icon('arrow_back', x0 + 24 * S, y0 + 6 * S + (top - 6 * S) / 2, 20 * S)
+	text(x0 + 42 * S, y0 + 6 * S + (top - 6 * S) / 2, TITLES[state.list] or 'Back', { size = 15 * S, colour = MUTED })
+	spot('listback', x0 + 6 * S, y0 + 6 * S, x1 - 6 * S, y0 + top, nil, list_back)
+	y0 = y0 + top
+	if state.first + most <= #rows then icon('expand_more', x1 - 22 * S, bottom - 18 * S, 20 * S, MUTED) end   -- the wheel brings the rest
 	for i = 1, most do
 		local row = rows[state.first + i - 1]
 		local id, y = 'row' .. i, y0 + 6 * S + (i - 1) * h
@@ -153,7 +259,7 @@ local function draw_list(bottom)
 		text(x0 + 42 * S, y + h / 2, row[1], { size = 16 * S, bold = row[3], clip = { x0, y, x1 - 14 * S - math.min(note, w / 2), y + h } })
 		text(x1 - 16 * S, y + h / 2, row[2], { size = 14 * S, an = 6, colour = MUTED, clip = { x0 + w / 2, y, x1, y + h } })
 		spot(id, x0 + 6 * S, y, x1 - 6 * S, y + h, nil, function()
-			if type(row[4]) == 'string' then state.list, state.first = row[4], 1 else state.list = nil; row[4]() end
+			if type(row[4]) == 'string' then state.parents = state.parents or {}; table.insert(state.parents, state.list); state.list, state.first = row[4], 1 else state.list = nil; row[4]() end
 		end)
 	end
 end
@@ -234,7 +340,7 @@ local function buttons(y)
 	local add = function(when, ...) if when then list[#list + 1] = { ... } end end
 	add(true, 'subs', 'closed_caption', 'Subtitles', open('subs'))
 	add(#tracks('video') > 1, 'quality', 'high_quality', 'Quality', open('quality'))
-	add(#tracks('audio') > 1, 'audio', 'language', 'Audio language', open('audio'))
+	add(#tracks('audio') > 1 or state.can.language, 'audio', 'language', 'Audio language', open('audio'))
 	add(state.can.servers, 'servers', 'dns', 'Servers: back to the site page', app('servers'))
 	add(state.can.cast, 'cast', 'cast', 'Cast to a TV (C)', app('cast'))
 	add(state.can.download, 'download', 'download', 'Download (D)', app('download'))
@@ -384,7 +490,7 @@ mp.set_key_bindings({ { 'mbtn_left', function()
 		if state.drag_what == 'seek' and state.drag then mp.commandv('seek', state.drag, 'absolute') end
 		state.drag, state.drag_what = nil, nil
 	elseif s and find() and find().id == s.id and s.act then
-		if s.id ~= state.list and not s.id:find('^row') and not lists[s.id] then state.list = nil end
+		if s.id ~= state.list and s.id ~= 'listback' and not s.id:find('^row') and not lists[s.id] then state.list = nil end
 		if lists[s.id] then state.first = 1 end
 		s.act()
 	end
@@ -419,13 +525,15 @@ end, { complex = true })
 -- ---- what it shows ----
 
 for name, kind in pairs({ ['time-pos'] = 'number', duration = 'number', pause = 'bool', fullscreen = 'bool', volume = 'number', mute = 'bool', speed = 'number', height = 'number',
-	seekable = 'bool', ['media-title'] = 'string', ['track-list'] = 'native', ['demuxer-cache-state'] = 'native' }) do
+	seekable = 'bool', ['media-title'] = 'string', ['sub-scale'] = 'number', ['sub-delay'] = 'number', ['video-aspect-override'] = 'number', ['audio-device'] = 'string', ['track-list'] = 'native', ['demuxer-cache-state'] = 'native' }) do
 	mp.observe_property(name, kind, function(_, v)
 		local old = prop[name]
 		prop[name] = v
 		if name == 'pause' and old ~= nil then show()
 		elseif name == 'volume' and old ~= nil and old ~= v then show()
-		elseif state.shown and (name ~= 'time-pos' or math.floor(old or -1) ~= math.floor(v or -1)) then redraw() end
+		end
+		if name == 'track-list' then start_language() end
+		if state.shown and (name ~= 'time-pos' or math.floor(old or -1) ~= math.floor(v or -1)) then redraw() end
 	end)
 end
 
@@ -443,7 +551,8 @@ mp.observe_property('user-data/uosc/menu/type', 'native', function(_, v)
 end)
 
 mp.register_event('seek', function() show(1.5) end)
-mp.register_event('file-loaded', function() show(4) end)
+mp.register_event('start-file', function() state.fresh = true end)
+mp.register_event('file-loaded', function() show(4); start_language() end)
 
 mp.register_script_message('ap-info', function(title, line)
 	state.title, state.line = title or '', line or ''
@@ -454,12 +563,18 @@ mp.register_script_message('ap-can', function(names)
 	for n in (names or ''):gmatch('%S+') do state.can[n] = true end
 	redraw()
 end)
+mp.register_script_message('ap-language', function(set, hunting, before)
+	local some = function(s) return s and s ~= '' and s or nil end
+	state.language, state.hunting, state.before = some(set), some(hunting), some(before)
+	start_language()
+	redraw()
+end)
 mp.register_script_message('ap-skip', function(kind, to)
 	state.skip = kind and tonumber(to) and { kind = kind, to = tonumber(to) } or nil
 	redraw()
 end)
 -- Esc: the open list goes first, then full screen, then the player
 mp.add_key_binding(nil, 'esc', function()
-	if state.list then state.list = nil; redraw() elseif prop['fullscreen'] then mp.set_property_bool('fullscreen', false) else mp.command('quit') end
+	if state.list then list_back(); redraw() elseif prop['fullscreen'] then mp.set_property_bool('fullscreen', false) else mp.command('quit') end
 end)
 mp.add_key_binding('s', 'skip', function() if state.skip then mp.commandv('seek', state.skip.to, 'absolute') end end)

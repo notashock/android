@@ -143,4 +143,12 @@
     <string name="player_fresh_link">جارٍ جلب رابط جديد…</string>
     <string name="player_trying_site">نجرّب %1$s…</string>
     <string name="player_quality_auto_slow">اتصال بطيء: الجودة تلقائية</string>
+    <string name="player_lang_now">الصوت باللغة %1$s يعمل</string>
+    <string name="player_lang_only_here">لا يوجد خادم آخر هنا بصوت باللغة %1$s. افتح العنوان من الرئيسية للبحث في مواقع أخرى أيضًا</string>
+    <string name="player_lang_none">لا يوجد موقع لديه هذا العنوان بصوت باللغة %1$s. يستمر التشغيل كما كان</string>
+    <string name="player_lang_looking">البحث عن صوت باللغة %1$s في %2$s (%3$d من %4$d)</string>
+    <string name="player_lang_from">صوت باللغة %1$s من %2$s</string>
+    <string name="player_lang_stop">إيقاف البحث عن %1$s</string>
+    <string name="player_lang_back">العودة إلى صوت %1$s</string>
+    <string name="player_lang_other">لغات أخرى…</string>
 </resources>

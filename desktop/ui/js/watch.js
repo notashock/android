@@ -84,6 +84,26 @@ export async function watchOn(t, s, ep = null, auto = false) {
   await invoke('open_title', { line: [first, ...spares].map(({ url, ctx }) => ({ url, ctx })) });
 }
 
+/** Where title `t` may be found in another audio language, best first: the site it plays from (its other servers), the sites
+ * listed under that language, then the usual ones. */
+export async function languageLine(t, req, code) {
+  const ep = req.episodeNumber ? { season: req.season, episode: req.episodeNumber } : null;
+  const name = new Intl.DisplayNames(['en'], { type: 'language' }).of(code).toLowerCase();
+  const own = Object.entries(siteData.languages || {}).filter(([l]) => l.toLowerCase().includes(name)).flatMap(([, list]) => list).filter(s => !s.adult)
+    .sort((a, b) => b.links.length - a.links.length).slice(0, 4);
+  const usual = sitesFor(t);
+  const now = usual.find(s => s.key === req.key);
+  const seen = new Set(), line = [];
+  for (const [s, trusted] of [...(now ? [[now, false]] : []), ...own.map(s => [s, true]), ...usual.map(s => [s, false])]) {
+    if (line.length >= 10) break;
+    if (seen.has(s.key) || s.cloudflare) continue;   // out of sight nobody can answer a human check
+    seen.add(s.key);
+    const e = await entry(t, s, ep);
+    if (!ep || e.page) line.push({ url: e.url, ctx: e.ctx, trusted });
+  }
+  return line;
+}
+
 export function openSite(s) {
   return invoke('open_site', { url: s.url, ctx: { site: s.name, siteUrl: s.url } });
 }
@@ -189,6 +209,14 @@ export function init(go) {
     if (!ep) return toast(dir === 'next' ? 'That was the last episode' : 'That is the first episode');
     const site = sitesFor(t).find(s => s.url === req.siteUrl) || { name: req.site, url: req.siteUrl, key: req.site, links: [] };
     watchOn(t, site, ep);
+  });
+  // another audio language was picked in the player; `hunt`: this stream has not got it
+  listen('player-language', async ({ code, hunt, req }) => {
+    await setPref('audioLang', code);
+    const t = pref('titles', {})[req.id];
+    if (!hunt || !req.id) return;
+    const line = t ? await languageLine(t, req, code) : [];
+    await invoke('player_language', { code, name: new Intl.DisplayNames(['en'], { type: 'language' }).of(code), anime: !!t?.anime, line });
   });
   listen('player-cast', ({ req, pos }) => castPicker(req, pos));
   listen('player-download', ({ req }) => download(req));

@@ -20,6 +20,7 @@ final class Probe {
         final int status;       // the HTTP answer that decided it, 0 when it was something else
         final double mbps;      // how fast the piece came, 0 = not measured
         final String why;
+        java.util.Set<String> langs = java.util.Collections.emptySet();   // the audio languages its playlist says it has; most say none
 
         Result(Verdict verdict, int status, double mbps, String why) { this.verdict = verdict; this.status = status; this.mbps = mbps; this.why = why; }
 
@@ -45,11 +46,18 @@ final class Probe {
     static final int PLAYLIST_MAX = 2 << 20, PIECE_MAX = 768 << 10;
 
     static Result test(Http http, String url, boolean dash, boolean progressive) {
+        String[] list = {null};
+        Result r = look(http, url, dash, progressive, list);
+        r.langs = Lang.of(list[0]);
+        return r;
+    }
+
+    private static Result look(Http http, String url, boolean dash, boolean progressive, String[] list) {
         try {
             if (progressive) return piece(http, url, 0, true, 0);
             Answer a = http.get(url, 0, PLAYLIST_MAX);
             if (a.status >= 400) return dead(a.status, "playlist");
-            String text = new String(a.body, "UTF-8");
+            String text = list[0] = new String(a.body, "UTF-8");
             if (dash) return text.contains("<MPD") ? good("dash") : dead(0, "not a playlist");
             if (!text.contains("#EXTM3U")) return a.body.length > 0 && media(a.body) ? good("plain video") : dead(0, "not a playlist");
             String base = a.url;

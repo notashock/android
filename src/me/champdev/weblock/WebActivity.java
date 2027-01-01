@@ -188,6 +188,12 @@ public class WebActivity extends Activity {
         return "window.__apLate=" + Sites.lateHosts() + ";" + Sites.readAll(c.getAssets().open("frame.js"));
     }
 
+    /** A web engine older than 2021 cannot put it into every frame before the page's own scripts: then at least into the page, once it has loaded. */
+    static void lateFrameScript(WebView v) {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return;
+        try { v.evaluateJavascript(frameScript(App.app), null); } catch (IOException ignored) { }
+    }
+
     static String searchScript(Context c, String q, String year, boolean pickOnly) throws IOException {
         java.util.regex.Matcher y = java.util.regex.Pattern.compile("\\d{4}").matcher(String.valueOf(year));
         return Sites.readAll(c.getAssets().open("autosearch.js")) + "(" + JSONObject.quote(q) + "," + JSONObject.quote(y.find() ? y.group() : "") + "," + pickOnly + ")";
@@ -281,13 +287,13 @@ public class WebActivity extends Activity {
 
         // JS dialogs: with an application-context WebView the default ones can't show, so draw them here
         @Override public boolean onJsAlert(WebView v, String url, String message, JsResult r) {
-            new AlertDialog.Builder(WebActivity.this).setMessage(message)
+            new Popup(WebActivity.this).setMessage(message)
                 .setPositiveButton(android.R.string.ok, (d, w) -> r.confirm()).setOnCancelListener(d -> r.cancel()).show();
             return true;
         }
 
         @Override public boolean onJsConfirm(WebView v, String url, String message, JsResult r) {
-            new AlertDialog.Builder(WebActivity.this).setMessage(message)
+            new Popup(WebActivity.this).setMessage(message)
                 .setPositiveButton(android.R.string.ok, (d, w) -> r.confirm()).setNegativeButton(android.R.string.cancel, (d, w) -> r.cancel())
                 .setOnCancelListener(d -> r.cancel()).show();
             return true;
@@ -296,7 +302,7 @@ public class WebActivity extends Activity {
         @Override public boolean onJsPrompt(WebView v, String url, String message, String def, JsPromptResult r) {
             EditText in = field(WebActivity.this, "", InputType.TYPE_CLASS_TEXT);
             in.setText(def);
-            new AlertDialog.Builder(WebActivity.this).setMessage(message).setView(box(WebActivity.this, in))
+            new Popup(WebActivity.this).setMessage(message).setView(box(WebActivity.this, in))
                 .setPositiveButton(android.R.string.ok, (d, w) -> r.confirm(in.getText().toString())).setNegativeButton(android.R.string.cancel, (d, w) -> r.cancel())
                 .setOnCancelListener(d -> r.cancel()).show();
             return true;
@@ -535,6 +541,7 @@ public class WebActivity extends Activity {
                 if (pageError) return;
                 cloudflareCheck(v);
                 v.evaluateJavascript(DL_HOOK, null);
+                lateFrameScript(v);
                 if (spatnav != null && !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) v.evaluateJavascript(spatnav, null);
                 if (pointer != null && pointer.on) v.evaluateJavascript("window.__fpClear&&__fpClear()", null);
                 String q = drives() ? pendingQuery : null;
@@ -816,14 +823,25 @@ public class WebActivity extends Activity {
      * before, press it now, before the stream goes to the player. If the stream does not change in a few seconds, put it back.
      */
     boolean tryPreferredAudio() {
-        String picked = App.prefs.getString("siteAudio:" + siteKey(), ""), url = String.valueOf(web.getUrl());
-        // never picked on this site: the audio language from Settings (a site's English / Hindi / ... list)
-        if (picked.isEmpty()) for (String[] v : audios.values()) if (PlayerActivity.preferredLanguage(v[0])) { picked = v[0]; break; }
+        boolean anime = show != null && show.anime;
+        String picked = App.prefs.getString("siteAudio:" + siteKey(), ""), url = String.valueOf(web.getUrl()), set = PlayerActivity.setLanguage();
+        // the audio language you set (Settings, or the player) comes before what was picked on this site some day; for anime the site's
+        // own Sub / Dub pick does. Left on automatic, the device's language, where nothing was picked here
+        if (!set.isEmpty() && !(anime && !picked.isEmpty()) || picked.isEmpty()) for (String[] v : audios.values()) if (PlayerActivity.preferredLanguage(v[0], anime)) { picked = v[0]; break; }
+        // no language list, but servers that say which language they have ("Hindi", "Server 2 (Tamil)")
+        java.util.Map<String, String[]> list = audios;
+        if (!set.isEmpty() && !anime) {
+            boolean listed = false;
+            for (String[] v : audios.values()) listed |= Lang.names(v[0], set, false);
+            String server = null;
+            if (!listed) for (String[] v : servers.values()) if (Lang.names(v[0], set, false) && (server == null || !v[1].isEmpty())) server = v[0];
+            if (server != null) { picked = server; list = servers; }
+        }
         final String want = picked;
-        if (want.isEmpty() || audios.size() < 2 || url.equals(audioTriedAt) || want.equals(audioNoop) || PlayerActivity.current != null) return false;
+        if (want.isEmpty() || list.size() < 2 || url.equals(audioTriedAt) || want.equals(audioNoop) || PlayerActivity.current != null) return false;
         audioTriedAt = url;
         String wantKey = null, nowKey = null;
-        for (Map.Entry<String, String[]> e : audios.entrySet()) {
+        for (Map.Entry<String, String[]> e : list.entrySet()) {
             if (e.getValue()[0].equalsIgnoreCase(want)) wantKey = e.getKey();
             if (!e.getValue()[1].isEmpty()) nowKey = e.getKey();
         }
@@ -978,7 +996,7 @@ public class WebActivity extends Activity {
         if (saved != null && h.useHttpAuthUsernamePassword()) { h.proceed(saved[0], saved[1]); return; }
         EditText user = field(this, App.t(R.string.web_username), InputType.TYPE_CLASS_TEXT);
         EditText pass = field(this, App.t(R.string.web_password), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.web_sign_in_to, host)).setView(box(this, user, pass))
+        new Popup(this).setTitle(App.t(R.string.web_sign_in_to, host)).setView(box(this, user, pass))
             .setPositiveButton(App.t(R.string.web_sign_in), (d, w) -> {
                 String u = user.getText().toString(), p = pass.getText().toString();
                 db.setHttpAuthUsernamePassword(host, realm, u, p);
@@ -1295,7 +1313,7 @@ public class WebActivity extends Activity {
         acts.add(() -> { App.prefs.edit().putBoolean("cleanvideo", !clean).apply(); toast(App.t(clean ? R.string.web_smooth_off_toast : R.string.web_smooth_on_toast)); });
         items.add(App.t(R.string.web_back_home));
         acts.add(() -> Home.goHome(this));
-        new AlertDialog.Builder(this).setTitle(site)
+        new Popup(this).setTitle(site)
             .setItems(items.toArray(new String[0]), (d, i) -> acts.get(i).run()).show();
         return true;
     }
@@ -1309,6 +1327,32 @@ public class WebActivity extends Activity {
     static final int MAX_SITES = 5;
     /** A stream the race found on another site and did not need: the player goes there first when its own stops. */
     static Resolver.Found warm;
+    /** What the line is for, and its best sites (more than the race uses): where the player looks for another audio language. */
+    static Catalog.Title lineTitle;
+    static int[] lineEpisode = {0, 0};
+    static List<Sites.Site> lineSites = new ArrayList<>();
+    static final int LANGUAGE_SITES = 10;
+
+    /** The title on the sites to try for an audio language: first those listed under that language (marked "trusted"), then its usual ones. */
+    static List<Intent> languageLine(Context c, String id, String lang, String except) {
+        List<Intent> out = new ArrayList<>();
+        Catalog.Title t = lineTitle;
+        if (t == null || id == null || !id.equals(chainFor) || !id.equals(t.id)) return out;
+        java.util.Set<String> seen = new java.util.HashSet<>(Collections.singleton(except == null ? "" : except));
+        List<Sites.Site> own = new ArrayList<>();
+        for (Map.Entry<String, List<Sites.Site>> e : Sites.languages().entrySet()) if (Lang.names(e.getKey(), lang, false)) own.addAll(e.getValue());
+        own.removeIf(s -> s.adult);
+        own.sort((a, b) -> Boolean.compare(Sites.deeplink(b.url, t) != null, Sites.deeplink(a.url, t) != null));
+        if (own.size() > 4) own = own.subList(0, 4);
+        for (boolean trusted : new boolean[]{true, false}) for (Sites.Site s : trusted ? own : lineSites) {
+            if (out.size() >= LANGUAGE_SITES || !seen.add(s.key())) continue;
+            Intent in = TitleActivity.withTitle(t, TitleActivity.titleIntent(c, t, s, s.url))
+                .putExtra("season", lineEpisode[0]).putExtra("episode", lineEpisode[1]).putExtra("trusted", trusted);
+            if (Resolver.canRun(in)) out.add(in);
+        }
+        return out;
+    }
+
     long attemptStart, attemptDeadline;
     boolean attemptDone = true, switching;
     boolean raceOver = true;    // something plays, or the page is yours
@@ -1746,7 +1790,7 @@ public class WebActivity extends Activity {
         EditText in = field(this, App.t(R.string.web_address), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         in.setText(web.getUrl());
         in.selectAll();
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.web_go_to)).setView(box(this, in))
+        new Popup(this).setTitle(App.t(R.string.web_go_to)).setView(box(this, in))
             .setPositiveButton(App.t(R.string.web_go), (d, w) -> {
                 String s = in.getText().toString().trim();
                 if (s.isEmpty()) return;

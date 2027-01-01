@@ -41,12 +41,52 @@
     if (v) v.play().catch(() => {});
   };
 
+  // {ap: 'lang', names}: an entry of a list, a button or a tab that names this audio language is pressed. The app hears of it
+  // first (on=1: it is the one that plays), because the stream that comes next is the wanted one.
+  const LISTS = /\b(audio|language|dub|servers?|sources?)\b/i, SUBS = /\b(soft|hard)?sub(s|bed|titles?)?\b|caption|\bcc\b/i;
+  const word = e => ((e.innerText || e.textContent || '').trim() || e.getAttribute('aria-label') || e.title || '').trim();
+  const language = async (names, again) => {
+    const bare = names.includes('sub');   // anime: Sub itself is what is looked for
+    const re = new RegExp('(^|[^\\p{L}\\p{M}])(' + names.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![\\p{L}\\p{M}])', 'iu');
+    const says = t => t && t.length < 60 && re.test(t) && (bare || !SUBS.test(t) || /\b(dub|audio)/i.test(t));
+    const tell = async on => {
+      fetch('https://anantplay.invalid/lang?on=' + (on ? 1 : 0), { mode: 'no-cors', cache: 'no-store' }).catch(() => {});
+      await new Promise(r => setTimeout(r, 250));
+    };
+    for (const s of document.querySelectorAll('select')) {
+      if (SUBS.test([s.name, s.id, s.className, s.getAttribute('aria-label')].join(' '))) continue;
+      const i = [...s.options].findIndex(o => says(o.text.trim()));
+      if (i < 0) continue;
+      await tell(s.selectedIndex === i);
+      if (s.selectedIndex === i) return;
+      s.selectedIndex = i;
+      for (const t of ['input', 'change']) s.dispatchEvent(new Event(t, { bubbles: true }));
+      return;
+    }
+    const leaves = e => e.matches('a[href]') && !/^(#|javascript:)/i.test(e.getAttribute('href'));   // a link to another page is a genre, not a track
+    const hits = [...document.querySelectorAll('button,a,li,[role=button],[role=tab],[role=option],[role=radio],[role=menuitem],[role=menuitemradio],[data-server],[data-lang],[data-audio]')].filter(e =>
+      says(word(e)) && !leaves(e) && !e.querySelector('a[href]:not([href^="#"]):not([href^="javascript:"])')
+      && !e.closest('nav,header,footer,[class*=subtitle i],[class*=caption i],[class*=genre i]'));
+    const hit = hits.find(e => !hits.some(x => x !== e && e.contains(x)));
+    if (hit) {
+      const on = [hit, hit.parentElement].some(e => e && (/\b(active|selected|current)\b/i.test(e.getAttribute('class') || '') || ['aria-selected', 'aria-checked', 'aria-pressed', 'aria-current'].some(a => e.getAttribute(a) === 'true')));
+      await tell(on);
+      if (!on) click(hit);
+      return;
+    }
+    if (again) return;
+    const menu = [...document.querySelectorAll('button,[role=button],[role=combobox]')].filter(e => shown(e, 16, 16) && LISTS.test(word(e).slice(0, 40)) && !SUBS.test(word(e)))[0];
+    if (menu) click(menu);
+    setTimeout(() => language(names, true), menu ? 900 : 2500);   // its menu opens, or a list that is drawn late
+  };
+
   addEventListener('message', e => {
     const m = e.data;
     if (!m || typeof m !== 'object' || !m.ap) return;
     if (m.ap === 'play') { hold = false; press(); }
     else if (m.ap === 'pause') { hold = true; document.querySelectorAll('video,audio').forEach(x => x.pause()); }
     else if (m.ap === 'release') hold = false;
+    else if (m.ap === 'lang' && Array.isArray(m.names)) { language(m.names); return down({ ap: 'lang', names: m.names }); }
     else return;
     down({ ap: m.ap });
   });

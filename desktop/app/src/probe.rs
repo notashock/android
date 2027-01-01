@@ -56,7 +56,7 @@ pub async fn test(state: &AppState, url: &str, headers: &BTreeMap<String, String
     let shown = url.clone();
     let t = tokio::task::spawn_blocking(move || engine::probe(&mut http, &url, dash, progressive))
         .await
-        .unwrap_or_else(|e| Tested { verdict: engine::Verdict::Good, status: 0, mbps: 0.0, no_answer: false, why: e.to_string() });
+        .unwrap_or_else(|e| Tested { verdict: engine::Verdict::Good, status: 0, mbps: 0.0, no_answer: false, langs: Vec::new(), why: e.to_string() });
     log::info!("stream test {:?} {} HTTP {} {:.1} Mbit/s: {shown}", t.verdict, t.why, t.status, t.mbps);
     t
 }

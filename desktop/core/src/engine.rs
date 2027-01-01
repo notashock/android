@@ -118,15 +118,17 @@ pub struct Tested {
     pub mbps: f64,
     /// Nothing answered at all (as opposed to an answer that is wrong).
     pub no_answer: bool,
+    /// The audio languages its playlist says it has; most say none.
+    pub langs: Vec<String>,
     pub why: String,
 }
 
 impl Tested {
     fn good(why: &str) -> Tested {
-        Tested { verdict: Verdict::Good, status: 0, mbps: 0.0, no_answer: false, why: why.into() }
+        Tested { verdict: Verdict::Good, status: 0, mbps: 0.0, no_answer: false, langs: Vec::new(), why: why.into() }
     }
     fn dead(status: u16, why: &str) -> Tested {
-        Tested { verdict: Verdict::Dead, status, mbps: 0.0, no_answer: false, why: why.into() }
+        Tested { verdict: Verdict::Dead, status, mbps: 0.0, no_answer: false, langs: Vec::new(), why: why.into() }
     }
     /// The trouble a dead stream is in, for [`Recovery::next`].
     pub fn trouble(&self) -> Trouble {
@@ -153,10 +155,12 @@ pub const PIECE_MAX: usize = 768 << 10;
 /// Looks at a stream before the player is opened on it: its playlist answers, its first piece is video, and how fast
 /// that piece comes. Only a clear "no" counts against a stream; anything not understood is left for the player to judge.
 pub fn probe(http: &mut dyn Http, url: &str, dash: bool, progressive: bool) -> Tested {
-    look(http, url, dash, progressive).unwrap_or_else(|e| Tested { no_answer: true, ..Tested::dead(0, &format!("no answer: {e}")) })
+    let mut langs = Vec::new();
+    let t = look(http, url, dash, progressive, &mut langs).unwrap_or_else(|e| Tested { no_answer: true, ..Tested::dead(0, &format!("no answer: {e}")) });
+    Tested { langs, ..t }
 }
 
-fn look(http: &mut dyn Http, url: &str, dash: bool, progressive: bool) -> Result<Tested, String> {
+fn look(http: &mut dyn Http, url: &str, dash: bool, progressive: bool, langs: &mut Vec<String>) -> Result<Tested, String> {
     if progressive {
         return piece(http, url, 0, true, 0);
     }
@@ -165,6 +169,7 @@ fn look(http: &mut dyn Http, url: &str, dash: bool, progressive: bool) -> Result
         return Ok(Tested::dead(a.status, "playlist"));
     }
     let mut text = String::from_utf8_lossy(&a.body).into_owned();
+    *langs = crate::lang::of_playlist(&text);
     if dash {
         return Ok(if text.contains("<MPD") { Tested::good("dash") } else { Tested::dead(0, "not a playlist") });
     }

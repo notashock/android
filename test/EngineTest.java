@@ -1,4 +1,4 @@
-// javac -d /tmp/engine -cp test/stubs -sourcepath test/stubs:src src/me/champdev/weblock/{Race,Recovery,Probe}.java test/EngineTest.java && java -cp /tmp/engine me.champdev.weblock.EngineTest
+// javac -d /tmp/engine -cp test/stubs -sourcepath test/stubs:src src/me/champdev/weblock/{Race,Recovery,Probe,Lang}.java test/EngineTest.java && java -cp /tmp/engine me.champdev.weblock.EngineTest
 package me.champdev.weblock;
 
 import java.util.Arrays;
@@ -73,6 +73,32 @@ public class EngineTest {
         check("html for a playlist", probe(new HashMap<>(java.util.Collections.singletonMap("https://c.x/a", (Object) "<html>")), "https://c.x/a", 100).verdict, "DEAD");
         check("byte range", Probe.first("#EXTM3U\n#EXTINF:4,\n#EXT-X-BYTERANGE:1000@2000\nall.ts\n", "https://c.x/a/b.m3u8").from, 2000);
         check("odd address", Probe.resolve("https://c.x/a b/c.m3u8", "d e.ts"), "https://c.x/a b/d e.ts");
+        // ---- audio languages ----
+        check("tag, three letters", Lang.code("hin"), "hi");
+        check("tag with a country", Lang.code("pt-BR"), "pt");
+        check("tag, the other three letters", Lang.code("fre"), "fr");
+        check("no tag", Lang.code("und") + Lang.code(null) + Lang.code(""), "");
+        check("Indonesian", Lang.code("in") + Lang.code("id") + Lang.code("ind"), "ididid");
+        check("dub", Lang.named("Hindi Dub", false), "[hi]");
+        check("own script", Lang.named("\u0939\u093f\u0928\u094d\u0926\u0940", false), "[hi]");
+        check("server", Lang.named("Server 3 (Tamil)", false), "[ta]");
+        check("letters", Lang.named("HIN 1080p", false), "[hi]");
+        check("several", Lang.named("English, Hindi", false), "[en, hi]");
+        check("a server's name", Lang.named("VidCloud HD DUB", false), "[]");
+        check("subtitles are not audio", Lang.named("English Sub", false), "[]");
+        check("anime sub", Lang.named("English Sub", true), "[ja]");
+        check("anime dub", Lang.named("Dub", true), "[en]");
+        check("anime Hindi dub", Lang.named("Hindi Dub", true), "[hi]");
+        check("a tag beats the name", Lang.track("eng", "Hindi", "hi"), false);
+        check("only a name", Lang.track(null, "Hindi 5.1", "hi") + " " + Lang.track("und", "Audio 1", "hi"), "true false");
+        check("HLS", Lang.of("#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"Hindi\",URI=\"h.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",LANGUAGE=\"eng\",NAME=\"x\"\n#EXT-X-MEDIA:TYPE=SUBTITLES,LANGUAGE=\"fr\",NAME=\"x\""), "[hi, en]");
+        check("DASH", Lang.of("<?xml?><MPD><AdaptationSet contentType=\"audio\" lang=\"ta\"><S/></AdaptationSet><AdaptationSet contentType=\"video\" lang=\"en\"><S/></AdaptationSet></MPD>"), "[ta]");
+        Map<String, Object> tagged = new HashMap<>();
+        tagged.put("https://c.x/m.m3u8", "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",LANGUAGE=\"hi\",NAME=\"x\"\n#EXT-X-STREAM-INF:BANDWIDTH=100\nx.m3u8\n");
+        tagged.put("https://c.x/x.m3u8", "#EXTM3U\n#EXTINF:4,\n1.ts\n");
+        tagged.put("https://c.x/1.ts", TS);
+        check("the test reads the languages too", probe(tagged, "https://c.x/m.m3u8", 10).langs, "[hi]");
+
         System.out.println(fails == 0 ? "ok" : fails + " failed");
         if (fails > 0) System.exit(1);
     }

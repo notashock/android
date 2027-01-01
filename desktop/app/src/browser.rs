@@ -378,6 +378,20 @@ pub fn press_play_soon(app: &AppHandle, label: &str, search: &str) {
     });
 }
 
+/// Asks the page for a button, tab or list entry that names this audio language, and to press it (page.js, `lang`).
+pub fn ask_language(app: &AppHandle, label: &str, want: &crate::finder::Want) {
+    let mut names = anant_core::lang::names(&want.code);
+    // Sub and Dub alone mean Japanese and English, on anime only
+    match want.code.as_str() {
+        "en" if want.anime => names.extend(["dub", "dubbed"]),
+        "ja" if want.anime => names.extend(["sub", "subbed"]),
+        _ => {}
+    }
+    if let Some(w) = app.get_webview_window(label) {
+        let _ = w.eval(format!("postMessage({{ap: 'lang', names: {}}}, '*')", serde_json::json!(names)));
+    }
+}
+
 fn search_script(q: &str, year: &str, pick_only: bool) -> String {
     format!("({AUTOSEARCH})({},{},{pick_only})", serde_json::json!(q), serde_json::json!(year))
 }
@@ -851,8 +865,11 @@ mod hooks {
                     let host = anant_core::util::host_of(&uri);
                     // the page's "the user is clicking here" ping (ALL_FRAMES_JS): answered locally, never sent out
                     if host == CONTROL_HOST {
-                        if unseen.is_some() {
-                            // nobody clicks or watches there
+                        if let Some(id) = unseen {
+                            // nobody clicks or watches there; the page only answers about a language
+                            if uri.contains("/lang") {
+                                crate::finder::with(&state, id, |p| p.tell(crate::finder::Event::Language { on: uri.contains("on=1") }));
+                            }
                         } else if uri.contains("/playing") {
                             crate::ranking::proved(&app);
                         } else if uri.contains("/switch") {

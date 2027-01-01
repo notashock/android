@@ -143,4 +143,12 @@
     <string name="player_fresh_link">Neuer Link wird geholt…</string>
     <string name="player_trying_site">Versuche %1$s…</string>
     <string name="player_quality_auto_slow">Langsame Verbindung: Qualität auf Automatisch</string>
+    <string name="player_lang_now">%1$s läuft</string>
+    <string name="player_lang_only_here">Kein anderer Server hier hat Ton auf %1$s. Öffne den Titel über die Startseite, um auch auf anderen Seiten zu suchen</string>
+    <string name="player_lang_none">Keine Seite hat diesen Titel mit Ton auf %1$s. Er läuft weiter wie bisher</string>
+    <string name="player_lang_looking">Suche Ton auf %1$s bei %2$s (%3$d von %4$d)</string>
+    <string name="player_lang_from">Ton auf %1$s, von %2$s</string>
+    <string name="player_lang_stop">Suche nach %1$s beenden</string>
+    <string name="player_lang_back">Zurück zum Ton von %1$s</string>
+    <string name="player_lang_other">Andere Sprachen…</string>
 </resources>

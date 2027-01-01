@@ -186,6 +186,7 @@ pub fn run() {
             player::play_stream,
             player::player_command,
             player::player_stop,
+            player::player_language,
             player::history_list,
             player::history_remove,
             player::history_clear,

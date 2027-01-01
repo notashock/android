@@ -791,12 +791,14 @@ public class TitleActivity extends Home {
     }
 
     /** The same on `base`, the site's address or one of its mirrors: a mirror is the same site at another address, so the same paths. */
-    android.content.Intent titleIntent(Sites.Site s, String base) {
+    android.content.Intent titleIntent(Sites.Site s, String base) { return titleIntent(this, t, s, base); }
+
+    static android.content.Intent titleIntent(android.content.Context c, Catalog.Title t, Sites.Site s, String base) {
         String link = Sites.deeplink(s.url, t);
         android.net.Uri b = android.net.Uri.parse(base), l = link == null ? null : android.net.Uri.parse(link);
         if (l != null && !base.equals(s.url) && String.valueOf(l.getHost()).equals(android.net.Uri.parse(s.url).getHost()))   // not a player on another host
             link = l.buildUpon().scheme(b.getScheme()).encodedAuthority(b.getEncodedAuthority()).build().toString();
-        android.content.Intent in = WebActivity.open(this, s.name, base, link != null ? link : base);
+        android.content.Intent in = WebActivity.open(c, s.name, base, link != null ? link : base);
         return link != null ? in.putExtra("play", !t.series()) : in.putExtra("q", t.name).putExtra("year", t.year);
     }
 
@@ -830,6 +832,10 @@ public class TitleActivity extends Home {
             if (!Sites.same(o.url, siteUrl) && !o.key().equals(Sites.name(Sites.hostOf(siteUrl))) && others.size() < WebActivity.MAX_SITES)
                 others.add(withTitle(titleIntent(o)).putExtra("season", season).putExtra("episode", episode));
         WebActivity.lineUp(t.id, others);
+        WebActivity.lineTitle = t;
+        WebActivity.lineEpisode = new int[]{season, episode};
+        List<Sites.Site> ranked = options();
+        WebActivity.lineSites = new ArrayList<>(ranked.subList(0, Math.min(ranked.size(), 12)));
     }
 
     void watch(Catalog.Episode e) {
@@ -854,7 +860,9 @@ public class TitleActivity extends Home {
     }
 
     // What the native player needs to look up subtitles for this title
-    android.content.Intent withTitle(android.content.Intent in) {
+    android.content.Intent withTitle(android.content.Intent in) { return withTitle(t, in); }
+
+    static android.content.Intent withTitle(Catalog.Title t, android.content.Intent in) {
         return in.putExtra("imdb", t.id).putExtra("series", t.series()).putExtra("name", t.name).putExtra("poster", t.poster)
             .putExtra("tmdb", t.tmdb).putExtra("anime", t.anime);
     }

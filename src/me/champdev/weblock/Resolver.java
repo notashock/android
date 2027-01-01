@@ -69,6 +69,11 @@ final class Resolver {
     volatile String query, pick;
     int[] press;
     int loads;
+    // ---- a stream in this audio language only (PlayerActivity.hunt) ----
+    String want;              // two letters; null: any stream will do
+    boolean anime, trusted;   // trusted: a site from the list of sites in that language
+    boolean asked, pressed;   // the page was asked for its language and server buttons; the one that names the language was pressed
+    final Map<String, String[]> choices = new java.util.LinkedHashMap<>();   // key -> {label, on, kind}
 
     Resolver(Activity screen, ViewGroup root, Intent from, int season, int episode, boolean asIs, Done done) {
         this.screen = screen;
@@ -191,6 +196,10 @@ final class Resolver {
                     if (sniffer.has()) stream(); else sniffer.fresh();
                     return;
                 }
+                if (want != null && !speaks(r)) {
+                    if (pressed) { sniffer.drop(hit.url); sniffer.fresh(); } else if (!asked) ask(hit);
+                    return;
+                }
                 f.test = r;
                 f.subs = new ArrayList<>(sniffer.subtitles());
                 f.subLabels = new JSONObject(sniffer.subLabels).toString();
@@ -200,6 +209,38 @@ final class Resolver {
                 done.found(f);
             });
         });
+    }
+
+    /** What is known says this stream is in the language looked for. A stream that says nothing of itself is not taken for it. */
+    private boolean speaks(Probe.Result r) {
+        return r.langs.isEmpty() ? trusted || pressed : r.langs.contains(want);
+    }
+
+    /** The stream is in another language, or does not say: the page may have a button for the one wanted. */
+    private void ask(Sniffer.Hit hit) {
+        asked = true;
+        App.main.removeCallbacks(limit);   // the page has shown that it works: its own time from here
+        web.evaluateJavascript("postMessage({fp:'servers',gen:1},'*')", null);
+        App.main.postDelayed(this::noChoice, 20000);
+    }
+
+    private void noChoice() { if (!over && !pressed) fail("not in " + want); }
+
+    private void choose() {
+        if (over || pressed || !asked) return;
+        for (String kind : new String[]{"a", "s"}) for (Map.Entry<String, String[]> e : choices.entrySet()) {
+            String[] v = e.getValue();
+            if (!v[2].equals(kind) || !Lang.names(v[0], want, anime)) continue;
+            android.util.Log.i("resolver", from.getStringExtra("site") + ": " + v[0]);
+            pressed = true;
+            if (!v[1].isEmpty()) { stream(); return; }   // it plays already
+            sniffer.switching();
+            web.evaluateJavascript("postMessage({fp:'click',k:" + JSONObject.quote(e.getKey()) + ",kind:'" + kind + "',label:" + JSONObject.quote(v[0]) + "},'*')", null);
+            App.main.removeCallbacks(limit);
+            App.main.postDelayed(limit, 20000);
+            App.main.postDelayed(() -> { if (!over && !sniffer.has()) web.evaluateJavascript("postMessage({fp:'play'},'*')", null); }, 4000);
+            return;
+        }
     }
 
     private void press() {
@@ -227,6 +268,7 @@ final class Resolver {
 
         @Override public void onPageFinished(WebView v, String url) {
             if (over || loads++ > 8) return;
+            WebActivity.lateFrameScript(v);
             String title = String.valueOf(v.getTitle());
             if (title.startsWith("Just a moment") || title.startsWith("Attention Required")) { fail("asks for a person"); return; }
             if (query != null) search(query, false);
@@ -253,8 +295,20 @@ final class Resolver {
 
     /** What the page scripts (frame.js, autosearch.js) call: the part of WebActivity.Bridge that finds streams. JavaBridge thread. */
     public final class Bridge {
-        @JavascriptInterface public void servers(String json, int gen) { }
-        @JavascriptInterface public void scanDone() { }
+        @JavascriptInterface public void servers(String json, int gen) {
+            App.main.post(() -> {
+                try {
+                    org.json.JSONArray a = new org.json.JSONArray(json);
+                    for (int i = 0; i < a.length(); i++) {
+                        JSONObject o = a.getJSONObject(i);
+                        choices.put(o.getString("k"), new String[]{o.getString("label"), o.optBoolean("on") ? "1" : "", o.optString("kind")});
+                    }
+                } catch (org.json.JSONException ignored) { }
+                choose();
+            });
+        }
+        // the page itself has been looked through; a player in a frame of it answers a moment later
+        @JavascriptInterface public void scanDone() { App.main.postDelayed(() -> { if (asked) noChoice(); }, 4000); }
         @JavascriptInterface public void videoPlaying() { }
         @JavascriptInterface public void clicked(String href) { }
         @JavascriptInterface public void poster(String src) { }

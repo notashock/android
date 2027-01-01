@@ -20,6 +20,9 @@ const LIMIT: Duration = Duration::from_secs(30);
 const LIMIT_SEARCH: Duration = Duration::from_secs(45);
 /// A site whose stream is being tested when its time is up gets this much longer.
 const TEST_EXTRA: Duration = Duration::from_secs(15);
+/// A page shows its language buttons within this time, or has none; and a pressed one brings its stream within that.
+const ASK: Duration = Duration::from_secs(8);
+const PRESSED: Duration = Duration::from_secs(20);
 
 /// A title (or one page) on one site, as the site window would open it.
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -51,6 +54,18 @@ pub struct Page {
 pub enum Event {
     Loaded,
     Stream,
+    /// The page has a button that names the wanted language: it is on already, or is about to be pressed.
+    Language { on: bool },
+}
+
+/// Only a stream in this audio language will do.
+#[derive(Clone, Debug, Default)]
+pub struct Want {
+    /// Two letters.
+    pub code: String,
+    pub anime: bool,
+    /// The site is listed under that language: a stream that does not say its language counts as in it.
+    pub trusted: bool,
 }
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -94,10 +109,14 @@ impl Drop for Close {
 /// Opens the entry's page out of sight and returns the first stream there that delivers video. Dropping the future
 /// closes the page.
 pub async fn find(app: &AppHandle, entry: &Entry) -> Result<Found, String> {
-    let limit = if entry.ctx.search.is_empty() { LIMIT } else { LIMIT_SEARCH };
+    search(app, entry, None).await
+}
+
+pub async fn search(app: &AppHandle, entry: &Entry, want: Option<Want>) -> Result<Found, String> {
+    let limit = if entry.ctx.search.is_empty() { LIMIT } else { LIMIT_SEARCH } + if want.is_some() { ASK } else { Duration::ZERO };
     let testing = AtomicBool::new(false);
     let r = {
-        let mut search = std::pin::pin!(look(app, entry, &testing));
+        let mut search = std::pin::pin!(look(app, entry, &testing, want));
         let mut r = tokio::time::timeout(limit, &mut search).await;
         if r.is_err() && testing.load(Ordering::Relaxed) {
             r = tokio::time::timeout(TEST_EXTRA, &mut search).await;
@@ -111,7 +130,7 @@ pub async fn find(app: &AppHandle, entry: &Entry) -> Result<Found, String> {
     r
 }
 
-async fn look(app: &AppHandle, entry: &Entry, testing: &AtomicBool) -> Result<Found, String> {
+async fn look(app: &AppHandle, entry: &Entry, testing: &AtomicBool, want: Option<Want>) -> Result<Found, String> {
     let state = app.state::<AppState>();
     let started = Instant::now();
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -121,7 +140,26 @@ async fn look(app: &AppHandle, entry: &Entry, testing: &AtomicBool) -> Result<Fo
     *state.finder.lock() = Some(Page { id, ctx, sniffer: Sniffer::new(), loads: 0, tell });
     let _close = Close(app.clone(), id);
     browser::open_unseen(app, id, &entry.url)?;
-    while let Some(event) = events.recv().await {
+    let (mut asked, mut pressed) = (false, false);
+    loop {
+        let next = if asked {
+            tokio::time::timeout(if pressed { PRESSED } else { ASK }, events.recv()).await.map_err(|_| "not in that language".to_string())?
+        } else {
+            events.recv().await
+        };
+        let Some(mut event) = next else { break };
+        if let Event::Language { on } = event {
+            if pressed {
+                continue;
+            }
+            pressed = true;
+            if !on {
+                with(&state, id, |p| p.sniffer.switching());
+                browser::press_play_soon(app, &label(id), "");
+                continue;
+            }
+            event = Event::Stream; // it plays already: the stream seen before is the one
+        }
         match event {
             Event::Loaded => {
                 let title = with(&state, id, |p| p.ctx.page_title.clone()).unwrap_or_default();
@@ -130,6 +168,7 @@ async fn look(app: &AppHandle, entry: &Entry, testing: &AtomicBool) -> Result<Fo
                 }
                 browser::press_play_soon(app, &label(id), &entry.ctx.search);
             }
+            Event::Language { .. } => {}
             Event::Stream => {
                 tokio::time::sleep(Duration::from_millis(HANDOFF_DELAY_MS)).await;
                 while let Some(hit) = with(&state, id, |p| p.sniffer.found()).flatten() {
@@ -137,6 +176,17 @@ async fn look(app: &AppHandle, entry: &Entry, testing: &AtomicBool) -> Result<Fo
                     let t = crate::probe::test(&state, &hit.url, &hit.headers, hit.dash).await;
                     testing.store(false, Ordering::Relaxed);
                     if t.verdict != Verdict::Dead {
+                        if let Some(w) = &want {
+                            // a stream that says nothing of itself is not taken for the wanted one
+                            let speaks = if t.langs.is_empty() { w.trusted || pressed } else { t.langs.contains(&w.code) };
+                            if !speaks {
+                                if !asked {
+                                    asked = true;
+                                    browser::ask_language(app, &label(id), w);
+                                }
+                                break;
+                            }
+                        }
                         return with(&state, id, |p| Found { ctx: p.ctx.clone(), subs: subs_of(&p.sniffer), hit, took: started.elapsed(), at: Instant::now() })
                             .ok_or_else(|| "closed".into());
                     }

@@ -546,6 +546,7 @@ const VIEWS = {
       part('Languages');
       const lang = new Intl.DisplayNames(['en'], { type: 'language' });
       choose('Subtitles', 'Picked first when a stream has several', LANGS.map(([c, two]) => [c, lang.of(two)]).sort((a, b) => a[1].localeCompare(b[1])), pref('subLang', 'eng'), v => setPref('subLang', v));
+      choose('Audio', 'Every video starts in it when the stream has it. The player can look for it on other sites too: Audio language, Other languages', [['', 'The stream\'s own'], ...AUDIO.map(c => [c, lang.of(c)])], pref('audioLang', ''), v => setPref('audioLang', v));
       choose('Anime audio', 'For sites whose anime pages say Sub or Dub', [['sub', 'Subtitled'], ['dub', 'Dubbed']], pref('animeAudio', 'sub'), v => setPref('animeAudio', v));
     }
 
@@ -605,6 +606,7 @@ const VIEWS = {
 let section = 'sources';   // the open section of Settings
 
 // ISO 639-2 (what players and subtitle sources use) with the two letters Windows names it by
+const AUDIO = 'en hi ta te ml kn bn mr es pt fr de it ru tr ar id ja ko zh'.split(' ');
 const LANGS = 'ara:ar ben:bn bul:bg zho:zh hrv:hr ces:cs dan:da nld:nl eng:en est:et fin:fi fra:fr deu:de ell:el guj:gu heb:he hin:hi hun:hu ind:id ita:it jpn:ja kan:kn kor:ko lav:lv lit:lt msa:ms mal:ml mar:mr nor:no fas:fa pol:pl por:pt pan:pa ron:ro rus:ru srp:sr sin:si slk:sk slv:sl spa:es swe:sv tam:ta tel:te tha:th tur:tr ukr:uk urd:ur vie:vi'.split(' ').map(x => x.split(':'));
 const COUNTRIES = 'AE AR AT AU BD BE BG BR CA CH CL CN CO CZ DE DK EE EG ES FI FR GB GR HK HR HU ID IE IL IN IQ IR IS IT JP KE KR KW LK LT LV MA MX MY NG NL NO NP NZ PE PH PK PL PT QA RO RS RU SA SE SG SI SK TH TN TR TW UA US VE VN ZA'.split(' ');
 const countries = () => { const n = new Intl.DisplayNames(['en'], { type: 'region' }); return COUNTRIES.map(c => [c, n.of(c)]).sort((a, b) => a[1].localeCompare(b[1])); };

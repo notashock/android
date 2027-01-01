@@ -143,4 +143,12 @@
     <string name="player_fresh_link">Mengambil tautan baru…</string>
     <string name="player_trying_site">Mencoba %1$s…</string>
     <string name="player_quality_auto_slow">Koneksi lambat: kualitas ke Otomatis</string>
+    <string name="player_lang_now">Audio %1$s aktif</string>
+    <string name="player_lang_only_here">Server lain di sini tidak punya audio %1$s. Buka judulnya dari Beranda untuk mencari di situs lain juga</string>
+    <string name="player_lang_none">Tidak ada situs dengan audio %1$s untuk judul ini. Pemutaran lanjut seperti semula</string>
+    <string name="player_lang_looking">Mencari audio %1$s di %2$s (%3$d dari %4$d)</string>
+    <string name="player_lang_from">Audio %1$s, dari %2$s</string>
+    <string name="player_lang_stop">Berhenti mencari %1$s</string>
+    <string name="player_lang_back">Kembali ke audio dari %1$s</string>
+    <string name="player_lang_other">Bahasa lain…</string>
 </resources>
