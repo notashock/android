@@ -112,7 +112,7 @@ final class Mal {
 
     private static String request(String method, String url, String body, String token, int[] status) throws IOException {
         HttpURLConnection c = Warp.open(url);
-        c.setRequestProperty("User-Agent", "KinoHop/" + Update.installed());
+        c.setRequestProperty("User-Agent", "LetsPlay/" + Update.installed());
         if (token != null) c.setRequestProperty("Authorization", "Bearer " + token);
         c.setRequestMethod(method);   // PATCH is fine on Android 8+ (the minimum)
         if (body != null) {

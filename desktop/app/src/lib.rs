@@ -115,7 +115,7 @@ pub fn run() {
             // the folder keeps the app's earlier name: settings, history and site stats of every install are in it
             let dir = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("AnantPlay");
             init_log(&dir);
-            log::info!("KinoHop {} starting, data in {}", app.package_info().version, dir.display());
+            log::info!("Let's Play {} starting, data in {}", app.package_info().version, dir.display());
             app.manage(AppState::new(store::Store::open(dir)));
             downloads::load(&app.state::<AppState>());
             ranking::load(&app.state::<AppState>());
@@ -193,5 +193,5 @@ pub fn run() {
             warp::warp_status,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running KinoHop");
+        .expect("error while running Let's Play");
 }

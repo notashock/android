@@ -18,11 +18,11 @@
     <string name="web_download_failed">فشل التنزيل: %1$s</string>
     <string name="web_saved">تم حفظ %1$s في التنزيلات</string>
     <string name="web_reload">إعادة التحميل</string>
-    <string name="web_play_native">التشغيل في KinoPlayer</string>
-    <string name="web_native_auto">KinoPlayer: تلقائي (يتحوّل عند بدء الفيديو)</string>
-    <string name="web_native_off">KinoPlayer: معطّل</string>
-    <string name="web_native_off_toast">تم إيقاف KinoPlayer</string>
-    <string name="web_native_on_toast">تم تشغيل KinoPlayer</string>
+    <string name="web_play_native">التشغيل في LetsPlayer</string>
+    <string name="web_native_auto">LetsPlayer: تلقائي (يتحوّل عند بدء الفيديو)</string>
+    <string name="web_native_off">LetsPlayer: معطّل</string>
+    <string name="web_native_off_toast">تم إيقاف LetsPlayer</string>
+    <string name="web_native_on_toast">تم تشغيل LetsPlayer</string>
     <string name="web_use_warp">استخدام WARP مع %1$s</string>
     <string name="web_no_warp">عدم استخدام WARP مع %1$s</string>
     <string name="web_warp_on_site">تم تفعيل WARP لهذا الموقع</string>

@@ -31,10 +31,10 @@
     <string name="player_portrait">Hochformat</string>
     <string name="player_full_screen">Vollbild</string>
     <string name="player_exit_full_screen">Vollbild beenden</string>
-    <string name="player_full_screen_failed">Vollbild braucht das neueste KinoHop-Installationsprogramm</string>
+    <string name="player_full_screen_failed">Vollbild braucht das neueste LetsPlay-Installationsprogramm</string>
     <string name="player_subs_file">Untertitel %1$d (%2$s)</string>
     <string name="player_channel_offline">Der Sender ist offline (%1$s)</string>
-    <string name="player_cant_play">KinoPlayer kann das nicht abspielen (%1$s), zurück zur Seite</string>
+    <string name="player_cant_play">LetsPlayer kann das nicht abspielen (%1$s), zurück zur Seite</string>
     <string name="player_resumed_at">Fortgesetzt bei %1$s</string>
     <string name="player_live">LIVE</string>
     <string name="player_no_servers">Keine Serverliste auf dieser Seite gefunden</string>
@@ -90,9 +90,9 @@
     <string name="cast_channel">Streamen</string>
     <string name="cast_ready">Bereit für Videos von deinem Handy</string>
     <string name="cast_sending_video">Video wird an deinen TV gesendet</string>
-    <string name="cast_label_app">%1$s - KinoHop (Empfohlen)</string>
+    <string name="cast_label_app">%1$s - Let\'s Play (Empfohlen)</string>
     <string name="cast_label_chromecast">%1$s - Chromecast</string>
-    <string name="cast_blocked">Der TV hat es nicht geöffnet. Auf dem TV: KinoHop, Einstellungen, Auf diesen TV streamen, und erlauben</string>
+    <string name="cast_blocked">Der TV hat es nicht geöffnet. Auf dem TV: Let\'s Play, Einstellungen, Auf diesen TV streamen, und erlauben</string>
     <string name="cast_tv_cant_open">Der TV konnte dieses Video nicht öffnen</string>
     <string name="cast_volume_down">Lautstärke −</string>
     <string name="cast_volume_up">Lautstärke +</string>

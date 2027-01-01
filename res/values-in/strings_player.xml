@@ -31,10 +31,10 @@
     <string name="player_portrait">Potret</string>
     <string name="player_full_screen">Layar penuh</string>
     <string name="player_exit_full_screen">Keluar dari layar penuh</string>
-    <string name="player_full_screen_failed">Layar penuh butuh penginstal KinoHop terbaru</string>
+    <string name="player_full_screen_failed">Layar penuh butuh penginstal Let\'s Play terbaru</string>
     <string name="player_subs_file">Subtitle %1$d (%2$s)</string>
     <string name="player_channel_offline">Saluran sedang offline (%1$s)</string>
-    <string name="player_cant_play">KinoPlayer tidak bisa memutar ini (%1$s), kembali ke halaman</string>
+    <string name="player_cant_play">LetsPlayer tidak bisa memutar ini (%1$s), kembali ke halaman</string>
     <string name="player_resumed_at">Dilanjutkan dari %1$s</string>
     <string name="player_live">LIVE</string>
     <string name="player_no_servers">Tidak ada daftar server di halaman ini</string>
@@ -90,9 +90,9 @@
     <string name="cast_channel">Transmisi</string>
     <string name="cast_ready">Siap menerima transmisi dari ponselmu</string>
     <string name="cast_sending_video">Mengirim video ke TV-mu</string>
-    <string name="cast_label_app">%1$s - KinoHop (Disarankan)</string>
+    <string name="cast_label_app">%1$s - Let\'s Play (Disarankan)</string>
     <string name="cast_label_chromecast">%1$s - Chromecast</string>
-    <string name="cast_blocked">TV tidak membukanya. Di TV: KinoHop, Setelan, Transmisikan ke TV ini, lalu izinkan</string>
+    <string name="cast_blocked">TV tidak membukanya. Di TV: Let\'s Play, Setelan, Transmisikan ke TV ini, lalu izinkan</string>
     <string name="cast_tv_cant_open">TV tidak bisa membuka video ini</string>
     <string name="cast_volume_down">Volume −</string>
     <string name="cast_volume_up">Volume +</string>

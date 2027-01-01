@@ -31,10 +31,10 @@
     <string name="player_portrait">عمودي</string>
     <string name="player_full_screen">ملء الشاشة</string>
     <string name="player_exit_full_screen">الخروج من ملء الشاشة</string>
-    <string name="player_full_screen_failed">ملء الشاشة يحتاج أحدث مُثبّت لـ KinoHop</string>
+    <string name="player_full_screen_failed">ملء الشاشة يحتاج أحدث مُثبّت لـ Let\'s Play</string>
     <string name="player_subs_file">الترجمة %1$d (%2$s)</string>
     <string name="player_channel_offline">القناة غير متصلة (%1$s)</string>
-    <string name="player_cant_play">تعذّر على KinoPlayer تشغيل هذا (%1$s)، جارٍ الرجوع إلى الصفحة</string>
+    <string name="player_cant_play">تعذّر على LetsPlayer تشغيل هذا (%1$s)، جارٍ الرجوع إلى الصفحة</string>
     <string name="player_resumed_at">تم الاستئناف من %1$s</string>
     <string name="player_live">مباشر</string>
     <string name="player_no_servers">لم يتم العثور على قائمة خوادم في هذه الصفحة</string>
@@ -90,9 +90,9 @@
     <string name="cast_channel">الإرسال</string>
     <string name="cast_ready">جاهز لاستقبال الإرسال من هاتفك</string>
     <string name="cast_sending_video">جارٍ إرسال فيديو إلى التلفزيون</string>
-    <string name="cast_label_app">%1$s - KinoHop (مُوصى به)</string>
+    <string name="cast_label_app">%1$s - Let\'s Play (مُوصى به)</string>
     <string name="cast_label_chromecast">%1$s - Chromecast</string>
-    <string name="cast_blocked">لم يفتحه التلفزيون. على التلفزيون: KinoHop، الإعدادات، الإرسال إلى هذا التلفزيون، ثم اسمح بذلك</string>
+    <string name="cast_blocked">لم يفتحه التلفزيون. على التلفزيون: Let\'s Play، الإعدادات، الإرسال إلى هذا التلفزيون، ثم اسمح بذلك</string>
     <string name="cast_tv_cant_open">تعذّر على التلفزيون فتح هذا الفيديو</string>
     <string name="cast_volume_down">الصوت −</string>
     <string name="cast_volume_up">الصوت +</string>

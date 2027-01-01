@@ -735,7 +735,7 @@ if (!window.__fpDeep) window.__fpDeep = (sel, root) => {
   HTMLMediaElement.prototype.play = function () {
     if (!hold) return held.apply(this, arguments);
     this.pause();
-    return Promise.reject(new DOMException('Playing in KinoPlayer', 'NotAllowedError'));
+    return Promise.reject(new DOMException('Playing in LetsPlayer', 'NotAllowedError'));
   };
   const free = () => { if (!hold) return; hold = false; if (window === top) down({ fp: 'release' }); };
   addEventListener('keydown', e => { if (e.isTrusted && /^(Enter| |MediaPlayPause|MediaPlay)$/.test(e.key)) free(); }, true);

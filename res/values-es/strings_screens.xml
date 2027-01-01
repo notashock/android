@@ -18,11 +18,11 @@
     <string name="web_download_failed">Error en la descarga: %1$s</string>
     <string name="web_saved">%1$s guardado en Descargas</string>
     <string name="web_reload">Recargar</string>
-    <string name="web_play_native">Reproducir en KinoPlayer</string>
-    <string name="web_native_auto">KinoPlayer: automático (cambia al empezar un video)</string>
-    <string name="web_native_off">KinoPlayer: desactivado</string>
-    <string name="web_native_off_toast">KinoPlayer desactivado</string>
-    <string name="web_native_on_toast">KinoPlayer activado</string>
+    <string name="web_play_native">Reproducir en LetsPlayer</string>
+    <string name="web_native_auto">LetsPlayer: automático (cambia al empezar un video)</string>
+    <string name="web_native_off">LetsPlayer: desactivado</string>
+    <string name="web_native_off_toast">LetsPlayer desactivado</string>
+    <string name="web_native_on_toast">LetsPlayer activado</string>
     <string name="web_use_warp">Usar WARP en %1$s</string>
     <string name="web_no_warp">No usar WARP en %1$s</string>
     <string name="web_warp_on_site">WARP activado para este sitio</string>

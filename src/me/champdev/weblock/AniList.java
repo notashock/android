@@ -71,7 +71,7 @@ final class AniList {
     private static String call(String query, JSONObject vars, String token) throws IOException, JSONException {
         HttpURLConnection c = Warp.open(API);
         c.setRequestMethod("POST");
-        c.setRequestProperty("User-Agent", "KinoHop/" + Update.installed());
+        c.setRequestProperty("User-Agent", "LetsPlay/" + Update.installed());
         c.setRequestProperty("Content-Type", "application/json");
         c.setRequestProperty("Accept", "application/json");
         c.setRequestProperty("Authorization", "Bearer " + token);

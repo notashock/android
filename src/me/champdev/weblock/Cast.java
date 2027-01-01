@@ -57,9 +57,9 @@ final class Cast {
     // ponytail: the name before the rename, announced and looked for too so phones and TVs on either version still find each other; drop it a release or two on
     static final String OLD_TYPE = "_fmhyplay._tcp";
     static final int PORT = 8765;
-    static final String PREFIX = "KinoHop on ";
+    static final String PREFIX = "Let's Play on ";
 
-    static String shown(String service) { return service.replaceFirst("^(KinoHop|AnantPlay|FMHYPlay) on ", ""); }
+    static String shown(String service) { return service.replaceFirst("^(Let's Play|AnantPlay|FMHYPlay) on ", ""); }
 
     // ---- TV: the receiver ----
 

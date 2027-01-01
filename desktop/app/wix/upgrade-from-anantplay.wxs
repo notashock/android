@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- KinoHop was called AnantPlay up to 0.3.1. The upgrade code in tauri.conf.json is the one those installers had, so this
+<!-- Let's Play was called AnantPlay up to 0.3.1. The upgrade code in tauri.conf.json is the one those installers had, so this
      one replaces them. Tauri looks for the earlier install folder under the product's name only, so a folder the user
-     picked then is read from the old name here, and KinoHop goes into it instead of Program Files. -->
+     picked then is read from the old name here, and Let's Play goes into it instead of Program Files. -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Fragment>
     <Property Id="ANANTPLAYDIR" Secure="yes">
@@ -11,7 +11,7 @@
     <DirectoryRef Id="INSTALLDIR">
       <!-- a fragment is only linked in when something of it is referenced: this value is that, nothing reads it -->
       <Component Id="UpgradeFromAnantPlay" Guid="7d0b9d0e-5a0c-4c43-9a55-0c1f0f6c2b1a" Win64="yes">
-        <RegistryValue Root="HKLM" Key="Software\KinoHop\KinoHop" Name="FormerName" Type="string" Value="AnantPlay" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\LetsPlay" Name="FormerName" Type="string" Value="AnantPlay" KeyPath="yes" />
       </Component>
     </DirectoryRef>
   </Fragment>

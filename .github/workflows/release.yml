@@ -56,22 +56,22 @@ jobs:
       - name: Release notes
         run: |
           awk -v v="$VERSION_NAME" '/^## /{p = ($2 == v); next} p' CHANGELOG.md > notes.md
-          [ -s notes.md ] || echo "KinoHop $VERSION_NAME" > notes.md
+          [ -s notes.md ] || echo "Let's Play $VERSION_NAME" > notes.md
 
       - name: Build
         run: ./build.sh
 
-      # Fixed names too, so https://github.com/notashock/kinohop/releases/latest/download/KinoHop-TV.apk is always the newest
+      # Fixed names too, so https://github.com/notashock/letsplay/releases/latest/download/LetsPlay-TV.apk is always the newest
       # (Fire TV Downloader codes and links point there). The in-app updater only picks the versioned "-TV-" / "-Android-" files.
       - name: Latest copies
         run: |
-          cp "KinoHop-TV-v$VERSION_NAME.apk" KinoHop-TV.apk
-          cp "KinoHop-Android-v$VERSION_NAME.apk" KinoHop-Android.apk
+          cp "LetsPlay-TV-v$VERSION_NAME.apk" LetsPlay-TV.apk
+          cp "LetsPlay-Android-v$VERSION_NAME.apk" LetsPlay-Android.apk
 
       - name: Checksums and signer
         run: |
-          sha256sum KinoHop-*.apk | tee SHA256SUMS.txt
-          for f in KinoHop-*.apk; do
+          sha256sum LetsPlay-*.apk | tee SHA256SUMS.txt
+          for f in LetsPlay-*.apk; do
             "$ANDROID_HOME"/build-tools/35.0.0/apksigner verify --print-certs "$f" | grep -E "Signer #1 certificate SHA-256"
           done
 
@@ -79,5 +79,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" KinoHop-*.apk SHA256SUMS.txt \
-            --title "KinoHop $VERSION_NAME" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" LetsPlay-*.apk SHA256SUMS.txt \
+            --title "Let's Play $VERSION_NAME" --notes-file notes.md

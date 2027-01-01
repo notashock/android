@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="sources_title">المصادر</string>
-    <string name="sources_hint">لا يأتي KinoHop بمواقع أو قنوات خاصة به. أضف فهرسًا، ثم المصادر التي تريدها منه.</string>
+    <string name="sources_hint">لا يأتي Let\'s Play بمواقع أو قنوات خاصة به. أضف فهرسًا، ثم المصادر التي تريدها منه.</string>
     <string name="sources_index_name">فهرس AnantPlay</string>
     <string name="sources_index_help">المصادر التي يحدّثها مشروع AnantPlay</string>
     <string name="sources_index_add">إضافة هذا الفهرس</string>
@@ -14,7 +14,7 @@
     <string name="sources_unreachable">تعذّر التحميل. اختر للمحاولة مرة أخرى</string>
     <string name="sources_unreachable_toast">تعذّر الوصول، حاول لاحقًا</string>
     <string name="sources_added_toast">تمت إضافة %1$s</string>
-    <string name="sources_newer">يحتاج إلى إصدار أحدث من KinoHop</string>
+    <string name="sources_newer">يحتاج إلى إصدار أحدث من Let\'s Play</string>
     <string name="sources_title_links">روابط العناوين</string>
     <string name="sources_type_sites">مواقع</string>
     <string name="sources_type_playlist">قنوات</string>
@@ -31,7 +31,7 @@
     <string name="sources_checking">جارٍ فحص المصادر…</string>
     <string name="sources_updated">تم تحديث المصادر</string>
     <string name="sources_current">المصادر محدّثة</string>
-    <string name="sources_notice_title">أصبح FMHYPlay الآن KinoHop</string>
+    <string name="sources_notice_title">أصبح FMHYPlay الآن Let\'s Play</string>
     <string name="sources_notice_msg">تأتي المواقع والقنوات الآن من مصادر تختارها في الإعدادات، المصادر. أُضيفت مصادرك لك.</string>
     <string name="sources_notice_open">فتح المصادر</string>
     <string name="sources_type_events">أحداث</string>

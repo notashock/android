@@ -126,7 +126,7 @@ final class Trakt {
     private static String call(String path, JSONObject body, int[] status, String token) throws IOException {
         HttpURLConnection c = Warp.open(API + path);
         c.setRequestMethod("POST");
-        c.setRequestProperty("User-Agent", "KinoHop/" + Update.installed());
+        c.setRequestProperty("User-Agent", "LetsPlay/" + Update.installed());
         c.setRequestProperty("Content-Type", "application/json");
         c.setRequestProperty("trakt-api-version", "2");
         c.setRequestProperty("trakt-api-key", CLIENT_ID);

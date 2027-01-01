@@ -52,12 +52,12 @@ jobs:
 
       - name: Check the APKs
         run: |
-          for f in KinoHop-*.apk; do
+          for f in LetsPlay-*.apk; do
             "$ANDROID_HOME"/build-tools/35.0.0/apksigner verify --print-certs "$f" | grep -E "Signer #1 certificate (DN|SHA-256)"
           done
 
       - uses: actions/upload-artifact@v4
         with:
           name: apks
-          path: KinoHop-*.apk
+          path: LetsPlay-*.apk
           if-no-files-found: error
