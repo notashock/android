@@ -98,9 +98,7 @@ public class PlatformActivity extends Home {
             boolean on = c[0].equals(kind);
             TextView chip = chip(v -> { kind = c[0]; focusKind = true; redraw.run(); });
             chip.setText(c[1]);
-            chip.setTextColor(on ? BG : TEXT);
-            chip.setBackground(rounded(on ? TEXT : CARD, dp(22)));
-            focusable(chip, dp(22));
+            dress(chip, on);
             if (App.tv && focusKind && on) chip.post(chip::requestFocus);
             row.addView(chip);
         }

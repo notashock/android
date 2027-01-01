@@ -108,7 +108,7 @@ final class PlayerStats implements AnalyticsListener {
         s.append(PlayerActivity.clock(p.getCurrentPosition())).append(dur > 0 ? " / " + PlayerActivity.clock(dur) : "")
             .append(a.readyAt > 0 ? String.format(Locale.US, " | opened in %.1f s", (a.readyAt - a.createdAt) / 1000f) : " | opening...").append('\n');
         Runtime r = Runtime.getRuntime();
-        s.append("view ").append(a.surface.getWidth()).append('x').append(a.surface.getHeight()).append(" | ").append(App.t(PlayerActivity.ZOOMS[a.zoom]))
+        s.append("view ").append(a.surface.getWidth()).append('x').append(a.surface.getHeight()).append(" | ").append(a.zoomName(a.zoom))
             .append(String.format(Locale.US, " | %.0f Hz | heap %d/%d MB", a.getWindowManager().getDefaultDisplay().getRefreshRate(),
                 (r.totalMemory() - r.freeMemory()) >> 20, r.maxMemory() >> 20));
         return s.toString();
@@ -190,9 +190,10 @@ final class PlayerStats implements AnalyticsListener {
     /**
      * How much of the stream the player keeps ahead, in bytes. It sits in the app's heap, and the player's own figure (144 MB) is
      * more than a small TV's whole heap (80 MB on a 1 GB one: it stayed full and frames were skipped while memory was cleared).
-     * A quarter of the heap, never under 12 MB (a few seconds of 1080p) or over the player's own figure.
+     * A quarter of the heap, never under 12 MB (a few seconds of 1080p) or over 80 MB (25 s of 4K, a minute of
+     * 1080p): more only takes memory from the rest of the phone, and what was loaded is on disk too (StreamCache).
      */
     static int bufferBytes(long heap) {
-        return (int) Math.max(12L << 20, Math.min(heap / 4, 144L << 20));
+        return (int) Math.max(12L << 20, Math.min(heap / 4, 80L << 20));
     }
 }

@@ -24,7 +24,8 @@ final class SiteRank {
     static final double HALF_LIFE_SECS = 14 * 86400.0;
     static final long COOLDOWN_SECS = 30 * 60;
 
-    enum Outcome { WORKED, FAILED, ABANDONED }
+    /** WORKED: a stream really played (Race.PROVEN_MS). ABANDONED: half a failure. OUTRUN: another site was faster; only its time counts. */
+    enum Outcome { WORKED, FAILED, ABANDONED, OUTRUN }
 
     static final class Stats {
         double ok, fail, avgMs;
@@ -59,6 +60,8 @@ final class SiteRank {
             s.avgMs = s.ok < 0.5 ? ms : 0.7 * s.avgMs + 0.3 * ms;
             s.ok += 1;
             s.failsInARow = 0;
+        } else if (o == Outcome.OUTRUN) {
+            s.avgMs = s.avgMs <= 0 ? ms : 0.7 * s.avgMs + 0.3 * ms;
         } else {
             s.fail += o == Outcome.FAILED ? 1 : 0.5;
             s.failsInARow++;
@@ -80,6 +83,9 @@ final class SiteRank {
         if (s.lastFail > 0 && now - s.lastFail < COOLDOWN_SECS) penalty *= 0.5;
         return reliability * speed * penalty + explore(total, s.tries());
     }
+
+    /** How long this site usually takes to a stream, 0 when not known. */
+    double usualMs(String site) { Stats s = sites.get(site); return s == null ? 0 : s.avgMs; }
 
     /** Success rate in percent for a site with results, else -1. */
     int rate(String site, long now) {

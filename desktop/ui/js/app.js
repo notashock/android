@@ -1,9 +1,10 @@
-// AnantPlay for Windows: the screens (port of Home.java, TitleActivity, SearchActivity, IptvActivity, SourcesActivity,
+// Let's Play for Windows: the screens (port of Home.java, TitleActivity, SearchActivity, IptvActivity, SourcesActivity,
 // DownloadsActivity). One page, a sidebar like the TV app, and a router that redraws #main.
 import { invoke, listen, loadPrefs, pref, setPref, h, $, toast, modal, closeModal, ask, ago, favicon, region, openExternal } from './api.js';
 import { icon } from './icons.js';
 import * as glass from './glass.js';
 import * as cat from './catalog.js';
+import * as find from './find.js';
 import * as watch from './watch.js';
 import * as sync from './sync.js';
 import * as stalker from './stalker.js';
@@ -144,6 +145,34 @@ function stat(s) {
   return h('small', { class: 'stat ' + (sc.rate >= 70 ? 'good' : sc.rate >= 40 ? 'mid' : 'bad'), title: 'How often this site started a video lately, and how fast' }, `${sc.rate}% worked${secs}`);
 }
 
+/** Matches on now and coming up, from the events sources: what is on first, then your country's sports and the biggest games. */
+async function events() {
+  const files = await invoke('events');
+  const now = Date.now() / 1000;
+  const reg = region();
+  const list = [];
+  for (const f of files) for (const e of f.events || []) {
+    if (!e.title || !e.start || e.end <= now || !(e.links || []).length) continue;
+    let score = 1 + (e.popularity || 0);
+    if ((e.countries || []).some(c => c.toUpperCase() === reg)) score *= 2;
+    const mine = (f.favorites || {})[reg] || [];
+    const j = mine.indexOf(e.sport);
+    if (j >= 0) score += 1e9 * (10 - Math.min(j, 9));
+    list.push({ ...e, score });
+  }
+  return list.sort((a, b) => (b.start <= now) - (a.start <= now) || b.score - a.score || a.start - b.start);
+}
+
+function eventLine(e) {
+  const time = new Date(e.start * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  return h('div', { class: 'item', ...press(() => pickLink(e), e.title) }, badge(e.logos?.[0], e.sport || e.title),
+    h('div', { class: 'grow' }, h('b', {}, e.title), h('small', {}, [e.sport, e.league, e.links.length > 1 ? `${e.links.length} sites` : ''].filter(Boolean).join(' · '))),
+    e.start <= Date.now() / 1000 ? h('span', { class: 'live' }, 'LIVE') : h('span', { class: 'when' }, time));
+}
+
+const channelLine = (c, sub = c.groups.slice(0, 2).join(' · '), ...end) => h('div', { class: 'item', ...press(() => playChannel(c), c.name) }, badge(c.logo, c.name),
+  h('div', { class: 'grow' }, h('b', {}, c.name), h('small', {}, sub)), ...end);
+
 function openSite(s) {
   toast(`Opening ${s.name}…`);
   return watch.openSite(s).catch(e => toast(String(e)));
@@ -211,7 +240,7 @@ const offline = retry => notice('wifi', 'The catalog did not answer', 'Check you
   h('button', { class: 'btn primary', onclick: retry }, 'Try again'), h('button', { class: 'btn', onclick: () => go('settings', 'network') }, 'Network settings'));
 
 function noSources() {
-  return notice('tv', 'Add your first source', 'AnantPlay ships with no sites or channels. The index brings streaming sites, free TV channels and title links.',
+  return notice('tv', 'Add your first source', 'Let\'s Play ships with no sites or channels. The index brings streaming sites, free TV channels and title links.',
     h('button', { class: 'btn primary', onclick: addDefaultIndex }, 'Add the AnantPlay index'), h('button', { class: 'btn', onclick: () => go('settings', 'sources') }, 'Choose sources'));
 }
 
@@ -287,29 +316,13 @@ const VIEWS = {
   async sports(page) {
     await watch.loadSites();
     const sites = watch.siteData.rows.filter(r => r.cat === 'Sports' || r.cat === 'Live TV');
-    const events = await invoke('events');
     const now = Date.now() / 1000;
-    const reg = region();
-    const list = [];
-    for (const f of events) for (const e of f.events || []) {
-      if (!e.title || !e.start || e.end <= now || !(e.links || []).length) continue;
-      let score = 1 + (e.popularity || 0);
-      if ((e.countries || []).some(c => c.toUpperCase() === reg)) score *= 2;
-      const mine = (f.favorites || {})[reg] || [];
-      const j = mine.indexOf(e.sport);
-      if (j >= 0) score += 1e9 * (10 - Math.min(j, 9));
-      list.push({ ...e, score });
-    }
-    list.sort((a, b) => (b.start <= now) - (a.start <= now) || b.score - a.score || a.start - b.start);
+    const list = await events();
     page.clear();
     page.add(h('h1', {}, 'Sports'));
-    const time = e => new Date(e.start * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
-    const line = e => h('div', { class: 'item', ...press(() => pickLink(e), e.title) }, badge(e.logos?.[0], e.sport || e.title),
-      h('div', { class: 'grow' }, h('b', {}, e.title), h('small', {}, [e.sport, e.league, e.links.length > 1 ? `${e.links.length} sites` : ''].filter(Boolean).join(' · '))),
-      e.start <= now ? h('span', { class: 'live' }, 'LIVE') : h('span', { class: 'when' }, time(e)));
     const on = list.filter(e => e.start <= now), later = list.filter(e => e.start > now);
-    if (on.length) page.add(heading('On now', String(on.length)), h('div', { class: 'list' }, on.slice(0, 40).map(line)));
-    if (later.length) page.add(heading('Coming up'), h('div', { class: 'list' }, later.slice(0, 40).map(line)));
+    if (on.length) page.add(heading('On now', String(on.length)), h('div', { class: 'list' }, on.slice(0, 40).map(eventLine)));
+    if (later.length) page.add(heading('Coming up'), h('div', { class: 'list' }, later.slice(0, 40).map(eventLine)));
     for (const r of sites) page.add(rowOf(r.cat + ' sites', r.sites.map(s => siteCard(s))));
     if (!list.length && !sites.length) page.add(noSources());
     else if (!list.length) page.add(notice('sports', 'Nothing on right now', 'Matches from your sources show here when they are about to start.'));
@@ -336,8 +349,8 @@ const VIEWS = {
     let lang = arg.lang || '';
     let q = '';
     const byCount = m => [...m.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]);
-    const groupNames = [...(favs.size ? [FAV] : []), 'All', ...byCount(groups)].map(g => [g, g]);
-    const langNames = langs.size ? [['', 'Any language'], ...byCount(langs).slice(0, 40).map(l => [l, l])] : [];
+    const groupNames = [...(favs.size ? [[FAV, FAV, favs.size]] : []), ['All', 'All', v.channels.length], ...byCount(groups).map(g => [g, g, groups.get(g)])];
+    const langNames = langs.size ? [['', 'Any language'], ...byCount(langs).map(l => [l, l, langs.get(l)])] : [];
     let timer;
     const box = searchBox(`Search ${v.channels.length.toLocaleString()} channels`, '', text => { clearTimeout(timer); timer = setTimeout(() => { q = text.toLowerCase(); draw(); }, 120); });
     const grid = h('div', { class: 'channels' }), end = h('div');
@@ -351,8 +364,7 @@ const VIEWS = {
         fav.classList.toggle('on', on);
         fav.setAttribute('aria-pressed', on);
       } }, icon('heart'));
-      return h('div', { class: 'item', ...press(() => playChannel(c), c.name) }, badge(c.logo, c.name),
-        h('div', { class: 'grow' }, h('b', {}, c.name), h('small', {}, [c.country, ...c.groups.slice(0, 2), ...c.languages.slice(0, 1)].filter(Boolean).join(' · '))), fav);
+      return channelLine(c, [c.country, ...c.groups.slice(0, 2), ...c.languages.slice(0, 1)].filter(Boolean).join(' · '), fav);
     };
     const more = () => { grid.append(...list.slice(shown, shown + 120).map(channel)); shown += 120; };
     const draw = () => {
@@ -363,44 +375,107 @@ const VIEWS = {
       end.replaceChildren(list.length ? '' : notice('iptv', 'No channel here', group === FAV ? 'Press the heart on a channel to keep it here.' : 'Try another group or language.'));
     };
     page.add(h('h1', {}, 'Live TV'), h('div', { class: 'search-box' }, box, h('button', { class: 'btn', onclick: addPlaylistDialog }, icon('plus'), 'Playlist')),
-      chips(groupNames, group, g => { group = g; draw(); }), langNames.length ? chips(langNames, lang, l => { lang = l; draw(); }) : null, grid, end);
+      filters('Category', groupNames, group, g => { group = g; draw(); }, langNames.length > 2 ? facet('Language', langNames, lang, l => { lang = l; draw(); }) : null), grid, end);
     draw();
     whenNear(page, end, () => { if (shown < list.length) more(); return shown < list.length; });
   },
 
-  async search(page, q) {
-    q = q || '';
+  async search(page, arg) {
+    let { q = '', kind = '' } = arg || {};
     page.clear();
-    const out = h('div', { class: 'results' });
-    let timer, asked = 0;
+    const out = h('div', { class: 'results' }), bar = h('div', { class: 'kinds' });
+    const own = Promise.all([invoke('iptv'), events().catch(() => []), watch.loadSites()]);   // asked once a visit: a list can have thousands of channels
+    let timer, asked = 0, groups = new Map(), titles = null, sorted = false, first = '';   // sorted: the documentaries among the titles are known
+    const KIND = { movie: ['Movies', 'movies'], series: ['TV shows', 'tv'], anime: ['Anime', 'anime'], doc: ['Documentaries', 'doc'], sport: ['Sports', 'sports'], live: ['Live TV', 'iptv'], site: ['Sites', 'globe'] };
+    const cards = { sport: x => h('div', { class: 'list' }, x.map(eventLine)), live: x => h('div', { class: 'channels' }, x.map(c => channelLine(c))), site: x => h('div', { class: 'sites-grid' }, x.map(s => siteCard(s))) };
+    const posters = x => h('div', { class: 'grid' }, x.map(posterCard));
+    const few = { sport: 4, live: 8, site: 8 };   // how many of a type show under All
+    const count = k => groups.get(k)?.items.length || 0;
+    const choose = k => { kind = k; route.arg = { q, kind }; draw(); main().scrollTop = 0; };
+
+    // The types are always all there, so the row does not jump about while the answers come in; one that found nothing is dim
+    const drawKinds = () => {
+      const had = bar.contains(document.activeElement);
+      const row = chips([['', 'All'], ...find.KINDS.map(k => [k, KIND[k][0], 0, KIND[k][1]])], kind, choose);
+      for (const c of row.children) if (c.key && q.length > 1) {
+        const n = count(c.key), wait = !n && !cards[c.key] && (c.key === 'doc' ? !sorted : !titles);
+        if (n) c.append(h('small', {}, n > 99 ? '99+' : n));
+        c.classList.toggle('none', !n && !wait);
+      }
+      const old = bar.querySelector('.chips');
+      if (!old) return bar.append(row);
+      old.replaceChildren(...row.children);   // the row itself stays: its place, its scroll
+      if (had) old.querySelector('.on')?.focus({ preventScroll: true });
+    };
+    const draw = () => {
+      drawKinds();
+      if (q.length < 2) return recent();
+      const kinds = find.order(groups, first), total = kinds.reduce((n, k) => n + count(k), 0);
+      const waits = !cards[kind] && (kind === 'doc' ? !sorted : !titles);
+      if (kind && count(kind)) return out.replaceChildren((cards[kind] || posters)(groups.get(kind).items.slice(0, 200)));
+      if (waits && (kind || !total)) return out.replaceChildren(h('div', { class: 'grid' }, waiting(12)));
+      if (titles?.failed && (!total || kind && !cards[kind])) return out.replaceChildren(offline(() => run(q)));
+      if (kind && total) return out.replaceChildren(notice(KIND[kind][1], `No ${KIND[kind][0].toLowerCase().replace('tv', 'TV')} for “${q}”`, `Other types have ${total} result${total === 1 ? '' : 's'}.`, h('button', { class: 'btn primary', onclick: () => choose('') }, 'Show all')));
+      if (!total) return out.replaceChildren(notice('search', `Nothing for “${q}”`, 'Check the spelling, or try the original title.'));
+      // All: a section for each type, the one that fits best on top
+      out.replaceChildren(...kinds.flatMap(k => {
+        const items = groups.get(k).items, some = few[k] || 15;
+        const head = h('h2', {}, KIND[k][0], h('small', {}, String(items.length)), items.length > some ? h('button', { class: 'all', onclick: () => choose(k) }, 'See all', icon('right')) : null);
+        return [head, cards[k] ? cards[k](items.slice(0, some)) : h('div', { class: 'row' }, items.slice(0, some).map(posterCard))];
+      }), ...(waits ? [h('div', { class: 'grid' }, waiting(6))] : []));
+    };
     const run = async query => {
       const me = ++asked;   // only the newest search may draw: a slow answer to "ba" must not replace "batman"
-      route.arg = query;
-      if (query.length < 2) return recent();
-      out.replaceChildren(h('div', { class: 'grid' }, waiting(12)));
-      const [titles, iptv] = await Promise.all([cat.search(query), invoke('iptv'), watch.loadSites()]);
-      if (me !== asked || !page.live()) return;
-      const ql = query.toLowerCase();
-      const sites = watch.siteData.rows.flatMap(r => r.sites).filter((s, i, a) => s.name.toLowerCase().includes(ql) && a.findIndex(x => x.url === s.url) === i);
-      const chans = iptv.channels.filter(c => c.name.toLowerCase().includes(ql)).slice(0, 30);
-      const found = titles.length || sites.length || chans.length;
-      if (found) setPref('searches', [query, ...pref('searches', []).filter(x => !query.toLowerCase().startsWith(x.toLowerCase()) && x.toLowerCase() !== ql)].slice(0, 12));
-      out.replaceChildren(...[
-        titles.length ? h('div', { class: 'grid' }, titles.slice(0, 60).map(posterCard)) : null,
-        ...(sites.length ? [heading('Sites'), h('div', { class: 'sites-grid' }, sites.slice(0, 24).map(s => siteCard(s)))] : []),
-        ...(chans.length ? [heading('Channels'), h('div', { class: 'channels' }, chans.map(c => h('div', { class: 'item', ...press(() => playChannel(c), c.name) }, badge(c.logo, c.name), h('div', { class: 'grow' }, h('b', {}, c.name), h('small', {}, c.groups.slice(0, 2).join(' · '))))))] : []),
-        found ? null : titles.failed ? offline(() => run(query)) : notice('search', `Nothing for “${query}”`, 'Check the spelling, or try the original title.'),
-      ].filter(Boolean));
+      const mine = () => me === asked && page.live();
+      q = query;
+      route.arg = { q, kind };
+      groups = new Map();
+      titles = null;
+      sorted = false;
+      if (q.length < 2) return draw();
+      const say = find.hint(q), forms = [q, ...(say.kind ? [say.text] : [])];
+      first = say.kind;
+      const pick = (list, name, more = () => '') => {   // your own lists: only what has every word, in its name first and then in the rest
+        const by = find.rank(list, name, forms).filter(r => r.s < find.LOOSE), have = new Set(by.map(r => r.x));
+        const rest = list.filter(x => !have.has(x) && forms.some(f => find.score(`${name(x)} ${more(x)}`, f) < find.LOOSE));
+        return { items: [...by.map(r => r.x), ...rest], best: by.length ? by[0].s : 3 };
+      };
+      draw();
+      const answer = cat.search(q, say);
+      const [iptv, games] = await own;
+      if (!mine()) return;
+      const sites = watch.siteData.rows.flatMap(r => r.sites).filter((s, i, a) => a.findIndex(x => x.url === s.url) === i);
+      const add = (k, g) => g.items.length && groups.set(k, g);
+      add('sport', pick(games, e => e.title, e => `${e.league || ''} ${e.sport || ''}`));
+      add('live', pick(iptv.channels, c => c.name, c => c.groups.join(' ')));
+      add('site', pick(sites, s => s.name, s => (s.tags || []).join(' ')));
+      draw();
+      const got = await answer;
+      if (!mine()) return;
+      titles = got;
+      const sort = () => {
+        for (const k of find.KINDS) if (!cards[k]) groups.delete(k);
+        for (const [k, g] of find.sortOut(got, forms)) groups.set(k, g);
+      };
+      sort();
+      const ql = q.toLowerCase();
+      if (groups.size) setPref('searches', [q, ...pref('searches', []).filter(x => !ql.startsWith(x.toLowerCase()) && x.toLowerCase() !== ql)].slice(0, 12));
+      draw();
+      const docs = await cat.addGenres(got);   // the titles are on screen already; the documentaries among them move to their own type
+      if (!mine()) return;
+      sorted = true;
+      if (docs) sort();
+      if (docs || kind === 'doc') draw(); else drawKinds();
     };
-    const box = searchBox('Movies, shows, sites and channels', q, text => { clearTimeout(timer); timer = setTimeout(() => run(text.trim()), 300); });
+    const box = searchBox('Movies, shows, matches, channels and sites', q, text => { clearTimeout(timer); timer = setTimeout(() => run(text.trim()), 300); });
     const input = box.querySelector('input');
     const recent = () => {
       const list = pref('searches', []);
       out.replaceChildren(...(list.length ? [h('h2', {}, 'Recent', h('button', { class: 'all', onclick: () => { setPref('searches', []); recent(); input.focus(); } }, 'Clear')),
-        h('div', { class: 'btns' }, list.map(x => h('button', { class: 'chip', onclick: () => { input.value = x; run(x); } }, x)))] : []));
+        h('div', { class: 'btns' }, list.map(x => h('button', { class: 'facet', onclick: () => { input.value = x; run(x); } }, x)))] : []));
     };
-    page.add(h('div', { class: 'search-box' }, box), out);
-    if (q) run(q); else { recent(); setTimeout(() => page.live() && input.focus(), 30); }
+    page.add(h('div', { class: 'search-box' }, box), bar, out);
+    if (q) run(q); else { draw(); setTimeout(() => page.live() && input.focus(), 30); }
   },
 
   async title(page, t0) {
@@ -472,7 +547,7 @@ const VIEWS = {
     const [list, folder] = await Promise.all([invoke('downloads_list'), invoke('downloads_folder')]);
     page.clear();
     page.add(h('h1', {}, 'Downloads'));
-    if (!list.length) return page.add(notice('download', 'Nothing downloaded yet', 'While a movie or episode plays in AnantPlayer, press D or its download button. It is saved here as an MP4.'));
+    if (!list.length) return page.add(notice('download', 'Nothing downloaded yet', 'While a movie or episode plays in LetsPlayer, press D or its download button. It is saved here as an MP4.'));
     page.add(h('p', { class: 'muted' }, 'Saved as MP4 in ', h('a', { href: '#', onclick: e => { e.preventDefault(); window.__TAURI__.opener.revealItemInDir(folder); } }, folder)));
     const again = () => go('downloads', null, { back: true, still: true, scroll: main().scrollTop });
     const size = d => d.bytes > 1e9 ? (d.bytes / 1073741824).toFixed(1) + ' GB' : (d.bytes / 1048576).toFixed(0) + ' MB';
@@ -540,23 +615,24 @@ const VIEWS = {
 
     if (section === 'player') {
       part('Player');
-      toggle('anantPlayer', false, 'AnantPlayer', 'Hands the video a site starts to the native player. Off: the site plays it in its own player, and P on the page hands it over');
+      toggle('anantPlayer', true, 'LetsPlayer', 'Plays what the sites find, and goes on from another site when one stops. Off: a site plays it in its own player, and P on the page hands it over');
       toggle('fullscreen', true, 'Start full screen');
       toggle('autoSkip', false, 'Skip intros and recaps', 'Off: the player offers it, press S');
       part('Languages');
       const lang = new Intl.DisplayNames(['en'], { type: 'language' });
       choose('Subtitles', 'Picked first when a stream has several', LANGS.map(([c, two]) => [c, lang.of(two)]).sort((a, b) => a[1].localeCompare(b[1])), pref('subLang', 'eng'), v => setPref('subLang', v));
+      choose('Audio', 'Every video starts in it when the stream has it. The player can look for it on other sites too: Audio language, Other languages', [['', 'The stream\'s own'], ...AUDIO.map(c => [c, lang.of(c)])], pref('audioLang', ''), v => setPref('audioLang', v));
       choose('Anime audio', 'For sites whose anime pages say Sub or Dub', [['sub', 'Subtitled'], ['dub', 'Dubbed']], pref('animeAudio', 'sub'), v => setPref('animeAudio', v));
     }
 
     if (section === 'network') {
       part('Sites');
-      toggle('autoSwitch', true, 'Switch sites automatically', 'When a site shows no video within 30 s (45 s if it has to search), the title opens on the next best one, up to 5');
+      toggle('autoSwitch', true, 'Switch sites automatically', 'When a site is slow or fails, the next best ones are tried too, up to 5, and the first that delivers video plays');
       toggle('adblock', true, 'Block ads, pop-ups and redirects', 'HaGeZi Pro mini and pop-up lists, refreshed weekly');
-      row('Site ranking', 'Learned from which sites work and how fast', small('Reset', async () => { if (await ask('Reset the site ranking?', 'AnantPlay forgets which sites worked and starts learning again.', 'Reset')) { await invoke('site_stats_reset'); await watch.loadSites(); toast('Site ranking reset'); } }));
+      row('Site ranking', 'Learned from which sites work and how fast', small('Reset', async () => { if (await ask('Reset the site ranking?', 'Let\'s Play forgets which sites worked and starts learning again.', 'Reset')) { await invoke('site_stats_reset'); await watch.loadSites(); toast('Site ranking reset'); } }));
       toggle('adult', false, '18+', 'Shows the Mature lists of the sources you added', () => watch.loadSites());
       part('Network');
-      toggle('warp', false, 'Cloudflare WARP', 'For sites your network blocks. Only AnantPlay goes through it, no VPN driver', async (on, el) => {
+      toggle('warp', false, 'Cloudflare WARP', 'For sites your network blocks. Only Let\'s Play goes through it, no VPN driver', async (on, el) => {
         toast(on ? 'Connecting WARP…' : 'WARP off', on ? 20000 : 2500);
         try { await invoke('warp_set', { on }); if (on) toast('WARP on'); }
         catch (e) { toast('WARP: ' + e); setPref('warp', false); el.checked = false; }
@@ -596,7 +672,7 @@ const VIEWS = {
       row('Continue watching', 'What you watched and where you stopped', small('Clear', async () => { if (await ask('Clear Continue watching?', 'Every title loses the place where you stopped. This cannot be undone.', 'Clear')) { await invoke('history_clear'); toast('Cleared'); } }));
       row('Recent searches', null, small('Clear', async () => { await setPref('searches', []); toast('Cleared'); }));
       part('About');
-      row(`AnantPlay for Windows ${info.version}`, `${info.adblockHosts.toLocaleString()} blocked hosts · data in ${info.dataDir}`, small('Source code', () => openExternal('https://github.com/notashock/android')));
+      row(`Let\'s Play for Windows ${info.version}`, `${info.adblockHosts.toLocaleString()} blocked hosts · data in ${info.dataDir}`, small('Source code', () => openExternal('https://github.com/notashock/letsplay')));
     }
     page.clear();
     page.add(h('h1', {}, 'Settings'), h('div', { class: 'settings-page' }, tabs, box));
@@ -605,17 +681,62 @@ const VIEWS = {
 let section = 'sources';   // the open section of Settings
 
 // ISO 639-2 (what players and subtitle sources use) with the two letters Windows names it by
+const AUDIO = 'en hi ta te ml kn bn mr es pt fr de it ru tr ar id ja ko zh'.split(' ');
 const LANGS = 'ara:ar ben:bn bul:bg zho:zh hrv:hr ces:cs dan:da nld:nl eng:en est:et fin:fi fra:fr deu:de ell:el guj:gu heb:he hin:hi hun:hu ind:id ita:it jpn:ja kan:kn kor:ko lav:lv lit:lt msa:ms mal:ml mar:mr nor:no fas:fa pol:pl por:pt pan:pa ron:ro rus:ru srp:sr sin:si slk:sk slv:sl spa:es swe:sv tam:ta tel:te tha:th tur:tr ukr:uk urd:ur vie:vi'.split(' ').map(x => x.split(':'));
 const COUNTRIES = 'AE AR AT AU BD BE BG BR CA CH CL CN CO CZ DE DK EE EG ES FI FR GB GR HK HR HU ID IE IL IN IQ IR IS IT JP KE KR KW LK LT LV MA MX MY NG NL NO NP NZ PE PH PK PL PT QA RO RS RU SA SE SG SI SK TH TN TR TW UA US VE VN ZA'.split(' ');
 const countries = () => { const n = new Intl.DisplayNames(['en'], { type: 'region' }); return COUNTRIES.map(c => [c, n.of(c)]).sort((a, b) => a[1].localeCompare(b[1])); };
 
-/** A row of chips, one picked. It marks the pick itself, so the row keeps its place and its scroll. */
+/** A row of chips, one picked: [key, label, count?, icon?]. It marks the pick itself (`set`), so the row keeps its place and its scroll. */
 function chips(options, now, pick) {
-  const row = h('div', { class: 'chips' }, options.map(([k, label]) => h('button', { class: 'chip' + (k === now ? ' on' : ''), 'aria-pressed': k === now, onclick: e => {
-    for (const c of row.children) { const on = c === e.currentTarget; c.classList.toggle('on', on); c.setAttribute('aria-pressed', on); }
-    pick(k);
-  } }, label)));
+  const row = h('div', { class: 'chips' }, options.map(([k, label, , ic]) => {
+    const b = h('button', { class: 'chip', onclick: () => { row.set(k); pick(k); } }, ic ? icon(ic) : null, label);
+    b.key = k;
+    return b;
+  }));
+  row.set = k => { for (const c of row.children) { const on = c.key === k; c.classList.toggle('on', on); c.setAttribute('aria-pressed', on); } };
+  row.set(now);
   return row;
+}
+
+const QUICK = 14;   // chips beside the button; the whole list is behind it
+
+/**
+ * One line of filters: buttons that open a whole list (`more`, then this list's own), and its first few choices as chips beside them.
+ * A choice from further down the list takes a chip of its own after the first one.
+ */
+function filters(name, options, now, pick, ...more) {
+  const bar = h('div', { class: 'filters' });
+  const draw = k => {
+    const quick = options.slice(0, QUICK), far = options.find(o => o[0] === k);
+    if (far && !quick.includes(far)) quick.splice(1, 0, far);
+    const all = h('button', { class: 'facet', 'aria-haspopup': 'dialog', onclick: () => pickFrom(name, options, k, choose) }, icon('grid'), name);
+    bar.replaceChildren(...more.filter(Boolean), ...(options.length > 8 ? [all] : []), chips(quick, k, choose));
+  };
+  const choose = k => {
+    const row = bar.querySelector('.chips');
+    if ([...row.children].some(c => c.key === k)) row.set(k); else draw(k);
+    now = k;
+    pick(k);
+  };
+  draw(now);
+  return bar;
+}
+
+/** A button that shows what is picked from a long list ("Hindi") and opens the list; the first choice means any. */
+function facet(name, options, now, pick) {
+  const label = h('span'), b = h('button', { class: 'facet', 'aria-haspopup': 'dialog', onclick: () => pickFrom(name, options, now, k => { now = k; draw(); pick(k); }) }, label, icon('down'));
+  const draw = () => { label.textContent = now === options[0][0] ? name : options.find(o => o[0] === now)?.[1] || now; b.classList.toggle('on', now !== options[0][0]); };
+  draw();
+  return b;
+}
+
+/** The whole list of a filter in a dialog, with how many each choice has, and a box to narrow a very long one. */
+function pickFrom(name, options, now, pick) {
+  const list = h('div', { class: 'options' });
+  const draw = q => list.replaceChildren(...options.filter(o => find.plain(o[1]).includes(find.plain(q))).slice(0, 300).map(([k, label, n]) =>
+    h('button', { class: 'option' + (k === now ? ' on' : ''), 'aria-pressed': k === now, onclick: () => { closeModal(); pick(k); } }, h('span', {}, label), n ? h('small', {}, n.toLocaleString()) : null)));
+  draw('');
+  modal(name, [options.length > 40 ? h('input', { class: 'text', placeholder: `Find a ${name.toLowerCase()}`, 'aria-label': `Find a ${name.toLowerCase()}`, oninput: e => draw(e.target.value) }) : null, list].filter(Boolean), [{ label: 'Close' }]);
 }
 
 /** A search field with a way to empty it. */
@@ -662,7 +783,7 @@ async function tab(page, type, label, genre) {
   const sites = watch.siteData.rows.find(r => r.cat === (type === 'movie' ? 'Movies' : 'TV'))?.sites || [];
   const name = type === 'movie' ? 'movies' : 'tv';
   page.clear();
-  page.add(headline(label, type === 'movie' ? 'Movies' : 'TV', sites.length), chips(['', 'New', ...cat.GENRES].map(g => [g, g || 'Popular']), genre, g => go(name, g, { back: true, still: true })));
+  page.add(headline(label, type === 'movie' ? 'Movies' : 'TV', sites.length), filters('Genre', ['', 'New', ...cat.GENRES].map(g => [g, g || 'Popular']), genre, g => go(name, g, { back: true, still: true })));
   if (!sites.length) page.add(noSources());
   await pagedGrid(page, skip => cat.catalog(type, genre, skip));
 }

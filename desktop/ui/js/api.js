@@ -1,5 +1,6 @@
 // Thin wrappers around the Rust commands (src/*.rs). `invoke` sends a JSON message over Tauri's IPC and
 // resolves with the command's return value; `listen` subscribes to events the Rust side emits.
+import { icon } from './icons.js';
 const T = window.__TAURI__;
 export const invoke = (cmd, args = {}) => T.core.invoke(cmd, args);
 export const listen = (ev, fn) => T.event.listen(ev, e => fn(e.payload));
@@ -54,7 +55,7 @@ export function modal(title, body, buttons = [{ label: 'OK', primary: true }], o
   if (m.classList.contains('on')) closeModal();
   opener = document.activeElement;
   closed = onclose;
-  const box = h('div', { class: 'box glass', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: -1 }, h('h3', {}, title), h('div', { class: 'body' }, body),
+  const box = h('div', { class: 'box glass', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: -1 }, h('div', { class: 'head' }, h('button', { class: 'icon back', 'aria-label': 'Back', title: 'Back (Esc)', onclick: () => closeModal() }, icon('back')), h('h3', {}, title)), h('div', { class: 'body' }, body),
     h('div', { class: 'actions' }, buttons.map(b => h('button', {
       class: 'btn' + (b.primary ? ' primary' : '') + (b.danger ? ' danger' : ''),
       onclick: async e => {

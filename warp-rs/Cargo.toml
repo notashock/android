@@ -1,0 +1,31 @@
+[package]
+name = "warp"
+description = "AnantPlay's WARP helper for Android: user-space WireGuard behind a local HTTP proxy"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+boringtun = { version = "0.7.1", default-features = false }
+polling = "3"
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json = "1"
+smoltcp = { version = "0.14", default-features = false, features = [
+    "std", "medium-ip", "proto-ipv4", "proto-ipv6", "socket-tcp", "socket-tcp-cubic", "socket-dns",
+    "assembler-max-segment-count-32", "dns-max-name-size-255", "dns-max-result-count-8", "dns-max-server-count-2",
+] }
+socket2 = "0.6"
+webpki-roots = "1"
+
+# Small first (it ships twice in the APK, once per CPU type), but fast where every video byte passes
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "z"
+strip = true
+panic = "abort"
+
+[profile.release.package]
+boringtun.opt-level = 3
+smoltcp.opt-level = 3

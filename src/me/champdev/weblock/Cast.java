@@ -52,13 +52,14 @@ import java.util.concurrent.TimeUnit;
  * GET /status, POST /play (JSON body), POST /do?a=toggle|seek|stop|vol+|vol-&to=ms.
  */
 final class Cast {
+    // the type keeps the app's earlier name: phones and TVs on either version find each other by it
     static final String TAG = "cast", TYPE = "_anantplay._tcp";
     // ponytail: the name before the rename, announced and looked for too so phones and TVs on either version still find each other; drop it a release or two on
     static final String OLD_TYPE = "_fmhyplay._tcp";
     static final int PORT = 8765;
-    static final String PREFIX = "AnantPlay on ";
+    static final String PREFIX = "Let's Play on ";
 
-    static String shown(String service) { return service.replaceFirst("^(AnantPlay|FMHYPlay) on ", ""); }
+    static String shown(String service) { return service.replaceFirst("^(Let's Play|AnantPlay|FMHYPlay) on ", ""); }
 
     // ---- TV: the receiver ----
 
@@ -181,7 +182,7 @@ final class Cast {
             shown = new java.lang.ref.WeakReference<>(this);
             shownAt = android.os.SystemClock.elapsedRealtime();
             java.util.concurrent.CompletableFuture<Integer> q = asking;
-            android.app.AlertDialog d = new android.app.AlertDialog.Builder(this).setTitle(App.t(R.string.cast_ask_title, getIntent().getStringExtra("name")))
+            android.app.AlertDialog d = new Popup(this).setTitle(App.t(R.string.cast_ask_title, getIntent().getStringExtra("name")))
                 .setMessage(getIntent().getStringExtra("title"))
                 .setPositiveButton(App.t(R.string.cast_ask_play), (x, w) -> q.complete(1))
                 .setNeutralButton(App.t(R.string.cast_ask_always), (x, w) -> q.complete(2))

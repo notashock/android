@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds AnantPlay-TV-v<version>.apk and AnantPlay-Android-v<version>.apk with plain SDK tools (no Gradle).
-# Needs: an Android SDK (platform 34 + build-tools), a JDK 17+, and the WARP helper built once with warp/build.sh (needs Go).
+# Builds LetsPlay-TV-v<version>.apk and LetsPlay-Android-v<version>.apk with plain SDK tools (no Gradle).
+# Needs: an Android SDK (platform 34 + build-tools), a JDK 17+, and the WARP helper built once with warp-rs/build.sh (needs Rust).
 # Env: ANDROID_HOME, VERSION_NAME, VERSION_CODE, TEST_EXPORT=1 (emulator test build), DEBUG_TV=1 (TV build with web inspection, for a real TV).
 # TV: Android TV launcher + banner, remote navigation with the cursor on by default.  Android: phone/tablet launcher, touch.
 set -e
@@ -8,8 +8,8 @@ SDK=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)   # newest build-tools installed
 JAR=$SDK/platforms/android-34/android.jar
 LIBS=$(ls libs/*.jar | tr '\n' ':')
-VERSION_CODE=${VERSION_CODE:-23401}
-VERSION_NAME=${VERSION_NAME:-2.34.1}   # CI overrides both from the release tag
+VERSION_CODE=${VERSION_CODE:-23500}
+VERSION_NAME=${VERSION_NAME:-2.35.0}   # CI overrides both from the release tag
 VERSION="--version-code $VERSION_CODE --version-name $VERSION_NAME"
 cd "$(dirname "$0")"
 scripts/fetch-assets.sh   # ad blocklist (kept out of the repository)
@@ -26,11 +26,14 @@ fi
 $BT/aapt2 compile --dir res -o build/res.zip
 # Link once to generate R.java for the compiler, then once per flavor for the real packages
 mkdir -p build/flavor-tv && echo tv > build/flavor-tv/flavor
-$BT/aapt2 link -o build/r.apk -I "$JAR" --manifest AndroidManifest.xml build/res.zip -A assets -A build/flavor-tv --java build \
+$BT/aapt2 link -o build/r.apk -I "$JAR" --manifest AndroidManifest.xml build/res.zip -A assets -A build/flavor-tv --java build --proguard build/manifest.pro \
   --min-sdk-version 26 --target-sdk-version 34 $VERSION
 javac -encoding UTF-8 -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$JAR:$BT/core-lambda-stubs.jar" -classpath "$LIBS" \
   -d build/classes $(find src build/me -name '*.java')
-$BT/d8 --lib "$JAR" --min-api 26 --output build $(find build/classes -name '*.class') $(ls libs/*.jar)
+# R8 packs only the code the app can reach (d8 packed every library whole); it comes with the build-tools, inside d8.jar.
+# build/mapping.txt turns the line numbers of a stack trace back into the source's (retrace, in the SDK's command-line tools).
+java -cp "$BT/lib/d8.jar" com.android.tools.r8.R8 --release --lib "$JAR" --min-api 26 --pg-conf r8.pro --pg-conf build/manifest.pro \
+  --pg-map-output build/mapping.txt --output build $(find build/classes -name '*.class') $(ls libs/*.jar)
 mkdir -p build/lib && cp -R jni/* build/lib/
 
 pack() { # $1 = tv | android, $2 = manifest, $3 = output name
@@ -47,16 +50,16 @@ sed -e '/LEANBACK_LAUNCHER/d' -e 's| android:banner="@drawable/banner"||' Androi
 # The version is in the file name, so you can tell builds apart in Telegram, Downloads and on the TV
 if [ -n "$TEST_EXPORT" ]; then # emulator testing: WebActivity + IptvActivity exported so `adb shell am start` can open a test page, and Home answers the HOME key (the emulator has no other launcher)
   sed -e 's|\(\.WebActivity" android:exported="\)false|\1true|' -e 's|<application |<application android:debuggable="true" |' -e 's|\(\.IptvActivity" android:exported="\)false|\1true|' -e 's|\(\.TitleActivity" android:exported="\)false|\1true|' -e 's|\(\.PlayerActivity" android:exported="\)false|\1true|' -e 's|\(\.DownloadsActivity" android:exported="\)false|\1true|' -e 's|\(\.AuthActivity" android:exported="\)false|\1true|' -e 's|\(\.Cast\$Keep" android:exported="\)false|\1true|' -e 's|<category android:name="android.intent.category.LEANBACK_LAUNCHER"/>|&<category android:name="android.intent.category.HOME"/><category android:name="android.intent.category.DEFAULT"/>|' AndroidManifest.xml > build/AndroidManifest-test.xml
-  pack tv build/AndroidManifest-test.xml AnantPlay-TV-test.apk
+  pack tv build/AndroidManifest-test.xml LetsPlay-TV-test.apk
   sed -e '/LEANBACK_LAUNCHER/d' -e 's| android:banner="@drawable/banner"||' build/AndroidManifest-test.xml > build/AndroidManifest-android-test.xml
-  pack android build/AndroidManifest-android-test.xml AnantPlay-Android-test.apk
+  pack android build/AndroidManifest-android-test.xml LetsPlay-Android-test.apk
   exit 0
 fi
 if [ -n "$DEBUG_TV" ]; then # a real device: the normal TV build with web inspection on (chrome://inspect), nothing else changed
   sed -e 's|<application |<application android:debuggable="true" |' AndroidManifest.xml > build/AndroidManifest-debug.xml
-  pack tv build/AndroidManifest-debug.xml AnantPlay-TV-debug.apk
+  pack tv build/AndroidManifest-debug.xml LetsPlay-TV-debug.apk
   exit 0
 fi
-rm -f AnantPlay*.apk
-pack tv AndroidManifest.xml AnantPlay-TV-v$VERSION_NAME.apk
-pack android build/AndroidManifest-android.xml AnantPlay-Android-v$VERSION_NAME.apk
+rm -f LetsPlay*.apk
+pack tv AndroidManifest.xml LetsPlay-TV-v$VERSION_NAME.apk
+pack android build/AndroidManifest-android.xml LetsPlay-Android-v$VERSION_NAME.apk

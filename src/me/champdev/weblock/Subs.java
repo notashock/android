@@ -320,7 +320,7 @@ final class Subs {
         title.setTextSize(20);
         title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         title.setPadding(0, 0, 0, Home.dp(a, 8));
-        box.addView(title);
+        box.addView(Popup.head(a, title, d::dismiss));
         android.widget.ScrollView scroll = new android.widget.ScrollView(a);
         scroll.setFillViewport(false);
         scroll.addView(body);
@@ -376,7 +376,7 @@ final class Subs {
         title.setTextSize(20);
         title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         title.setPadding(0, 0, 0, Home.dp(a, 10));
-        box.addView(title);
+        box.addView(Popup.head(a, title, d::dismiss));
         for (int i = 0; i < lines.length; i++) {
             android.widget.LinearLayout row = new android.widget.LinearLayout(a);
             row.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -433,13 +433,13 @@ final class Subs {
 
     /** The folder for downloads: a preset or one of your own (under Download, Movies or Documents); `done` runs after it changed. */
     static void pickFolder(android.app.Activity a, Runnable done) {
-        String[] presets = {"Download/AnantPlay", "Movies/AnantPlay", "Documents/AnantPlay"};
+        String[] presets = {"Download/LetsPlay", "Movies/LetsPlay", "Documents/LetsPlay"};
         String[] items = {Downloads.root() + "/" + presets[0], Downloads.root() + "/" + presets[1], Downloads.root() + "/" + presets[2], App.t(R.string.dl_folder_other)};
-        new android.app.AlertDialog.Builder(a).setTitle(App.t(R.string.dl_folder)).setOnCancelListener(d -> done.run()).setItems(items, (d, i) -> {
+        new Popup(a).setTitle(App.t(R.string.dl_folder)).setOnCancelListener(d -> done.run()).setItems(items, (d, i) -> {
             if (i < presets.length) { App.prefs.edit().putString("dlFolder", presets[i]).apply(); done.run(); return; }
             android.widget.EditText in = WebActivity.field(a, Downloads.folder(), android.text.InputType.TYPE_CLASS_TEXT);
             in.setText(Downloads.folder());
-            new android.app.AlertDialog.Builder(a).setTitle(App.t(R.string.dl_folder_prompt)).setView(WebActivity.box(a, in))
+            new Popup(a).setTitle(App.t(R.string.dl_folder_prompt)).setView(WebActivity.box(a, in))
                 .setPositiveButton(android.R.string.ok, (d2, w) -> {
                     String f = in.getText().toString().trim().replaceAll("[\\\\:*?\"<>|]", "").replaceAll("^/+|/+$", "");
                     if (!f.matches("(?i)(Download|Movies|Documents)(/.*)?")) { android.widget.Toast.makeText(a, App.t(R.string.dl_folder_bad), android.widget.Toast.LENGTH_LONG).show(); return; }
@@ -456,7 +456,7 @@ final class Subs {
         android.widget.EditText in = WebActivity.field(a, "https://", android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
         in.setText(addonUrl());
         in.setSingleLine(true);
-        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(a).setTitle(App.t(R.string.subs_addon))
+        android.app.AlertDialog dialog = new Popup(a).setTitle(App.t(R.string.subs_addon))
             .setView(WebActivity.box(a, in)).setPositiveButton(android.R.string.ok, null)
             .setNegativeButton(android.R.string.cancel, null).show();
         dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
@@ -481,7 +481,7 @@ final class Subs {
         android.widget.EditText in = WebActivity.field(a, "", android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         in.setText(key(pref));
         in.setSingleLine(true);
-        new android.app.AlertDialog.Builder(a).setTitle(title).setView(WebActivity.box(a, in))
+        new Popup(a).setTitle(title).setView(WebActivity.box(a, in))
             .setPositiveButton(android.R.string.ok, (d, w) -> { App.prefs.edit().putString(pref, in.getText().toString().trim()).apply(); done.run(); })
             .setNegativeButton(android.R.string.cancel, null).show();
     }
@@ -491,7 +491,7 @@ final class Subs {
         android.widget.EditText in = WebActivity.field(a, current, android.text.InputType.TYPE_CLASS_TEXT);
         in.setText(current);
         in.setSelection(current.length());
-        new android.app.AlertDialog.Builder(a).setTitle(App.t(R.string.dl_name_title)).setView(WebActivity.box(a, in))
+        new Popup(a).setTitle(App.t(R.string.dl_name_title)).setView(WebActivity.box(a, in))
             .setPositiveButton(android.R.string.ok, (d, w) -> done.accept(Downloads.safeName(in.getText().toString())))
             .setNegativeButton(android.R.string.cancel, (d, w) -> done.accept(current))
             .setOnCancelListener(d -> done.accept(current)).show();

@@ -150,7 +150,7 @@ public class SourcesActivity extends Home {
      */
     void addIndexDialog() {
         EditText in = WebActivity.field(this, "https://example.com/index.json", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(App.t(R.string.sources_add_index)).setMessage(App.t(R.string.sources_add_index_help)).setView(WebActivity.box(this, in))
+        AlertDialog dialog = new Popup(this).setTitle(App.t(R.string.sources_add_index)).setMessage(App.t(R.string.sources_add_index_help)).setView(WebActivity.box(this, in))
             .setPositiveButton(App.t(R.string.home_save), null)
             .setNegativeButton(android.R.string.cancel, null)
             .show();

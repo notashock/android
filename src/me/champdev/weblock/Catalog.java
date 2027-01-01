@@ -192,7 +192,7 @@ final class Catalog {
             String text = f.exists() && System.currentTimeMillis() - f.lastModified() < 24 * 3600_000L ? Sites.readAll(new java.io.FileInputStream(f)) : null;
             if (text == null) {
                 java.net.HttpURLConnection c = Warp.connect(url, java.net.Proxy.NO_PROXY, 6000, 15000);
-                c.setRequestProperty("User-Agent", "AnantPlay (https://github.com/AnantPlay/android)");   // Wikidata asks every client to say who it is
+                c.setRequestProperty("User-Agent", "LetsPlay (https://github.com/notashock/letsplay)");   // Wikidata asks every client to say who it is
                 c.setRequestProperty("Accept", "application/sparql-results+json");
                 try (java.io.InputStream in = c.getInputStream()) { text = Sites.readAll(in); } finally { c.disconnect(); }
                 try (FileOutputStream o = new FileOutputStream(f)) { o.write(text.getBytes(StandardCharsets.UTF_8)); }
@@ -259,6 +259,30 @@ final class Catalog {
             }
         } catch (IOException | JSONException ignored) { }
         return ids;
+    }
+
+    /**
+     * Search answers come without genres, so nothing in them says "documentary": asks for those of all the titles at once, one request
+     * for each type. True when a documentary is among them. An obscure series can be missing from the answer; it stays a series.
+     */
+    static boolean addGenres(java.util.Collection<Title> titles, String type) {
+        java.util.Map<String, Title> want = new java.util.LinkedHashMap<>();
+        for (Title t : titles) if (t.type.equals(type) && !t.anime && t.genres.isEmpty() && t.id.startsWith("tt")) want.put(t.id, t);
+        if (want.isEmpty()) return false;
+        boolean found = false;
+        try {
+            String text = get("/catalog/" + type + "/last-videos/lastVideosIds=" + String.join(",", want.keySet()) + ".json", false);
+            if (text == null) return false;
+            JSONArray metas = new JSONObject(text).getJSONArray("metasDetailed");
+            for (int i = 0; i < metas.length(); i++) {
+                JSONObject o = metas.optJSONObject(i);   // null: a title it has no details of
+                Title t = o == null ? null : want.get(o.optString("id"));
+                if (t == null) continue;
+                t.genres = parse(o, type).genres;
+                if (t.genres.contains("Documentary")) found = true;
+            }
+        } catch (JSONException ignored) { }
+        return found;
     }
 
     // ---- local titles: TMDB's lists by original language, through the public Stremio TMDB addon (no key) ----

@@ -1,4 +1,4 @@
-# Builds AnantPlay for Windows (desktop/) into an MSI installer.
+# Builds Let's Play for Windows (desktop/) into an MSI installer.
 # Runs on pushes that touch desktop/, on pull requests, and by hand (Actions → Windows desktop → Run workflow).
 # The run's artifact is the .msi itself (not a zip). A tag like desktop-v0.1.0 also publishes it as a GitHub release.
 name: Windows desktop
@@ -56,7 +56,35 @@ jobs:
         run: |
           $msi = Get-ChildItem desktop/target/release/bundle/msi/*.msi | Select-Object -First 1
           if (-not $msi) { throw 'No MSI was built' }
+          # the product name has a space and an apostrophe; the file's name has neither
+          $msi = Rename-Item $msi.FullName ($msi.Name -replace "Let's Play", 'LetsPlay') -PassThru
           "path=$($msi.FullName)" >> $env:GITHUB_OUTPUT
+      # Let's Play was AnantPlay up to 0.3.1: installing over it must replace it, in the folder the user had picked
+      - name: Upgrade from AnantPlay 0.3.1
+        shell: pwsh
+        timeout-minutes: 10
+        env: { MSI: '${{ steps.msi.outputs.path }}', GH_TOKEN: '${{ github.token }}' }
+        run: |
+          function Install($msi, $more) {
+            $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /norestart /l*v `"$env:RUNNER_TEMP\msi.log`" $more" -Wait -PassThru
+            if ($p.ExitCode -notin 0, 3010) { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 60; throw "msiexec ended with $($p.ExitCode) for $msi" }
+          }
+          gh release download desktop-v0.3.1 --repo $env:GITHUB_REPOSITORY --pattern '*.msi' --output "$env:RUNNER_TEMP\old.msi"
+          if ($LASTEXITCODE) { throw 'The 0.3.1 installer could not be downloaded' }
+          $dir = 'C:\Other_Files\Anant-play'
+          Install "$env:RUNNER_TEMP\old.msi" "INSTALLDIR=`"$dir`""
+          if (-not (Test-Path "$dir\anantplay.exe")) { throw 'AnantPlay 0.3.1 did not install' }
+          Install $env:MSI ''
+          $apps = Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -in 'AnantPlay', "Let's Play"
+          $menu = Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter *.lnk | Where-Object BaseName -in 'AnantPlay', "Let's Play"
+          $desk = Get-ChildItem "$env:PUBLIC\Desktop", "$env:USERPROFILE\Desktop" -Filter *.lnk -ErrorAction Ignore | Where-Object BaseName -in 'AnantPlay', "Let's Play"
+          $found = "desktop: $($desk.BaseName -join ', '); apps: $($apps.DisplayName -join ', '); start menu: $($menu.BaseName -join ', '); folder: $((Get-ChildItem $dir -ErrorAction Ignore).Name -join ', ')"
+          Write-Output "::notice::$found"
+          if (($apps.DisplayName -join ', ') -ne "Let's Play") { throw 'AnantPlay was not replaced' }
+          if (($menu.BaseName -join ', ') -ne "Let's Play") { throw 'The Start menu entry is wrong' }
+          if (($desk.BaseName -join ', ') -ne "Let's Play") { throw 'The desktop shortcut is wrong' }
+          if (Test-Path "$dir\Uninstall AnantPlay.lnk") { throw 'The old uninstall shortcut is still there' }
+          if (-not (Test-Path "$dir\LetsPlay.exe") -or (Test-Path "$dir\anantplay.exe")) { throw 'The program is not in the folder AnantPlay was in' }
       # archive: false uploads the file as is, so the download is the .msi, not a zip (upload-artifact v7+)
       - uses: actions/upload-artifact@v7
         with:
@@ -67,4 +95,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ steps.msi.outputs.path }}
-          make_latest: 'false'   # "Latest" stays on the Android release: releases/latest/download/AnantPlay-*.apk point there
+          make_latest: 'false'   # "Latest" stays on the Android release: releases/latest/download/LetsPlay-*.apk point there

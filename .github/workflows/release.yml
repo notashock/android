@@ -19,11 +19,6 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: warp/go.mod
-          cache-dependency-path: warp/go.sum
-
       - name: Android SDK
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -31,7 +26,7 @@ jobs:
           "$SDKM" "platforms;android-34" "build-tools;35.0.0" > /dev/null
 
       - name: Build the WARP helper
-        run: warp/build.sh
+        run: warp-rs/build.sh
 
       # A release is never signed with a throw-away key: stop if the secrets are missing
       - name: Signing key
@@ -56,22 +51,22 @@ jobs:
       - name: Release notes
         run: |
           awk -v v="$VERSION_NAME" '/^## /{p = ($2 == v); next} p' CHANGELOG.md > notes.md
-          [ -s notes.md ] || echo "AnantPlay $VERSION_NAME" > notes.md
+          [ -s notes.md ] || echo "Let's Play $VERSION_NAME" > notes.md
 
       - name: Build
         run: ./build.sh
 
-      # Fixed names too, so https://github.com/notashock/android/releases/latest/download/AnantPlay-TV.apk is always the newest
+      # Fixed names too, so https://github.com/notashock/letsplay/releases/latest/download/LetsPlay-TV.apk is always the newest
       # (Fire TV Downloader codes and links point there). The in-app updater only picks the versioned "-TV-" / "-Android-" files.
       - name: Latest copies
         run: |
-          cp "AnantPlay-TV-v$VERSION_NAME.apk" AnantPlay-TV.apk
-          cp "AnantPlay-Android-v$VERSION_NAME.apk" AnantPlay-Android.apk
+          cp "LetsPlay-TV-v$VERSION_NAME.apk" LetsPlay-TV.apk
+          cp "LetsPlay-Android-v$VERSION_NAME.apk" LetsPlay-Android.apk
 
       - name: Checksums and signer
         run: |
-          sha256sum AnantPlay-*.apk | tee SHA256SUMS.txt
-          for f in AnantPlay-*.apk; do
+          sha256sum LetsPlay-*.apk | tee SHA256SUMS.txt
+          for f in LetsPlay-*.apk; do
             "$ANDROID_HOME"/build-tools/35.0.0/apksigner verify --print-certs "$f" | grep -E "Signer #1 certificate SHA-256"
           done
 
@@ -79,5 +74,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" AnantPlay-*.apk SHA256SUMS.txt \
-            --title "AnantPlay $VERSION_NAME" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" LetsPlay-*.apk SHA256SUMS.txt \
+            --title "Let's Play $VERSION_NAME" --notes-file notes.md

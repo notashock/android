@@ -13,8 +13,11 @@
 pub mod browser;
 pub mod cast;
 pub mod downloads;
+pub mod finder;
 pub mod net;
 pub mod player;
+pub mod probe;
+pub mod race;
 pub mod ranking;
 pub mod sources;
 pub mod state;
@@ -112,10 +115,18 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            // the folder keeps the app's earlier name: settings, history and site stats of every install are in it
             let dir = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("AnantPlay");
             init_log(&dir);
-            log::info!("AnantPlay {} starting, data in {}", app.package_info().version, dir.display());
-            app.manage(AppState::new(store::Store::open(dir)));
+            log::info!("Let's Play {} starting, data in {}", app.package_info().version, dir.display());
+            let store = store::Store::open(dir);
+            // LetsPlayer became the default player with the racing engine: an "off" saved before that was the old default
+            if !store.bool("racing", false) {
+                store.set("anantPlayer", serde_json::Value::Null);
+                store.set("racing", true.into());
+            }
+            player::empty_cache(&store);
+            app.manage(AppState::new(store));
             downloads::load(&app.state::<AppState>());
             ranking::load(&app.state::<AppState>());
             let handle = app.handle().clone();
@@ -144,6 +155,7 @@ pub fn run() {
             if w.label() == browser::LABEL {
                 if let tauri::WindowEvent::Destroyed = e {
                     ranking::end_early(w.app_handle());
+                    race::stop(w.app_handle());
                 }
             }
         })
@@ -169,11 +181,14 @@ pub fn run() {
             sources::iptv_mark,
             sources::events,
             browser::open_site,
+            browser::open_own,
+            browser::open_title,
             browser::close_site,
             browser::site_context,
             player::play_stream,
             player::player_command,
             player::player_stop,
+            player::player_language,
             player::history_list,
             player::history_remove,
             player::history_clear,
@@ -192,5 +207,5 @@ pub fn run() {
             warp::warp_status,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running AnantPlay");
+        .expect("error while running Let's Play");
 }

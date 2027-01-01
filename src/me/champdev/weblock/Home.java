@@ -1082,11 +1082,11 @@ public class Home extends Activity {
 
     static final int RAIL = 86;   // dp: the floating rail and the gap around it
 
-    /** The app's name, written like the project banner: Anant in white, Play in the accent red. */
+    /** The app's name, written like the project banner: Let's in white, Play in the accent red. */
     TextView brand(float size) {
         TextView name = text("", size, TEXT, true);
-        android.text.SpannableString s = new android.text.SpannableString("AnantPlay");
-        s.setSpan(new android.text.style.ForegroundColorSpan(ACCENT), 5, 9, 0);
+        android.text.SpannableString s = new android.text.SpannableString("Let's Play");
+        s.setSpan(new android.text.style.ForegroundColorSpan(ACCENT), 6, 10, 0);
         name.setText(s);
         name.setSingleLine();
         return name;
@@ -1104,7 +1104,7 @@ public class Home extends Activity {
         ll.bottomMargin = dp(8);
         r.addView(logo, ll);
         holdable(logo);
-        logo.setContentDescription("AnantPlay");
+        logo.setContentDescription("Let's Play");
         ImageView search = iconButton(R.drawable.ic_search, App.t(R.string.home_search), v -> startActivity(new Intent(this, SearchActivity.class)));
         search.setColorFilter(TEXT);
         search.setBackground(rounded(0x1FFFFFFF, dp(22)));
@@ -1499,57 +1499,64 @@ public class Home extends Activity {
 
     static boolean localDown;   // the language lists could not be reached: open on New until the app restarts
 
-    /** Two rows of chips, used together: the languages (All first), and under them the genres (All first; New when no language is picked). */
+    /** One line of filters, used together: the language on a button that opens the list, then the genres (All first; New when no language is picked). */
     View genreChips(String type) {
         String lang = pickedLang(), picked = genres.getOrDefault(tab, "");
-        List<String> first = new ArrayList<>(), second = new ArrayList<>();
-        String[] own = Catalog.languages(App.region());
-        if (own.length > 0) first.add("");
-        for (String l : own) first.add(l);
-        second.add("");
-        if (lang.isEmpty()) second.add(Catalog.NEW);   // a language's page has its own New row
-        second.addAll(java.util.Arrays.asList(Catalog.GENRES));   // Cinemeta's own keys, as they are
-        LinearLayout rows = new LinearLayout(this);
-        rows.setOrientation(LinearLayout.VERTICAL);
-        rows.setClipChildren(false);
-        rows.setClipToPadding(false);
-        if (!first.isEmpty()) rows.addView(chipRow(first, lang, true, u(12, 6), u(2, 2)));
-        rows.addView(chipRow(second, picked, false, first.isEmpty() ? u(12, 6) : u(6, 4), u(6, 4)));
-        return rows;
-    }
-
-    /** One row of chips. `language`: the row of languages (a pick there keeps the genre), else the row of genres. */
-    View chipRow(List<String> all, String now, boolean language, int top, int bottom) {
-        LinearLayout chips = new LinearLayout(this);
-        chips.setClipChildren(false);
-        for (String g : all) {
-            String key = (language ? "l:" : "g:") + g;   // which chip the remote returns to after the screen is drawn again
-            TextView c = chip(v -> {
-                if (language) { langs.put(tab, g); if (genres.getOrDefault(tab, "").equals(Catalog.NEW)) genres.remove(tab); }
-                else genres.put(tab, g);
-                focusGenre = key;
-                build();
-            });
-            c.setText(g.isEmpty() ? App.t(R.string.home_all) : g.equals(Catalog.NEW) ? App.t(R.string.home_new) : g);
-            c.setTextColor(g.equals(now) ? BG : TEXT);
-            c.setBackground(rounded(g.equals(now) ? TEXT : CARD, dp(22)));
-            focusable(c, dp(22));
-            if (App.tv && key.equals(focusGenre)) { focusGenre = null; c.post(c::requestFocus); }
-            chips.addView(c);
+        List<String> own = new ArrayList<>(java.util.Arrays.asList(Catalog.languages(App.region()))), all = new ArrayList<>();
+        all.add("");
+        if (lang.isEmpty()) all.add(Catalog.NEW);   // a language's page has its own New row
+        all.addAll(java.util.Arrays.asList(Catalog.GENRES));   // Cinemeta's own keys, as they are
+        List<String> names = new ArrayList<>();
+        for (String g : all) names.add(g.isEmpty() ? App.t(R.string.home_all) : g.equals(Catalog.NEW) ? App.t(R.string.home_new) : g);
+        LinearLayout holder = new LinearLayout(this);
+        holder.setOrientation(LinearLayout.VERTICAL);
+        holder.setClipChildren(false);
+        holder.setClipToPadding(false);
+        holder.setPadding(0, u(10, 6), 0, 0);
+        LinearLayout line = filterLine(holder), chips = (LinearLayout) line.getTag();
+        int at = 0;
+        if (!own.isEmpty()) {
+            own.add(0, "");
+            List<String> shown = new ArrayList<>(own);
+            shown.set(0, App.t(R.string.home_all));
+            TextView c = facet(lang.isEmpty() ? App.t(R.string.filter_language) : lang, R.drawable.ic_down, !lang.isEmpty(), v ->
+                pickFrom(App.t(R.string.filter_language), shown, null, own.indexOf(lang), i -> {
+                    langs.put(tab, own.get(i));
+                    if (genres.getOrDefault(tab, "").equals(Catalog.NEW)) genres.remove(tab);
+                    focusGenre = "l:";
+                    build();
+                }));
+            keepRemote(c, "l:");
+            line.addView(c, at++);
         }
-        HorizontalScrollView sc = new HorizontalScrollView(this);
-        sc.setHorizontalScrollBarEnabled(false);
-        sc.setClipToPadding(false);
-        sc.setClipChildren(false);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(-slack, 0, -slack, 0);
-        sc.setLayoutParams(lp);
-        sc.setPadding(slack, top, slack, bottom);
-        sc.addView(chips);
-        return sc;
+        java.util.function.IntConsumer pick = i -> { genres.put(tab, all.get(i)); focusGenre = "g:" + all.get(i); build(); };
+        line.addView(facet(App.t(R.string.filter_genre), R.drawable.ic_grid, false, v -> pickFrom(App.t(R.string.filter_genre), names, null, all.indexOf(picked), pick)), at);
+        for (int i = 0; i < all.size(); i++) {
+            final int n = i;
+            TextView c = chip(v -> pick.accept(n));
+            c.setText(names.get(i));
+            dress(c, all.get(i).equals(picked));
+            keepRemote(c, "g:" + all.get(i));   // the chip the remote returns to after the screen is drawn again
+            chips.addView(c);
+            if (all.get(i).equals(picked) && i > 0) inView(c);
+        }
+        return holder;
     }
 
-    /** Adds one page of posters to the grid; the next one (or more, for small pages) follows as the page is scrolled (nextPage). `id` drops answers for a screen that was rebuilt. */
+    /** After the screen is drawn again the remote is back on the filter it pressed. */
+    void keepRemote(View c, String key) {
+        if (App.tv && key.equals(focusGenre)) { focusGenre = null; c.post(c::requestFocus); }
+    }
+
+    /** Scrolls a chip's row so that the chip, far along it, is on the screen. */
+    void inView(View c) {
+        c.post(() -> {
+            if (!(c.getParent() instanceof View) || !(c.getParent().getParent() instanceof HorizontalScrollView)) return;
+            HorizontalScrollView hs = (HorizontalScrollView) c.getParent().getParent();
+            if (c.getRight() + 2 * slack > hs.getScrollX() + hs.getWidth() || c.getLeft() < hs.getScrollX()) hs.scrollTo(Math.max(0, c.getLeft() - hs.getWidth() / 3), 0);
+        });
+    }
+
     void loadPage(String type, String genre, int skip, LinearLayout holder, Grid grid, int id) {
         String extra = genre.startsWith(Aio.ROW) || genre.startsWith(Catalog.BRAND) ? genre + (skip == 0 ? "" : "&skip=" + skip)   // the setup's own list, a brand's whole list
             : (genre.isEmpty() ? "" : "genre=" + genre) + (genre.isEmpty() || skip == 0 ? "" : "&") + (skip == 0 ? "" : "skip=" + skip);
@@ -1701,7 +1708,7 @@ public class Home extends Activity {
             if (e.links.size() == 1) { openEvent(e.links.get(0)); return; }
             String[] names = new String[e.links.size()];
             for (int i = 0; i < names.length; i++) names[i] = e.links.get(i)[0];
-            new AlertDialog.Builder(this).setTitle(e.title).setItems(names, (d, i) -> openEvent(e.links.get(i))).show();
+            new Popup(this).setTitle(e.title).setItems(names, (d, i) -> openEvent(e.links.get(i))).show();
         });
         return card;
     }
@@ -1715,7 +1722,7 @@ public class Home extends Activity {
         String[] names = new String[hidden.size() + 1];
         names[0] = App.t(R.string.iptv_restore_all, hidden.size());
         for (int i = 0; i < hidden.size(); i++) names[i + 1] = hidden.get(i).name;
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.iptv_restore_title)).setItems(names, (d, i) -> {
+        new Popup(this).setTitle(App.t(R.string.iptv_restore_title)).setItems(names, (d, i) -> {
             List<String> urls = new ArrayList<>();
             if (i == 0) for (Iptv.Channel c : hidden) urls.add(c.url); else urls.add(hidden.get(i - 1).url);
             Iptv.restore(urls);
@@ -1976,9 +1983,8 @@ public class Home extends Activity {
             boolean on = k.equals(matureView);
             TextView c = chip(v -> { matureView = k; focusGenre = key; build(); });
             c.setText(App.t(names[i]));
-            c.setTextColor(on ? BG : TEXT);
-            c.setBackground(rounded(on ? TEXT : CARD, dp(22)));
-            if (App.tv && key.equals(focusGenre)) { focusGenre = null; c.post(c::requestFocus); }
+            dress(c, on);
+            keepRemote(c, key);
             views.addView(c);
         }
         col.addView(views);
@@ -2202,14 +2208,14 @@ public class Home extends Activity {
     static final String[] LINK_TABS = {"home", "movies", "tv", "sports", "anime", "iptv", "mature", "settings"};   // by tab
 
     /**
-     * anantplay:// links, from adb, launchers and other apps (not web pages: the filter is not BROWSABLE). A tab, with its chips:
-     * anantplay://movies?lang=Hindi&genre=Action (lang=All for All). A page, opened over Home: anantplay://title/movie/tt1375666
-     * (?name=, ?anime=1), anantplay://search?q=batman, anantplay://sites/Movies or anantplay://sites?language=Hindi,
-     * anantplay://platform/<id>?kind=series, anantplay://sources, anantplay://downloads. anantplay://mature shows the 18+ tab (as About taps
+     * letsplay:// links (and anantplay://, the earlier name), from adb, launchers and other apps (not web pages: the filter is not BROWSABLE). A tab, with its chips:
+     * letsplay://movies?lang=Hindi&genre=Action (lang=All for All). A page, opened over Home: letsplay://title/movie/tt1375666
+     * (?name=, ?anime=1), letsplay://search?q=batman, letsplay://sites/Movies or letsplay://sites?language=Hindi,
+     * letsplay://platform/<id>?kind=series, letsplay://sources, letsplay://downloads. letsplay://mature shows the 18+ tab (as About taps
      * do) and opens it. True when it picked a tab (the caller draws it).
      */
     boolean openLink(Uri u) {
-        if (u == null || !"anantplay".equalsIgnoreCase(u.getScheme()) || u.getHost() == null) return false;
+        if (u == null || !("letsplay".equalsIgnoreCase(u.getScheme()) || "anantplay".equalsIgnoreCase(u.getScheme())) || u.getHost() == null) return false;
         String host = u.getHost().toLowerCase(java.util.Locale.ROOT), lang = u.getQueryParameter("lang"), genre = u.getQueryParameter("genre");
         List<String> path = u.getPathSegments();
         int t = java.util.Arrays.asList(LINK_TABS).indexOf(host);
@@ -2264,7 +2270,7 @@ public class Home extends Activity {
             if (row.equals("working")) { items.add(App.t(R.string.home_remove_working)); actions.add(() -> Iptv.forgetWorking(c.url)); }
             items.add(App.t(Iptv.isFavorite(c) ? R.string.home_remove_favorite : R.string.home_add_favorite));
             actions.add(() -> Iptv.toggleFavorite(c));
-            new AlertDialog.Builder(this).setTitle(c.name).setItems(items.toArray(new String[0]), (d, i) -> { actions.get(i).run(); build(); }).show();
+            new Popup(this).setTitle(c.name).setItems(items.toArray(new String[0]), (d, i) -> { actions.get(i).run(); build(); }).show();
             return true;
         });
         return t;
@@ -2371,7 +2377,7 @@ public class Home extends Activity {
         EditText name = WebActivity.field(this, App.t(R.string.home_playlist_name_hint), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         TextView stalker = chip(null);   // the dialog's three buttons are taken: Stalker sits under the fields
         stalker.setText(App.t(R.string.stalker_button));
-        AlertDialog dlg = new AlertDialog.Builder(this).setTitle(App.t(R.string.home_add_playlist_title)).setMessage(App.t(R.string.home_add_playlist_msg)).setView(WebActivity.box(this, in, name, stalker))
+        AlertDialog dlg = new Popup(this).setTitle(App.t(R.string.home_add_playlist_title)).setMessage(App.t(R.string.home_add_playlist_msg)).setView(WebActivity.box(this, in, name, stalker))
             .setPositiveButton(App.t(R.string.home_add), (d, w) -> {
                 String url = in.getText().toString().trim(), label = name.getText().toString();
                 if (url.isEmpty()) return;
@@ -2397,7 +2403,7 @@ public class Home extends Activity {
         EditText portal = WebActivity.field(this, App.t(R.string.stalker_portal_hint), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         EditText mac = WebActivity.field(this, App.t(R.string.stalker_mac_hint), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
         mac.setText("00:1A:79:");   // MAG boxes' prefix, which most providers register
-        AlertDialog dlg = new AlertDialog.Builder(this).setTitle(App.t(R.string.stalker_title)).setMessage(App.t(R.string.stalker_msg))
+        AlertDialog dlg = new Popup(this).setTitle(App.t(R.string.stalker_title)).setMessage(App.t(R.string.stalker_msg))
             .setView(WebActivity.box(this, name, portal, mac))
             .setPositiveButton(App.t(R.string.home_add), null)
             .setNegativeButton(android.R.string.cancel, null)
@@ -2423,7 +2429,7 @@ public class Home extends Activity {
     void warpDnsDialog() {
         EditText field = WebActivity.field(this, App.t(R.string.warp_dns_hint), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         field.setText(App.prefs.getString("warpDns", ""));
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.warp_dns_title)).setMessage(App.t(R.string.warp_dns_msg))
+        new Popup(this).setTitle(App.t(R.string.warp_dns_title)).setMessage(App.t(R.string.warp_dns_msg))
             .setView(WebActivity.box(this, field))
             .setPositiveButton(App.t(R.string.warp_dns_save), (d, w) -> saveWarpDns(field.getText().toString()))
             .setNeutralButton(App.t(R.string.warp_dns_auto), (d, w) -> saveWarpDns(""))
@@ -2446,7 +2452,7 @@ public class Home extends Activity {
         EditText server = WebActivity.field(this, App.t(R.string.home_xtream_server_hint), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         EditText user = WebActivity.field(this, App.t(R.string.home_username), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         EditText pass = WebActivity.field(this, App.t(R.string.home_password), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.home_xtream_login)).setMessage(App.t(R.string.home_xtream_msg))
+        new Popup(this).setTitle(App.t(R.string.home_xtream_login)).setMessage(App.t(R.string.home_xtream_msg))
             .setView(WebActivity.box(this, name, server, user, pass))
             .setPositiveButton(App.t(R.string.home_add), (d, w) -> {
                 if (server.getText().toString().trim().isEmpty() || user.getText().toString().trim().isEmpty()) return;
@@ -2587,7 +2593,7 @@ public class Home extends Activity {
                 String[] items = new String[Pointer.LOOKS.length];
                 for (int i = 0; i < items.length; i++)
                     items[i] = Pointer.lookIcon(i) + "   " + Pointer.lookLabel(i) + (Pointer.LOOKS[i].equals(Pointer.look()) ? "  \u2713" : "");
-                new AlertDialog.Builder(this).setTitle(App.t(R.string.home_cursor_look)).setItems(items, (d, i) -> {
+                new Popup(this).setTitle(App.t(R.string.home_cursor_look)).setItems(items, (d, i) -> {
                     App.prefs.edit().putString("cursorLook", Pointer.LOOKS[i]).apply();
                     rebuild();
                 }).show();
@@ -2683,7 +2689,7 @@ public class Home extends Activity {
         secBox.addView(settingRow(R.drawable.ic_p_quality, App.t(R.string.player_qmode), App.t(R.string.home_qmode_help), modeValue, v -> {
             String[] names = new String[PlayerActivity.QUALITY_MODES.length];
             for (int i = 0; i < names.length; i++) names[i] = App.t(PlayerActivity.QUALITY_MODES[i]) + (i == PlayerActivity.qualityModeNow() ? "  \u2713" : "");
-            new AlertDialog.Builder(this).setTitle(App.t(R.string.player_qmode)).setItems(names, (d, i) -> {
+            new Popup(this).setTitle(App.t(R.string.player_qmode)).setItems(names, (d, i) -> {
                 App.prefs.edit().putInt("qualityMode", i).apply();
                 rebuild();
             }).show();
@@ -2844,8 +2850,8 @@ public class Home extends Activity {
         tapOnce = this::tapAbout;
         section(App.t(R.string.home_about), R.drawable.ic_info, true);
         secBox.addView(settingRow(R.drawable.ic_language, App.t(R.string.home_about_site), "anantplay.github.io/android", null, v -> openLink("https://anantplay.github.io/android/")));
-        secBox.addView(settingRow(R.drawable.ic_code, App.t(R.string.home_about_source), "github.com/notashock/android", null, v -> openLink("https://github.com/notashock/android")));
-        secBox.addView(settingRow(R.drawable.ic_info, App.t(R.string.home_about_bug), "github.com/notashock/android/issues", null, v -> openLink("https://github.com/notashock/android/issues")));
+        secBox.addView(settingRow(R.drawable.ic_code, App.t(R.string.home_about_source), "github.com/notashock/letsplay", null, v -> openLink("https://github.com/notashock/letsplay")));
+        secBox.addView(settingRow(R.drawable.ic_info, App.t(R.string.home_about_bug), "github.com/notashock/letsplay/issues", null, v -> openLink("https://github.com/notashock/letsplay/issues")));
         TextView about = text(App.t(App.tv ? R.string.home_about_tv : R.string.home_about_phone, ver), sp(12, 11), MUTED, false);
         about.setPadding(u(52, 50), dp(6), dp(14), dp(12));
         about.setVisibility(secOpen ? View.VISIBLE : View.GONE);
@@ -2886,7 +2892,7 @@ public class Home extends Activity {
         codes.add(0, "");
         codes.add(1, "-");
         for (String c : codes) names.add(c.isEmpty() ? App.t(R.string.warp_dns_auto) : c.equals("-") ? App.t(R.string.home_off) : new java.util.Locale("", c).getDisplayCountry());
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.home_region)).setItems(names.toArray(new String[0]), (d, i) -> {
+        new Popup(this).setTitle(App.t(R.string.home_region)).setItems(names.toArray(new String[0]), (d, i) -> {
             App.prefs.edit().putString("region", codes.get(i)).apply();
             rebuild();
         }).show();
@@ -2896,7 +2902,7 @@ public class Home extends Activity {
         int[] caps = PlayerActivity.QUALITY_CAPS;
         String[] names = new String[caps.length];
         for (int i = 0; i < caps.length; i++) names[i] = caps[i] == 0 ? App.t(R.string.home_auto_value, PlayerActivity.heightLabel(PlayerActivity.autoMaxHeight(this))) : PlayerActivity.heightLabel(caps[i]);
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.home_max_quality)).setItems(names, (d, i) -> {
+        new Popup(this).setTitle(App.t(R.string.home_max_quality)).setItems(names, (d, i) -> {
             App.prefs.edit().putInt("maxQuality", caps[i]).apply();
             rebuild();
         }).show();
@@ -2917,7 +2923,7 @@ public class Home extends Activity {
         String[] names = new String[codes.size() + 1];
         names[0] = App.t(R.string.home_off) + (now == null ? "  \u2713" : "");
         for (int i = 0; i < codes.size(); i++) names[i + 1] = Subs.language(codes.get(i)) + (codes.get(i).equals(now) ? "  \u2713" : "");
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.home_auto_subs)).setItems(names, (d, i) -> {
+        new Popup(this).setTitle(App.t(R.string.home_auto_subs)).setItems(names, (d, i) -> {
             android.content.SharedPreferences.Editor e = App.prefs.edit().putBoolean("subAuto", i > 0);
             if (i > 0) e.putString("subLang", codes.get(i - 1));
             e.apply();
@@ -2933,7 +2939,7 @@ public class Home extends Activity {
         if (!codes.contains(now)) codes.add(2, now);   // a language picked in the player that is not in the list
         String[] names = new String[codes.size()];
         for (int i = 0; i < names.length; i++) names[i] = audioLanguageName(codes.get(i)) + (codes.get(i).equals(now) ? "  \u2713" : "");
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.home_audio_language)).setItems(names, (d, i) -> {
+        new Popup(this).setTitle(App.t(R.string.home_audio_language)).setItems(names, (d, i) -> {
             App.prefs.edit().putString("audioLang", codes.get(i)).apply();
             rebuild();
         }).show();
@@ -2944,7 +2950,7 @@ public class Home extends Activity {
         TextView steps = text(App.t(R.string.home_getting_code), sp(17, 15), TEXT, false), code = text("", sp(40, 32), TEXT, true);
         code.setLetterSpacing(0.15f);
         code.setPadding(0, dp(14), 0, dp(6));
-        AlertDialog d = new AlertDialog.Builder(this).setTitle(App.t(R.string.home_connect_simkl)).setView(WebActivity.box(this, steps, code)).setNegativeButton(android.R.string.cancel, null).create();
+        AlertDialog d = new Popup(this).setTitle(App.t(R.string.home_connect_simkl)).setView(WebActivity.box(this, steps, code)).setNegativeButton(android.R.string.cancel, null).create();
         boolean[] open = {true};
         d.setOnDismissListener(x -> open[0] = false);
         d.show();
@@ -2983,7 +2989,7 @@ public class Home extends Activity {
         TextView steps = text(App.t(R.string.home_getting_code), sp(17, 15), TEXT, false), code = text("", sp(40, 32), TEXT, true);
         code.setLetterSpacing(0.15f);
         code.setPadding(0, dp(14), 0, dp(6));
-        AlertDialog d = new AlertDialog.Builder(this).setTitle(App.t(R.string.trakt_connect)).setView(WebActivity.box(this, steps, code)).setNegativeButton(android.R.string.cancel, null).create();
+        AlertDialog d = new Popup(this).setTitle(App.t(R.string.trakt_connect)).setView(WebActivity.box(this, steps, code)).setNegativeButton(android.R.string.cancel, null).create();
         boolean[] open = {true};
         d.setOnDismissListener(x -> open[0] = false);
         d.show();
@@ -3018,7 +3024,7 @@ public class Home extends Activity {
         TextView steps = text(App.t(R.string.home_getting_code), sp(17, 15), TEXT, false), code = text("", sp(40, 32), TEXT, true);
         code.setLetterSpacing(0.15f);
         code.setPadding(0, dp(14), 0, dp(6));
-        AlertDialog d = new AlertDialog.Builder(this).setTitle(App.t(R.string.punchplay_connect)).setView(WebActivity.box(this, steps, code)).setNegativeButton(android.R.string.cancel, null).create();
+        AlertDialog d = new Popup(this).setTitle(App.t(R.string.punchplay_connect)).setView(WebActivity.box(this, steps, code)).setNegativeButton(android.R.string.cancel, null).create();
         boolean[] open = {true};
         d.setOnDismissListener(x -> open[0] = false);
         d.show();
@@ -3050,7 +3056,7 @@ public class Home extends Activity {
     /** Update `version`: what's new since this one, then Install runs `install`. */
     void whatsNew(String version, Runnable install) {
         String notes = Update.notes();
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.home_update_title, version))
+        new Popup(this).setTitle(App.t(R.string.home_update_title, version))
             .setMessage((notes.isEmpty() ? "" : App.t(R.string.home_whats_new) + "\n\n" + notes + "\n\n") + App.t(R.string.home_update_ask, Update.installed()))
             .setPositiveButton(App.t(R.string.home_install), (d, w) -> install.run())
             .setNegativeButton(App.t(R.string.home_later), null).show();
@@ -3064,7 +3070,7 @@ public class Home extends Activity {
         body.setPadding(dp(20), dp(8), dp(20), dp(8));
         android.widget.ScrollView sc = new android.widget.ScrollView(this);
         sc.addView(body);
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.home_warp_log)).setView(sc)
+        new Popup(this).setTitle(App.t(R.string.home_warp_log)).setView(sc)
             .setPositiveButton(App.t(R.string.home_share), (d, w) -> {
                 try {
                     startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, log), App.t(R.string.home_share_warp_log)));
@@ -3169,7 +3175,7 @@ public class Home extends Activity {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (android.content.ActivityNotFoundException e) {
-            new AlertDialog.Builder(this).setMessage(url.replaceFirst("^https://", "")).setPositiveButton(android.R.string.ok, null).show();
+            new Popup(this).setMessage(url.replaceFirst("^https://", "")).setPositiveButton(android.R.string.ok, null).show();
         }
     }
 
@@ -3404,6 +3410,149 @@ public class Home extends Activity {
         return t;
     }
 
+    /** A choice in a row of filters: the picked one is a white pill, the others plain words, so a long row stays quiet. */
+    void dress(TextView c, boolean on) {
+        c.setTextColor(on ? BG : MUTED);
+        for (android.graphics.drawable.Drawable d : c.getCompoundDrawablesRelative()) if (d != null) d.setTint(on ? BG : MUTED);
+        c.setSelected(on);   // a screen reader says which one is picked
+        c.setBackground(rounded(on ? TEXT : 0, dp(22)));
+        // The remote's ring is white, as the picked pill is: there it is drawn dark, inside the edge
+        GradientDrawable ring = rounded(0, dp(on ? 19 : 22));
+        ring.setStroke(dp(App.tv ? 3 : 2), on ? BG : Color.WHITE);
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, on ? new android.graphics.drawable.InsetDrawable(ring, dp(3)) : ring);
+        c.setForeground(new RippleDrawable(ColorStateList.valueOf(on ? 0x33000000 : 0x33FFFFFF), states, rounded(Color.WHITE, dp(22))));
+        ((LinearLayout.LayoutParams) c.getLayoutParams()).rightMargin = u(4, 2);
+    }
+
+    /** One line of filters: its buttons (add them in front) stay put, and the chips beside them, a row that is the line's tag, scroll. */
+    LinearLayout filterLine(LinearLayout parent) {
+        LinearLayout line = new LinearLayout(this);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.setClipChildren(false);
+        LinearLayout chips = row(line);
+        HorizontalScrollView hs = (HorizontalScrollView) chips.getParent();
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+        lp.rightMargin = -slack;
+        hs.setLayoutParams(lp);
+        hs.setPadding(dp(4), 0, 0, 0);   // not zero: without a padding there is nothing to clip to
+        chips.setPadding(0, u(8, 3), slack, u(8, 3));
+        hs.setClipToPadding(true);   // the chips slide out of sight at the buttons, fading, and not over them
+        hs.setHorizontalFadingEdgeEnabled(true);
+        hs.setFadingEdgeLength(dp(20));
+        line.setTag(chips);
+        parent.addView(line, new LinearLayout.LayoutParams(-1, -2));
+        return line;
+    }
+
+    /** A filter that opens its whole list (pickFrom): a button with an edge, so it does not read as one more choice. `on`: something is picked in it. */
+    TextView facet(String label, int icon, boolean on, View.OnClickListener click) {
+        TextView t = chip(click);
+        boolean bare = !App.tv && icon == R.drawable.ic_grid;   // "the whole list": its icon is enough on a narrow screen
+        t.setText(bare ? "" : label);
+        t.setContentDescription(bare ? label : null);
+        android.graphics.drawable.Drawable d = getDrawable(icon).mutate();
+        int size = u(18, 16);
+        d.setBounds(0, 0, size, size);
+        d.setTint(MUTED);
+        boolean after = icon == R.drawable.ic_down;
+        t.setCompoundDrawablesRelative(after ? null : d, null, after ? d : null, null);
+        t.setCompoundDrawablePadding(bare ? 0 : dp(7));
+        t.setMinHeight(u(40, 36));
+        faceted(t, on);
+        focusable(t, dp(14));
+        return t;
+    }
+
+    void faceted(TextView t, boolean on) {
+        GradientDrawable box = rounded(CARD, dp(14));
+        box.setStroke(dp(1), on ? 0x99FFFFFF : 0x1FFFFFFF);
+        t.setBackground(box);
+    }
+
+    /** The whole list of a filter in a dialog, two across on a phone, four on a TV; `counts` (or null): how many each choice has. */
+    void pickFrom(String title, List<String> names, List<Integer> counts, int now, java.util.function.IntConsumer pick) {
+        List<Integer> shown = new ArrayList<>();
+        for (int i = 0; i < names.size(); i++) shown.add(i);
+        android.widget.GridView grid = new android.widget.GridView(this);
+        android.widget.BaseAdapter list = new android.widget.BaseAdapter() {
+            @Override public int getCount() { return shown.size(); }
+
+            @Override public Object getItem(int i) { return names.get(shown.get(i)); }
+
+            @Override public long getItemId(int i) { return shown.get(i); }
+
+            @Override public View getView(int i, View old, android.view.ViewGroup parent) {
+                TextView t = old instanceof TextView ? (TextView) old : text("", sp(15, 14), TEXT, true);
+                int at = shown.get(i), n = counts == null ? 0 : counts.get(at);
+                boolean on = at == now;
+                android.text.SpannableString s = new android.text.SpannableString(names.get(at) + (n > 0 ? "  " + n : ""));
+                s.setSpan(new android.text.style.RelativeSizeSpan(0.82f), names.get(at).length(), s.length(), 0);
+                if (!on) s.setSpan(new android.text.style.ForegroundColorSpan(MUTED), names.get(at).length(), s.length(), 0);
+                t.setText(s);
+                t.setSingleLine();
+                t.setEllipsize(TextUtils.TruncateAt.END);
+                t.setGravity(Gravity.CENTER_VERTICAL);
+                t.setPadding(dp(14), 0, dp(10), 0);
+                t.setTextColor(on ? BG : TEXT);
+                t.setBackground(rounded(on ? TEXT : CARD_HI, dp(12)));
+                t.setSelected(on);
+                t.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, dp(46)));
+                return t;
+            }
+        };
+        grid.setAdapter(list);
+        grid.setNumColumns(App.tv ? 4 : 2);
+        grid.setHorizontalSpacing(dp(8));
+        grid.setVerticalSpacing(dp(8));
+        grid.setClipToPadding(false);
+        grid.setPadding(dp(20), dp(14), dp(20), dp(8));
+        GradientDrawable ring = rounded(0, dp(12));
+        ring.setStroke(dp(3), Color.WHITE);
+        StateListDrawable sel = new StateListDrawable();
+        GradientDrawable inner = rounded(0, dp(9));   // a dark line inside the white one: seen on the picked choice too, which is white itself
+        inner.setStroke(dp(2), BG);
+        sel.addState(new int[]{android.R.attr.state_focused}, new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{ring, new android.graphics.drawable.InsetDrawable(inner, dp(3))}));
+        sel.addState(new int[0], new android.graphics.drawable.ColorDrawable(0));
+        grid.setSelector(sel);
+        grid.setDrawSelectorOnTop(true);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        if (!App.tv && names.size() > 40) {   // a phone types faster than it scrolls; a remote does not
+            EditText find = new EditText(this);
+            find.setHint(R.string.filter_find);
+            find.setSingleLine();
+            find.setTextColor(TEXT);
+            find.setHintTextColor(MUTED);
+            find.setTextSize(15);
+            find.setBackground(rounded(CARD_HI, dp(12)));
+            find.setPadding(dp(14), dp(10), dp(14), dp(10));
+            find.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+
+                @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+
+                @Override public void afterTextChanged(android.text.Editable e) {
+                    shown.clear();
+                    String q = Find.plain(e.toString());
+                    for (int i = 0; i < names.size(); i++) if (Find.plain(names.get(i)).contains(q)) shown.add(i);
+                    list.notifyDataSetChanged();
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.setMargins(dp(20), dp(12), dp(20), 0);
+            box.addView(find, lp);
+            box.setFocusableInTouchMode(true);   // no keyboard until the box is touched
+        }
+        box.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
+        AlertDialog d = new AlertDialog.Builder(this).setTitle(title).setView(box).create();
+        grid.setOnItemClickListener((p, v, i, id) -> { d.dismiss(); pick.accept((int) id); });
+        d.show();
+        if (App.tv) d.getWindow().setLayout(Math.min(winW(), dp(780)), -2);
+        if (now > 0) grid.setSelection(now);
+        if (App.tv) grid.requestFocus();
+    }
+
     TextView heading(String s) {
         return heading(s, "");
     }
@@ -3545,7 +3694,7 @@ public class Home extends Activity {
         // The title's page: Resume where it was left, Restart, or another site. A card never matched to the catalog: its page, as before
         card.setOnClickListener(v -> catalogTitle(e, true));
         onHold(card, v -> {
-            new AlertDialog.Builder(this).setTitle(e.title)
+            new Popup(this).setTitle(e.title)
                 .setItems(new String[]{App.t(R.string.home_open_site_home, e.site), App.t(R.string.home_remove_continue)}, (d, i) -> {
                     if (i == 0) startActivity(WebActivity.open(this, e.site, e.siteUrl, e.siteUrl));
                     else { History.remove(e); build(); }
@@ -3649,7 +3798,7 @@ public class Home extends Activity {
             }
             if (Sites.isAdultCustom(s.url)) { items.add(App.t(R.string.home_remove)); actions.add(() -> { Sites.removeAdultCustom(s.url); build(); }); }
             siteMenu(s, items, actions);
-            new AlertDialog.Builder(this).setTitle(s.name)
+            new Popup(this).setTitle(s.name)
                 .setItems(items.toArray(new String[0]), (d, i) -> actions.get(i).run()).show();
             return true;
         });
@@ -3737,7 +3886,7 @@ public class Home extends Activity {
     void sourcesNotice() {
         if (!App.prefs.getBoolean("sourcesNotice", false)) return;
         App.prefs.edit().putBoolean("sourcesNotice", false).apply();
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.sources_notice_title)).setMessage(App.t(R.string.sources_notice_msg))
+        new Popup(this).setTitle(App.t(R.string.sources_notice_title)).setMessage(App.t(R.string.sources_notice_msg))
             .setPositiveButton(android.R.string.ok, null)
             .setNeutralButton(App.t(R.string.sources_notice_open), (d, w) -> openSources())
             .show();
@@ -3745,7 +3894,7 @@ public class Home extends Activity {
 
     void addSiteDialog() {
         EditText in = WebActivity.field(this, "https://example.com", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.home_add_site)).setView(WebActivity.box(this, in))
+        new Popup(this).setTitle(App.t(R.string.home_add_site)).setView(WebActivity.box(this, in))
             .setPositiveButton(App.t(R.string.home_add), (d, w) -> {
                 if (in.getText().toString().trim().isEmpty()) return;
                 Sites.addCustom(in.getText().toString());
@@ -3765,7 +3914,7 @@ public class Home extends Activity {
         focusable(card, dp(14));
         card.setOnClickListener(v -> {
             EditText in = WebActivity.field(this, "https://example.com", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-            new AlertDialog.Builder(this).setTitle(App.t(R.string.home_add_site)).setView(WebActivity.box(this, in))
+            new Popup(this).setTitle(App.t(R.string.home_add_site)).setView(WebActivity.box(this, in))
                 .setPositiveButton(App.t(R.string.home_add), (d, w) -> {
                     if (in.getText().toString().trim().isEmpty()) return;
                     Sites.addAdultCustom(in.getText().toString());

@@ -1,0 +1,31 @@
+# Search rules, run against Find.java (tests/FindTest.java) and find.js (tests/find-test.mjs). Tab-separated.
+score	Batman	batman	0
+score	Spider-Man	spiderman	0
+score	Amélie	amelie	0
+score	Fast & Furious	fast and furious	0
+score	Batman Begins	batman	1
+score	The Office	office	0
+score	The Office Movie	office	1
+score	The Dark Knight Rises	dark rises	2
+score	The Lego Batman Movie	bat lego	2
+score	Kantara	ntar	3
+score	Money Heist	la casa de papel	4
+score	Grey's Anatomy	greys anatomy	0
+score	कांतारा	कांतारा	0
+score	Batman	!!	4
+hint	batman movie	batman	movie
+hint	Scary Movie	scary	movie
+hint	naruto anime	naruto	anime
+hint	anime naruto	naruto	anime
+hint	oceans documentary	oceans	doc
+hint	the office tv show	the office	series
+hint	espn channel	espn	live
+hint	movie	movie	
+hint	anime	anime	
+hint	batman	batman	
+hint	showtime	showtime	
+kind	movie	Action		movie
+kind	series	Drama		series
+kind	series	Animation	anime	anime
+kind	series	Documentary · Nature		doc
+kind	movie	Documentary		doc

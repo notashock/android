@@ -39,19 +39,12 @@ export function sitesFor(t) {
   return out.sort((a, b) => (rankValue(b, uses) - rankValue(a, uses)) || (b.pick - a.pick));
 }
 
-/** The sites tried for the title being opened, so a site that shows no video hands over to the next one. */
+/** The title being opened and the sites it was tried on, for "Next site" and for switching without AnantPlayer. */
 let chain = null;
-const MAX_SITES = 5;
+const MAX_SITES = 8;
 
-/** Opens title `t` (episode `ep` for a series) on site `s`: its own page when the title links know it, else the site's search.
- * `auto` marks a hand-over from a site that did not work. */
-export async function watchOn(t, s, ep = null, auto = false) {
-  if (auto && chain) chain.tried.push(s.key);
-  else chain = { t, ep, tried: [s.key] };
-  const uses = pref('siteUses', {});
-  uses[s.key] = (uses[s.key] || 0) + 1;
-  setPref('siteUses', uses);
-  setPref('lastSite:' + t.id, s.url);
+/** Title `t` (episode `ep` for a series) on site `s`: its own page when the title links know it, else the site's search. */
+async function entry(t, s, ep) {
   const vars = { tmdb: t.tmdb || '', imdb: t.id.startsWith('tt') ? t.id : '', season: String(ep?.season ?? ''), episode: String(ep?.episode ?? '') };
   if (t.anime) {
     const ids = await animeIds(t.id);
@@ -59,12 +52,56 @@ export async function watchOn(t, s, ep = null, auto = false) {
   }
   const key = t.anime ? 'anime' : t.type === 'series' ? (ep ? 'episode' : 'tv') : 'movie';
   let url = await invoke('deeplink', { siteUrl: s.url, key, vars });
-  if (!url && key === 'episode') url = await invoke('deeplink', { siteUrl: s.url, key: 'tv', vars });
+  let page = !!url;   // the very episode, not only its show
+  if (!url && key === 'episode') { url = await invoke('deeplink', { siteUrl: s.url, key: 'tv', vars }); page = false; }
   const ctx = {
-    site: s.name, siteUrl: s.url, title: t.name, id: t.id, kind: t.type, image: t.background || t.poster,
-    season: ep?.season || 0, episode: ep?.episode || 0, search: url ? '' : t.name, year: t.year, key: s.key,
+    site: s.name, siteUrl: s.url, title: t.name, id: t.id, kind: t.type, image: t.background || t.poster || '',
+    season: ep?.season || 0, episode: ep?.episode || 0, search: url ? '' : t.name, year: String(t.year || ''), key: s.key,
   };
-  await invoke('open_site', { url: url || s.url, ctx });
+  return { url: url || s.url, ctx, page };
+}
+
+/** Opens title `t` on site `s`. The next best sites go along: when `s` is slow or fails, src/race.rs finds the title on
+ * one of them behind it, and the player goes on from one when the film stops half-way.
+ * `auto` marks a hand-over from a site that did not work. */
+export async function watchOn(t, s, ep = null, auto = false) {
+  if (auto && chain) chain.tried.push(s.key);
+  else chain = { t, ep, tried: [s.key] };
+  const tried = chain.tried;
+  const uses = pref('siteUses', {});
+  uses[s.key] = (uses[s.key] || 0) + 1;
+  setPref('siteUses', uses);
+  setPref('lastSite:' + t.id, s.url);
+  const first = await entry(t, s, ep);
+  const spares = [];
+  for (const x of sitesFor(t)) {
+    if (spares.length >= MAX_SITES - 1) break;
+    // out of sight nobody can answer a human check or pick an episode: such a site is only good in front
+    if (x.key === s.key || tried.includes(x.key) || x.cloudflare) continue;
+    const e = await entry(t, x, ep);
+    if (!ep || e.page) spares.push(e);
+  }
+  await invoke('open_title', { line: [first, ...spares].map(({ url, ctx }) => ({ url, ctx })) });
+}
+
+/** Where title `t` may be found in another audio language, best first: the site it plays from (its other servers), the sites
+ * listed under that language, then the usual ones. */
+export async function languageLine(t, req, code) {
+  const ep = req.episodeNumber ? { season: req.season, episode: req.episodeNumber } : null;
+  const name = new Intl.DisplayNames(['en'], { type: 'language' }).of(code).toLowerCase();
+  const own = Object.entries(siteData.languages || {}).filter(([l]) => l.toLowerCase().includes(name)).flatMap(([, list]) => list).filter(s => !s.adult)
+    .sort((a, b) => b.links.length - a.links.length).slice(0, 4);
+  const usual = sitesFor(t);
+  const now = usual.find(s => s.key === req.key);
+  const seen = new Set(), line = [];
+  for (const [s, trusted] of [...(now ? [[now, false]] : []), ...own.map(s => [s, true]), ...usual.map(s => [s, false])]) {
+    if (line.length >= 10) break;
+    if (seen.has(s.key) || s.cloudflare) continue;   // out of sight nobody can answer a human check
+    seen.add(s.key);
+    const e = await entry(t, s, ep);
+    if (!ep || e.page) line.push({ url: e.url, ctx: e.ctx, trusted });
+  }
+  return line;
 }
 
 export function openSite(s) {
@@ -123,7 +160,7 @@ export async function castPicker(req, pos = 0) {
   const box = h('div', {}, h('div', { class: 'spinner' }), h('p', { class: 'muted' }, 'Looking for TVs on your network…'));
   modal('Cast to a TV', box, [{ label: 'Close' }]);
   const devices = await invoke('cast_devices').catch(() => []);
-  if (!devices.length) { box.replaceChildren(h('p', {}, 'No TV found. The TV must be on the same Wi-Fi as this PC (Chromecast, or a DLNA TV / AnantPlay on Android TV).')); return; }
+  if (!devices.length) { box.replaceChildren(h('p', {}, 'No TV found. The TV must be on the same Wi-Fi as this PC (Chromecast, or a DLNA TV / Let\'s Play on Android TV).')); return; }
   box.replaceChildren(h('div', { class: 'list' }, devices.map(d => h('div', {
     class: 'item', onclick: async () => {
       closeModal();
@@ -173,11 +210,19 @@ export function init(go) {
     const site = sitesFor(t).find(s => s.url === req.siteUrl) || { name: req.site, url: req.siteUrl, key: req.site, links: [] };
     watchOn(t, site, ep);
   });
+  // another audio language was picked in the player; `hunt`: this stream has not got it
+  listen('player-language', async ({ code, hunt, req }) => {
+    await setPref('audioLang', code);
+    const t = pref('titles', {})[req.id];
+    if (!hunt || !req.id) return;
+    const line = t ? await languageLine(t, req, code) : [];
+    await invoke('player_language', { code, name: new Intl.DisplayNames(['en'], { type: 'language' }).of(code), anime: !!t?.anime, line });
+  });
   listen('player-cast', ({ req, pos }) => castPicker(req, pos));
   listen('player-download', ({ req }) => download(req));
   listen('player-subtitles', ({ req }) => subtitlePicker(req));
   listen('error', e => toast(String(e)));
-  // site switching: the site showed no video in time, so the next best site gets the title
+  // without AnantPlayer there is no race (src/race.rs): the site showed no video in time, so the next best one opens
   listen('site-failed', ({ site }) => {
     const c = chain;
     const name = c && sitesFor(c.t).find(x => x.key === site)?.name || site;
@@ -186,6 +231,20 @@ export function init(go) {
     if (!next) { chain = null; return toast(`No site worked for ${c.t.name} (tried ${c.tried.length})`); }
     toast(`${name} did not work, trying ${next.name} (${c.tried.length + 1}/${MAX_SITES})`);
     watchOn(c.t, next, c.ep, true).catch(e => toast(String(e)));
+  });
+  // no site could play it: the app says so, and the site's own page opens only when you ask for it
+  listen('nothing-worked', ({ ctx, url, tried }) => {
+    chain = null;
+    const t = pref('titles', {})[ctx.id];
+    const ep = ctx.episode ? { season: ctx.season, episode: ctx.episode } : null;
+    const again = async () => {
+      const s = t && (sitesFor(t).find(x => x.key === ctx.key) || sitesFor(t)[0]);
+      await (s ? watchOn(t, s, ep) : invoke('open_site', { url, ctx })).catch(e => toast(String(e)));
+    };
+    modal(`${ctx.title} did not start`, h('p', { class: 'muted' }, tried > 1 ? `None of ${tried} sites could play this right now.` : `${ctx.site} could not play this right now.`), [
+      { label: `Open ${ctx.site}`, onclick: () => invoke('open_own', { url, ctx }).catch(e => toast(String(e))) },
+      { label: 'Try again', primary: true, onclick: again },
+    ]);
   });
   // the page's "Next site" button (or Alt+→): the next best site not tried yet for this title
   listen('site-switch', () => {

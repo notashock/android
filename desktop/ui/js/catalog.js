@@ -14,6 +14,7 @@ export function title(m, anime = false) {
     id: m.id, type: m.type === 'anime' ? 'series' : (m.type || 'movie'), name: m.name || '', year: String(m.releaseInfo || m.year || '').slice(0, 4),
     rating: m.imdbRating || '', poster: m.poster || '', background: m.background || '', overview: m.description || '',
     genres: (m.genres || m.genre || []).join(' · '), runtime: m.runtime || '', tmdb: String(m.moviedb_id || ''), anime: anime || String(m.id).startsWith('kitsu:'),
+    imdb: String(m.imdb_id || ''),
     cast: (m.cast || []).slice(0, 8).join(', '), director: (m.director || []).join(', '), country: m.country || '', released: m.released || '',
     trailer: (m.trailers || []).find(t => t.type === 'Trailer')?.source || '', logo: m.logo || '',
     episodes: (m.videos || []).filter(v => v.episode != null).map(v => ({ season: v.season ?? 1, episode: v.episode, name: v.name || v.title || '', thumb: v.thumbnail || '', overview: v.overview || v.description || '', released: v.released || '' })),
@@ -58,14 +59,32 @@ export function anime(kind = 'trending', skip = 0) {
   return list(`${KITSU}/catalog/anime/kitsu-anime-${kind}${skip ? '/skip=' + skip : ''}.json`);
 }
 
-export async function search(q) {
-  const e = encodeURIComponent(q);
-  const [m, s, a] = await Promise.all([
-    list(`${BASE}/catalog/movie/top/search=${e}.json`),
-    list(`${BASE}/catalog/series/top/search=${e}.json`),
-    list(`${KITSU}/catalog/anime/kitsu-anime-list/search=${e}.json`),
-  ]);
-  return Object.assign([...m, ...s, ...a], { failed: m.failed && s.failed && a.failed });
+/** Movies, series and anime for a search. `say` (find.hint): a type said in it is searched for without that word too ("batman movie" also as "batman", among movies). */
+export async function search(q, say = { kind: '' }) {
+  const at = {
+    movie: x => list(`${BASE}/catalog/movie/top/search=${encodeURIComponent(x)}.json`),
+    series: x => list(`${BASE}/catalog/series/top/search=${encodeURIComponent(x)}.json`),
+    anime: x => list(`${KITSU}/catalog/anime/kitsu-anime-list/search=${encodeURIComponent(x)}.json`),
+  };
+  const also = say.kind === 'doc' ? ['movie', 'series'] : at[say.kind] ? [say.kind] : [];
+  const got = await Promise.all([...also.map(k => at[k](say.text)), at.movie(q), at.series(q), at.anime(q)]);
+  return Object.assign(got.flat(), { failed: got.every(x => x.failed) });
+}
+
+/** Search answers come without genres, so nothing in them says "documentary": asks for those of all the titles at once, one request
+ *  each for movies and series. True when a documentary is among them. An obscure series can be missing from the answer; it stays a series. */
+export async function addGenres(titles) {
+  const got = await Promise.all(['movie', 'series'].map(async type => {
+    const want = titles.filter(t => t.type === type && !t.anime && !t.genres && /^tt\d+$/.test(t.id));
+    if (!want.length) return false;
+    try {
+      const r = await json(`${BASE}/catalog/${type}/last-videos/lastVideosIds=${[...new Set(want.map(t => t.id))].join(',')}.json`, { cache: TTL });
+      const by = new Map((r.metasDetailed || []).filter(Boolean).map(m => [m.id, (m.genres || m.genre || []).join(' · ')]));
+      for (const t of want) t.genres = by.get(t.id) || '';
+      return want.some(t => t.genres.includes('Documentary'));
+    } catch (e) { console.warn('genres', e); return false; }
+  }));
+  return got.some(Boolean);
 }
 
 export async function meta(t) {

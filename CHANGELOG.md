@@ -2,6 +2,35 @@
 
 Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes.
 
+## 2.35.0
+
+### 🏷️ Renamed
+- **AnantPlay is now Let's Play**, and its player is LetsPlayer. It installs over the app you have: history, settings, sources and sign-ins stay, and phones and TVs on either name still cast to each other.
+- New downloads go to *Download/LetsPlay*, unless you picked a folder yourself. Finished ones stay where they are.
+
+### ✨ New
+- **New streaming engine**: Watch opens your best site, and a second one joins unseen when the first is slower than usual. The first stream that really plays wins. This replaces waiting up to 30 seconds on each site in turn.
+- **Streams are tested before the player opens**: the playlist is read and the first piece of video fetched, so a dead link moves on without an error screen.
+- **A film that breaks off goes on by itself**, at the same second: first the same address again, then a fresh link from the site's page, then another site.
+- **Video is kept on disk while it plays**, so seeking back does not download it again, and the player keeps its connections open (HTTP/2).
+- **Sites are ranked by what really played**: a site gets its point after 30 seconds of film, not when a stream is found.
+- **Back in the player returns to the app**, to the screen you came from, and no longer to the site. The same goes for a site's own player. Servers in the player still opens another server.
+- **The player does it all**: a film opened from the app no longer hands you over to the site's page. A plain opening screen stays until a stream plays. When no site has one, it says so and offers Try again and Open the site.
+- **Errors are noticed sooner**: a page that says it cannot play, an error page or a player that stands still makes the next site start at once. Up to 8 sites are tried, and the next one joins after 2.5 to 8 seconds.
+- **New player look**, like YouTube's: play in the middle, the title and settings at the top, the time and a thin seek bar at the bottom. Double-tap a side for 10 seconds.
+- **Lock**: hides the controls and ignores touches until you tap the unlock button.
+- **Picture size button**: Fit to screen, Fill, 16:9, 4:3, 18:9, 21:9 and Stretch. A pinch stops at fixed stages: Fit, Fill, 150%, 200% and the most there is.
+- **Swipes keep clear of Android's own**: a swipe that starts at the screen's edge is the system's, and one the system takes over is undone.
+- **Less memory and battery**: a smaller buffer in memory, and nothing is drawn for controls that are hidden.
+- **A Back arrow on every pop-up**, in the player and in the rest of the app. A list opened from another list goes back to that one.
+
+### 📦 Smaller
+- **The app is about a third of its size**: about 4.5 MB instead of 12.6 MB. The WARP helper is rewritten in Rust (1.4 MB instead of 7.8 MB, both processor types together), and the build leaves out library code the app never uses.
+- Your WARP account and settings are kept.
+
+### 🐞 Fixed
+- **The audio language setting does something**: a pick in the player used to change only streams with several marked tracks, and said it had worked when nothing changed. It now also takes tracks that are only named, then the site's own language buttons and servers, then looks for the title in that language on other sites while the film plays on. It moves over at the same second, or says that no site has it. The Audio list has a way back to the stream before. The Windows app has the setting now too.
+
 ## 2.34.1
 
 ### 🐞 Fixed

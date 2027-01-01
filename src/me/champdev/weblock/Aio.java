@@ -421,7 +421,7 @@ final class Aio {
         android.widget.EditText in = WebActivity.field(a, "https://…/manifest.json", android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
         in.setText(own().isEmpty() ? "" : own() + "/manifest.json");
         in.setSingleLine(true);
-        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(a).setTitle("AIOMetadata").setMessage(App.t(R.string.aio_help))
+        android.app.AlertDialog dialog = new Popup(a).setTitle("AIOMetadata").setMessage(App.t(R.string.aio_help))
             .setView(WebActivity.box(a, in)).setPositiveButton(android.R.string.ok, null)
             .setNegativeButton(android.R.string.cancel, null).show();
         android.widget.Button ok = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
