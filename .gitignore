@@ -25,3 +25,4 @@ desktop/target/
 desktop/app/gen/
 desktop/app/resources/*
 !desktop/app/resources/README.txt
+emulator-out/

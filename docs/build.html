@@ -18,12 +18,12 @@
 
 <h2 id="requirements">Requirements</h2>
 <ul><li>Android SDK with <b>platform 34</b> and any <b>build-tools</b> (set <code>ANDROID_HOME</code>, or use <code>~/Library/Android/sdk</code>)</li>
-<li>JDK 17 or newer</li><li>Go (version in <code>warp/go.mod</code>) and the <b>Android NDK</b> (any recent one, from the SDK manager or <code>ANDROID_NDK_HOME</code>) for the WARP helper</li><li><code>curl</code>, <code>zip</code>, <code>openssl</code></li></ul>
+<li>JDK 17 or newer</li><li>Rust (<a href="https://rustup.rs">rustup</a>) and the <b>Android NDK</b> (any recent one, from the SDK manager or <code>ANDROID_NDK_HOME</code>) for the WARP helper</li><li><code>curl</code>, <code>zip</code>, <code>openssl</code></li></ul>
 
 <h2 id="build">Build</h2>
 <pre><code>git clone https://github.com/AnantPlay/android
 cd android
-warp/build.sh     # builds the WARP helper into jni/ with the NDK
+warp-rs/build.sh  # builds the WARP helper into jni/ with the NDK
 ./build.sh        # downloads the data files, then builds both APKs</code></pre>
 <p>You get <code>AnantPlay-TV-vX.Y.Z.apk</code> and <code>AnantPlay-Android-vX.Y.Z.apk</code>. On the first run <code>build.sh</code> creates a signing key (<code>release.jks</code> and <code>release.pass</code>). Keep it: a release signed with another key cannot update an installed one.</p>
 <p><code>VERSION_NAME</code> and <code>VERSION_CODE</code> can be set in the environment. <code>TEST_EXPORT=1 ./build.sh</code> builds emulator test APKs instead (<a href="#emulator">below</a>).</p>
@@ -32,7 +32,9 @@ warp/build.sh     # builds the WARP helper into jni/ with the NDK
 <table><tr><th>Path</th><th>What is in it</th></tr>
 <tr><td><code>src/me/champdev/weblock/</code></td><td>The app (plain Java): <code>Home</code> (tabs), <code>WebActivity</code> (the browser), <code>PlayerActivity</code> (the player), <code>Sniffer</code> (stream detection), <code>Iptv*</code>, <code>Catalog</code>, <code>Sources</code> (the sources you add) and <code>Sites</code>, <code>Warp</code>, <code>AdBlock</code></td></tr>
 <tr><td><code>assets/</code></td><td>Scripts injected into pages: <code>frame.js</code> (server, quality and episode finder, stream sniffing), <code>spatnav.js</code> (remote navigation), <code>roles.js</code>, <code>autosearch.js</code></td></tr>
-<tr><td><code>warp/</code></td><td>The Go helper: a userspace WireGuard client exposing a local HTTP proxy</td></tr>
+<tr><td><code>warp-rs/</code></td><td>The WARP helper (Rust): a userspace WireGuard client exposing a local HTTP proxy</td></tr>
+<tr><td><code>warp/</code></td><td>The earlier Go helper, still used by the Windows app, and the test that runs the Rust one against wireguard-go</td></tr>
+<tr><td><code>r8.pro</code></td><td>What the code shrinker (R8) must keep. A new library in <code>libs/</code> may need rules here</td></tr>
 <tr><td><code>libs/</code></td><td>Media3, AndroidX WebKit and Guava as plain jars</td></tr>
 <tr><td><code>res/</code></td><td>Icons, drawables, theme</td></tr>
 <tr><td><code>scripts/fetch-assets.sh</code></td><td>Downloads the ad blocklist the app starts with (it is not stored in the repository)</td></tr>

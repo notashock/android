@@ -9,9 +9,13 @@ AnantPlay is MIT licensed (see `LICENSE`). It includes, or downloads at build or
 | [AndroidX Media3](https://github.com/androidx/media) (ExoPlayer) 1.11.1 | Apache-2.0 | the native player (`libs/media3-*.jar`) |
 | [AndroidX WebKit](https://developer.android.com/jetpack/androidx/releases/webkit) 1.12.1 | Apache-2.0 | WebView features (`libs/androidx-webkit-*.jar`) |
 | [Guava](https://github.com/google/guava) (Android flavor) | Apache-2.0 | required by Media3 |
-| [wireguard-go](https://git.zx2c4.com/wireguard-go) | MIT | the in-app WARP tunnel (`warp/`, built into `libwarp.so`) |
-| [gVisor](https://github.com/google/gvisor) netstack | Apache-2.0 | userspace networking for the tunnel |
-| [golang.org/x/crypto, x/net, x/sys, x/time](https://pkg.go.dev/golang.org/x) | BSD-3-Clause | the tunnel |
+| [boringtun](https://github.com/cloudflare/boringtun) | BSD-3-Clause | WireGuard, for the in-app WARP tunnel (`warp-rs/`, built into `libwarp.so`) |
+| [smoltcp](https://github.com/smoltcp-rs/smoltcp) | 0BSD | userspace networking for the tunnel |
+| [rustls](https://github.com/rustls/rustls), [ring](https://github.com/briansmith/ring) | Apache-2.0 / ISC / MIT, Apache-2.0 AND ISC | the tunnel's HTTPS and cryptography |
+| [webpki-roots](https://github.com/rustls/webpki-roots) (Mozilla's certificate list) | CDLA-Permissive-2.0 | the tunnel's HTTPS |
+| [polling](https://github.com/smol-rs/polling), [socket2](https://github.com/rust-lang/socket2), [serde_json](https://github.com/serde-rs/json) | MIT / Apache-2.0 | the tunnel |
+
+The Windows app's tunnel (`warp/`) uses [wireguard-go](https://git.zx2c4.com/wireguard-go) (MIT), [gVisor](https://github.com/google/gvisor) netstack (Apache-2.0) and [golang.org/x](https://pkg.go.dev/golang.org/x) (BSD-3-Clause) instead.
 
 ## Data fetched at build or run time (not stored in this repository)
 
