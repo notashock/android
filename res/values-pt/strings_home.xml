@@ -257,4 +257,8 @@
     <string name="home_glass">Vidro líquido</string>
     <string name="home_glass_help">Barras transparentes que curvam a página. Desative se a rolagem travar.</string>
     <string name="home_glass_old">Precisa do Android 12 ou mais recente. Aqui as barras são sólidas.</string>
+    <string name="home_for_you">Para você</string>
+    <string name="home_because">Porque você assistiu a</string>
+    <string name="home_by_language">Por idioma</string>
+    <string name="home_dub">Dublagem: %s</string>
 </resources>

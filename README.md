@@ -34,6 +34,7 @@
 
 **Find**
 - Home, Movies, TV, Anime and Sports tabs: new and popular titles in your country's languages, streaming services, studios and a kids section; only titles that are already out
+- Recommendations from what you watched, worked out on the device, and movies, series and dubbed anime by language
 - Language and genre chips that work together; one search for titles, channels and sites, by typing or by voice
 - Title pages with ratings, cast, age rating, trailer and similar titles; pick the site to watch on, your most used first
 - Live sports: what is on now and what is coming up

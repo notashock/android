@@ -160,6 +160,18 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
   await p.evaluate(() => { window.__fail = true; }); await p.click('.nav[data-route=tv]'); await p.waitForSelector('.chips .chip');
   await p.click('.facet >> text=Genre'); await p.click('.option >> text=War'); await p.waitForSelector('.empty'); ok(await p.$$eval('.poster', x => x.length) === 0, 'offline: a message, no endless placeholders');
   await p.evaluate(() => { window.__fail = false; }); await p.click('.empty .btn.primary'); await p.waitForSelector('.poster:not(.wait)'); ok(true, 'Try again loads the list');
+  // Home after something was watched: rows that fit it, without it, and the language line
+  await p.evaluate(() => { const old = window.__TAURI__.core.invoke, L = { movie: { popular: [['tt900', 'Seen', 'Crime'], ['tt901', 'Love', 'Romance'], ['tt902', 'Heist', 'Crime'], ['tt903', 'War', 'War']].map(([id, name, g]) => ({ id, name, genres: [g], year: '2020', rating: '7', votes: 500, pop: 5 })) }, series: {} };
+    window.__TAURI__.core.invoke = async (c, a) => c === 'history_list' ? [{ id: 'tt900', type: 'movie', title: 'Seen', url: 'x', site: 'S', siteUrl: 'y', image: '', episode: '', time: Date.now() / 1000, pos: 0, dur: 0, done: true }]
+      : c === 'http' && a.req.url.includes('/languages/') ? { status: 200, text: JSON.stringify(a.req.url.includes('/Korean') ? L : { movie: {}, series: {} }) }
+      : c === 'http' && a.req.url.includes('/meta/movie/tt900') ? { status: 200, text: JSON.stringify({ meta: { id: 'tt900', type: 'movie', name: 'Seen', genres: ['Crime'], country: 'South Korea' } }) } : old(c, a); });
+  const row = name => p.evaluate(n => { const h = [...document.querySelectorAll('#main h2')].find(x => x.textContent === n); return h ? [...h.nextElementSibling.querySelectorAll('.poster:not(.wait) .name')].map(x => x.textContent) : null; }, name);
+  await p.click('.nav[data-route=home]'); await p.waitForFunction(() => document.querySelector('.by-language .poster:not(.wait)') && !document.querySelector('.poster.wait'));
+  const you = await row('MoviesFor you'); ok(you?.[0] === 'Heist' && !you.includes('Seen'), 'For you: the genre and language watched first, the watched one left out');
+  ok((await row('Because you watchedSeen'))?.[0] === 'Heist' && await row('AnimeFor you') === null, 'Because you watched has a row, anime nobody watched has none');
+  ok(await p.$eval('.bleed > .filters .chip', c => c.textContent) === 'Korean', 'the language watched is offered first');
+  await p.click('.bleed .chip >> text="English"'); await p.waitForFunction(() => /English dub/.test(document.querySelector('.by-language').textContent) && !document.querySelector('.by-language .wait'));
+  ok((await row('AnimeEnglish dub')).length > 5, 'another language: its dubbed anime');
   // settings: one section at a time, switches save, glass can be turned off
   await p.click('.nav[data-route=settings]'); await p.click('.tabs >> text=Appearance');
   await p.selectOption('.settings select', 'on'); await p.waitForTimeout(100);

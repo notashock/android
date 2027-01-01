@@ -257,4 +257,8 @@
     <string name="home_glass">الزجاج السائل</string>
     <string name="home_glass_help">أشرطة شفافة تثني الصفحة خلفها. أوقفه إذا تقطّع التمرير.</string>
     <string name="home_glass_old">يحتاج إلى Android 12 أو أحدث. الأشرطة هنا مصمتة.</string>
+    <string name="home_for_you">لك</string>
+    <string name="home_because">لأنك شاهدت</string>
+    <string name="home_by_language">حسب اللغة</string>
+    <string name="home_dub">دبلجة %s</string>
 </resources>

@@ -257,4 +257,8 @@
     <string name="home_glass">Flüssiges Glas</string>
     <string name="home_glass_help">Klare Leisten, die die Seite brechen. Ausschalten, wenn es ruckelt.</string>
     <string name="home_glass_old">Braucht Android 12 oder neuer. Hier sind die Leisten undurchsichtig.</string>
+    <string name="home_for_you">Für dich</string>
+    <string name="home_because">Weil du das gesehen hast:</string>
+    <string name="home_by_language">Nach Sprache</string>
+    <string name="home_dub">%s synchronisiert</string>
 </resources>

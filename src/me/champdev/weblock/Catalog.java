@@ -49,7 +49,8 @@ final class Catalog {
         boolean anime;   // set by search, from Kitsu's anime list
         String tags = "";   // a brand list's groups this title is in, space-separated ("mcu animation")
         float pop;          // brand lists: TMDB popularity now and how many voted (Popular)
-        int votes;
+        int votes = -1;     // -1: the list does not say
+        String lang = "";   // the language whose list it is on ("Hindi"), "" when it is on none
         final List<Episode> episodes = new ArrayList<>();
 
         boolean series() { return type.equals("series"); }
@@ -73,6 +74,7 @@ final class Catalog {
 
     /** One catalog page. type = movie|series; extra = "" | "genre=Comedy" | "skip=50" | "search=text". Null when offline with nothing cached. */
     static List<Title> list(String type, String extra) {
+        if (extra.startsWith(ForYou.ROW)) return ForYou.list(type, extra);
         if (extra.startsWith(Aio.ROW)) return Aio.list(extra.substring(Aio.ROW.length()), false);
         if (extra.startsWith(BRAND)) return brandPage(extra, false);
         if (extra.startsWith("search=") && Aio.on()) {   // the viewer's own setup first, Cinemeta when it finds nothing
@@ -376,7 +378,9 @@ final class Catalog {
             List<Title> out = new ArrayList<>();
             for (int i = 0; i < a.length(); i++) {
                 Title t = brandTitle(a.getJSONObject(i));
-                if (t != null) out.add(t);
+                if (t == null) continue;
+                if (!parts[1].equals("All")) t.lang = parts[1];
+                out.add(t);
             }
             return out;
         } catch (java.io.UnsupportedEncodingException | JSONException e) {
@@ -434,6 +438,7 @@ final class Catalog {
     static final java.util.Map<String, Object[]> memo = new java.util.concurrent.ConcurrentHashMap<>();
 
     static List<Title> fromDisk(String type, String extra) {
+        if (extra.startsWith(ForYou.ROW)) return null;   // worked out off the main thread; list() leaves it in the memo
         if (extra.startsWith(Aio.ROW)) return Aio.list(extra.substring(Aio.ROW.length()), true);
         if (extra.startsWith(BRAND)) return brandPage(extra, true);
         String aio = Aio.forList(type, extra);
@@ -849,6 +854,8 @@ final class Catalog {
         t.rating = x.optString("rating");
         t.pop = (float) x.optDouble("pop", 0);
         t.votes = x.optInt("votes");
+        JSONArray g = x.optJSONArray("genres");
+        if (g != null) t.genres = joined(g, 20).replace(", ", " \u00B7 ");
         JSONArray tags = x.optJSONArray("tags");
         if (tags != null) t.tags = tags.join(" ").replace("\"", "");
         return t.id.startsWith("tt") && !t.name.isEmpty() && !t.upcoming() ? t : null;
