@@ -4,6 +4,7 @@
 import { invoke, listen, json, http, h, modal, toast, pref, setPref, closeModal, favicon } from './api.js';
 import { animeIds } from './catalog.js';
 import * as sync from './sync.js';
+import * as loading from './loading.js';
 
 export let siteData = { rows: [], languages: {} };
 /** What the app learned about each site (src/ranking.rs): { key: { score, rate, avgMs, tries } }. */
@@ -18,10 +19,17 @@ async function loadScores() {
   scores = await invoke('site_scores', { sites: keys }).catch(() => ({}));
 }
 
+/** LetsPlayer plays the film, and the sites are only asked for it out of sight, where nobody can answer a human check. */
+const ours = () => pref('anantPlayer', true);
+
+/** The site has films in several audio languages: what its films showed (src/ranking.rs), else what its list says of it. */
+export const multiAudio = s => scores[s.key]?.multi ?? (s.tags || []).some(t => /(dual|multi)[ -]?(audio|lang)/i.test(t));
+
 /** How good a site looks for a title right now: the learned score, plus a nudge for sites that open the title
- * directly (no search step), that the user picks often, or that do not start with a human check. */
+ * directly (no search step), that have several audio languages, that the user picks often, or that do not start with a human check. */
 function rankValue(s, uses) {
-  return (scores[s.key]?.score ?? 0.5) + (s.linked ? 0.2 : 0) + Math.min(uses[s.key] || 0, 20) * 0.005 - (s.cloudflare ? 0.1 : 0);
+  const score = scores[s.key]?.score ?? 0.5;
+  return score * (scores[s.key]?.multi == null && multiAudio(s) ? 1.4 : 1) + (s.linked ? 0.2 : 0) + Math.min(uses[s.key] || 0, 20) * 0.005 - (s.cloudflare ? (ours() ? 0.4 : 0.1) : 0);
 }
 
 /** Sites to watch a title on, best first (see rankValue). */
@@ -61,13 +69,26 @@ async function entry(t, s, ep) {
   return { url: url || s.url, ctx, page };
 }
 
-/** Opens title `t` on site `s`. The next best sites go along: when `s` is slow or fails, src/race.rs finds the title on
- * one of them behind it, and the player goes on from one when the film stops half-way.
+/** Opens title `t`, beginning with site `s`. The next best sites go along: when `s` is slow or fails, src/race.rs goes on to
+ * them, and the player does when the film stops half-way. All of it happens behind the loading screen.
  * `auto` marks a hand-over from a site that did not work. */
 export async function watchOn(t, s, ep = null, auto = false) {
   if (auto && chain) chain.tried.push(s.key);
   else chain = { t, ep, tried: [s.key] };
   const tried = chain.tried;
+  if (ours()) loading.show({ title: t.name, season: ep?.season, episode: ep?.episode, image: t.background || t.poster || '' });
+  else toast(`Opening ${s.name}…`);
+  const turn = loading.turn();
+  skips({ id: t.id, tmdb: t.tmdb, season: ep?.season || 0, episodeNumber: ep?.episode || 0 });   // kept by then
+  try {
+    await line(t, s, ep, tried, turn);
+  } catch (e) {
+    if (turn === loading.turn()) loading.hide();
+    throw e;
+  }
+}
+
+async function line(t, s, ep, tried, turn) {
   const uses = pref('siteUses', {});
   uses[s.key] = (uses[s.key] || 0) + 1;
   setPref('siteUses', uses);
@@ -81,7 +102,14 @@ export async function watchOn(t, s, ep = null, auto = false) {
     const e = await entry(t, x, ep);
     if (!ep || e.page) spares.push(e);
   }
+  if (turn !== loading.turn()) return;   // cancelled meanwhile
   await invoke('open_title', { line: [first, ...spares].map(({ url, ctx }) => ({ url, ctx })) });
+}
+
+/** Opens a page again that is known from the history only, with no title behind it. */
+export async function openPage(url, ctx) {
+  if (ours()) loading.show(ctx);
+  await invoke('open_title', { line: [{ url, ctx }] }).catch(e => { loading.hide(); throw e; });
 }
 
 /** Where title `t` may be found in another audio language, best first: the site it plays from (its other servers), the sites
@@ -143,15 +171,22 @@ export async function findSubtitles(req) {
   } catch { return []; }
 }
 
-async function subtitlePicker(req) {
-  const subs = await findSubtitles(req);
-  if (!subs.length) return toast('No subtitles found for this title');
-  const mine = pref('subLang', 'eng');
-  subs.sort((a, b) => (b.lang === mine) - (a.lang === mine));
-  const box = h('div', { class: 'list' }, subs.slice(0, 60).map(s => h('div', {
-    class: 'item', onclick: async () => { await invoke('player_command', { args: ['sub-add', s.url, 'select', s.lang, s.lang] }); closeModal(); toast('Subtitles added'); },
-  }, h('div', { class: 'ico' }, s.lang.slice(0, 3).toUpperCase()), h('div', { class: 'grow' }, h('b', {}, s.lang)))));
-  modal('Subtitles', box, [{ label: 'Close' }]);
+/** The player's subtitle list asks for what there is online: [{name, urls}], the language from the settings first. */
+async function onlineSubtitles(req) {
+  const names = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' });
+  // OpenSubtitles has a few codes of its own
+  const own = { pob: 'Portuguese (Brazil)', pb: 'Portuguese (Brazil)', zht: 'Chinese (traditional)', zhe: 'Chinese and English', spl: 'Spanish (Latin America)', ea: 'Spanish (Latin America)', scc: 'Serbian', mne: 'Montenegrin' };
+  const name = code => { try { return own[code] || names.of(code) || code.toUpperCase(); } catch { return code; } };
+  const all = new Map();
+  for (const s of await findSubtitles(req)) {
+    if (!/^https?:/.test(s.url || '') || !s.lang) continue;
+    const n = name(s.lang);
+    if (!all.has(n)) all.set(n, []);
+    if (all.get(n).length < 12 && !all.get(n).includes(s.url)) all.get(n).push(s.url);
+  }
+  const mine = name(pref('subLang', 'eng'));
+  const list = [...all].map(([name, urls]) => ({ name, urls })).sort((a, b) => (b.name === mine) - (a.name === mine) || a.name.localeCompare(b.name));
+  await invoke('player_command', { args: ['script-message', 'ap-online', JSON.stringify(list)] });
 }
 
 // ---- cast ----
@@ -165,7 +200,7 @@ export async function castPicker(req, pos = 0) {
     class: 'item', onclick: async () => {
       closeModal();
       toast(`Casting to ${d.name}…`);
-      try { await invoke('cast_play', { device: d, url: req.url, headers: req.headers || {}, title: req.title, start: pos }); toast(`Playing on ${d.name}`); }
+      try { await invoke('cast_play', { device: d, url: req.url, audio: req.audio || [], headers: req.headers || {}, title: req.title, start: pos }); toast(`Playing on ${d.name}`); }
       catch (e) { toast(`Could not cast: ${e}`); }
     },
   }, h('div', { class: 'ico' }, d.kind === 'dlna' ? 'TV' : 'CC'), h('div', { class: 'grow' }, h('b', {}, d.name), h('small', {}, d.kind === 'dlna' ? 'DLNA' : 'Chromecast'))))));
@@ -173,7 +208,7 @@ export async function castPicker(req, pos = 0) {
 
 export async function download(req) {
   try {
-    await invoke('download_start', { title: req.title, episode: req.episode || '', image: req.image || '', url: req.url, headers: req.headers || {} });
+    await invoke('download_start', { title: req.title, episode: req.episode || '', image: req.image || '', url: req.url, audio: req.audio || [], headers: req.headers || {} });
     toast('Downloading: see Downloads');
   } catch (e) { toast(String(e)); }
 }
@@ -182,17 +217,20 @@ export async function download(req) {
 
 let playing = null;
 export function init(go) {
-  // the site window found a stream for a catalog title: add intro times, then play
+  loading.init();
+  // a stream was found for a catalog title: add intro times, then play
   listen('handoff', async req => {
+    const turn = loading.turn();
     let tmdb = '';
     const t = pref('titles', {})[req.id];
     if (t) tmdb = t.tmdb;
-    const s = await skips({ ...req, tmdb });
-    req.skips = s;
-    await invoke('play_stream', { req }).catch(e => toast(String(e)));
+    // the film does not wait for them: they were asked for when the title was opened
+    req.skips = await Promise.race([skips({ ...req, tmdb }), new Promise(r => setTimeout(() => r([]), 1500))]);
+    if (turn !== loading.turn()) return;   // cancelled meanwhile
+    await invoke('play_stream', { req }).catch(e => { loading.hide(); toast(String(e)); });
   });
   listen('player', p => {
-    if (p.state === 'open') { playing = p; return; }
+    if (p.state === 'open') { playing = p; loading.done(); return; }
     playing = null;
     if (p.state === 'closed') {
       if (!p.started && p.req.iptv) toast('That channel did not start; it is hidden now (Settings → IPTV shows it again)');
@@ -220,8 +258,8 @@ export function init(go) {
   });
   listen('player-cast', ({ req, pos }) => castPicker(req, pos));
   listen('player-download', ({ req }) => download(req));
-  listen('player-subtitles', ({ req }) => subtitlePicker(req));
-  listen('error', e => toast(String(e)));
+  listen('player-subtitles', ({ req }) => onlineSubtitles(req));
+  listen('error', e => { loading.hide(); toast(String(e)); });
   // without AnantPlayer there is no race (src/race.rs): the site showed no video in time, so the next best one opens
   listen('site-failed', ({ site }) => {
     const c = chain;
@@ -235,11 +273,12 @@ export function init(go) {
   // no site could play it: the app says so, and the site's own page opens only when you ask for it
   listen('nothing-worked', ({ ctx, url, tried }) => {
     chain = null;
+    loading.hide();
     const t = pref('titles', {})[ctx.id];
     const ep = ctx.episode ? { season: ctx.season, episode: ctx.episode } : null;
     const again = async () => {
       const s = t && (sitesFor(t).find(x => x.key === ctx.key) || sitesFor(t)[0]);
-      await (s ? watchOn(t, s, ep) : invoke('open_site', { url, ctx })).catch(e => toast(String(e)));
+      await (s ? watchOn(t, s, ep) : openPage(url, ctx)).catch(e => toast(String(e)));
     };
     modal(`${ctx.title} did not start`, h('p', { class: 'muted' }, tried > 1 ? `None of ${tried} sites could play this right now.` : `${ctx.site} could not play this right now.`), [
       { label: `Open ${ctx.site}`, onclick: () => invoke('open_own', { url, ctx }).catch(e => toast(String(e))) },
@@ -255,7 +294,7 @@ export function init(go) {
     toast(`Trying ${next.name}`);
     watchOn(c.t, next, c.ep, true).catch(e => toast(String(e)));
   });
-  listen('site-closed', () => { chain = null; });
+  listen('site-closed', () => { chain = null; loading.hide(); });
   listen('site-stats', () => loadScores());
 }
 

@@ -85,14 +85,74 @@ jobs:
           if (($desk.BaseName -join ', ') -ne "Let's Play") { throw 'The desktop shortcut is wrong' }
           if (Test-Path "$dir\Uninstall AnantPlay.lnk") { throw 'The old uninstall shortcut is still there' }
           if (-not (Test-Path "$dir\LetsPlay.exe") -or (Test-Path "$dir\anantplay.exe")) { throw 'The program is not in the folder AnantPlay was in' }
+      # the installed app opens a title on made-up sites: no site's window may ever be seen, and the player must open
+      - name: Loading a title shows no site
+        shell: pwsh
+        timeout-minutes: 7
+        run: |
+          npm i --no-save --prefix "$env:RUNNER_TEMP\pw" playwright-core@1.56.1
+          $env:NODE_PATH = "$env:RUNNER_TEMP\pw\node_modules"
+          # the app's own page is driven over its debugging port; WebView2 reads this policy also in an elevated process
+          New-Item 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' -Force | New-ItemProperty -Name 'LetsPlay.exe' -Value '--remote-debugging-port=9333' -Force | Out-Null
+          $ffmpeg = (Get-ChildItem 'C:\Other_Files\Anant-play' -Recurse -Filter ffmpeg.exe | Select-Object -First 1).FullName
+          node desktop/tests/windows-loading.js 'C:\Other_Files\Anant-play\LetsPlay.exe' $ffmpeg "$env:RUNNER_TEMP\loading"
+          $failed = $LASTEXITCODE
+          Get-ChildItem "$env:RUNNER_TEMP\loading\*.jpg" | ForEach-Object { "PICTURE $($_.BaseName) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)))" }
+          exit $failed
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: loading-pictures
+          path: ${{ runner.temp }}/loading
+          if-no-files-found: ignore
       # archive: false uploads the file as is, so the download is the .msi, not a zip (upload-artifact v7+)
       - uses: actions/upload-artifact@v7
         with:
           path: ${{ steps.msi.outputs.path }}
           archive: false
+      # the installed app finds, downloads and installs an update (this same installer, made into version 99)
+      - name: The app updates itself
+        shell: pwsh
+        timeout-minutes: 6
+        env: { MSI: '${{ steps.msi.outputs.path }}' }
+        run: |
+          npm i --no-save --prefix "$env:RUNNER_TEMP\pw" playwright-core@1.56.1
+          $env:NODE_PATH = "$env:RUNNER_TEMP\pw\node_modules"
+          # the app's own page is driven over its debugging port; WebView2 reads this policy also in an elevated process
+          New-Item 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' -Force | New-ItemProperty -Name 'LetsPlay.exe' -Value '--remote-debugging-port=9333' -Force | Out-Null
+          # Windows takes an installer as an update only when its version, product code and package code are new
+          $next = "$env:RUNNER_TEMP\next.msi"
+          Copy-Item $env:MSI $next
+          $wi = New-Object -ComObject WindowsInstaller.Installer
+          function Call($o, $how, $name, $with) { $o.GetType().InvokeMember($name, $how, $null, $o, $with) }
+          $db = Call $wi InvokeMethod OpenDatabase @($next, 1)
+          foreach ($sql in "UPDATE Property SET Value = '99.0.0' WHERE Property = 'ProductVersion'", "UPDATE Property SET Value = '{$([guid]::NewGuid().ToString().ToUpper())}' WHERE Property = 'ProductCode'") {
+            $view = Call $db InvokeMethod OpenView @($sql)
+            Call $view InvokeMethod Execute $null
+            Call $view InvokeMethod Close $null
+          }
+          $info = Call $db GetProperty SummaryInformation @(1)
+          Call $info SetProperty Property @(9, "{$([guid]::NewGuid().ToString().ToUpper())}")
+          Call $info InvokeMethod Persist $null
+          Call $db InvokeMethod Commit $null
+          foreach ($o in $view, $info, $db, $wi) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($o) }
+          node desktop/tests/windows-update.js 'C:\Other_Files\Anant-play\LetsPlay.exe' $next
+          if ($LASTEXITCODE) { exit 1 }
+          $now = Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -eq "Let's Play"
+          Write-Output "::notice::installed after the update: $($now.DisplayVersion -join ', ')"
+          if (($now.DisplayVersion -join ', ') -ne '99.0.0') { throw 'The update did not replace the version before it' }
+      # "## Windows 0.5.0" in CHANGELOG.md becomes the release's text, which the app shows before it updates
+      - name: Release notes
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        shell: bash
+        run: |
+          v="${GITHUB_REF_NAME#desktop-v}"
+          tr -d '\r' < CHANGELOG.md | awk -v v="$v" '/^## /{p = ($2 == "Windows" && $3 == v); next} p' > notes.md
+          grep -q '[^[:space:]]' notes.md || echo "Let's Play for Windows $v" > notes.md
       - name: Release
         if: startsWith(github.ref, 'refs/tags/desktop-v')
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ steps.msi.outputs.path }}
+          body_path: notes.md
           make_latest: 'false'   # "Latest" stays on the Android release: releases/latest/download/LetsPlay-*.apk point there

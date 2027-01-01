@@ -27,6 +27,7 @@ desktop/
     adblock.rs   host blocklist                   (AdBlock.java)
   app/         the Tauri app
     src/browser.rs   site window, WebView2 hook, hand-off to the player   (WebActivity.java)
+    src/race.rs      sites tried for a title, out of sight               (Race.java, Resolver.java)
     src/player.rs    mpv process + IPC, history, skip intro, buttons    (PlayerActivity.java)
     src/sources.rs   downloads/caches sources, sites, IPTV               (Sources/Sites/Iptv)
     src/downloads.rs ffmpeg downloads                                   (Downloads.java)
@@ -62,9 +63,11 @@ the `LetsPlay_x.y.z_x64_en-US.msi` installer as the run's artifact (the .msi its
   sites, mirrors (right-click a site). Ads, pop-ups and redirects are blocked (HaGeZi lists, weekly).
 - **Stream detection:** every request of the page and its iframes goes through `Sniffer` (HLS before DASH, newest master
   playlist, whole-movie MP4s over 100 MB, subtitles, promo clips ignored, the old episode ignored after a switch). After
-  700 ms the stream goes to LetsPlayer with the page's Referer/Origin/User-Agent; the page is minimised and muted.
-  A title opened from the app has a cover over its page (`cover.js`) until a stream plays; `page.js` reports a page that
-  says it cannot play, and when no site worked the app offers Try again or the site's own page.
+  700 ms the stream goes to LetsPlayer with the page's Referer/Origin/User-Agent.
+- **Opening a title:** the app shows its own loading screen (`ui/js/loading.js`) with the sites being tried, Next site and
+  Cancel. The sites work out of sight (`race.rs`, `finder.rs`): up to three at once, in windows Windows does not draw, and
+  the first stream that passes the test plays. `page.js` reports a page that says it cannot play. When no site had it, the
+  app offers Try again or the site's own page. A site's window opens only for browsing a site, or when you ask for it.
   LetsPlayer off in Settings: the page plays it, and the ▶ LetsPlayer button (or P) on the page hands it over.
 - **Player:** resume where you stopped, intro/recap/credits skip (TheIntroDB, AniSkip; press S or automatic), quality,
   audio and subtitle tracks, subtitle search, speed, previous/next episode (catalog titles: the next episode's page on the
@@ -102,11 +105,21 @@ exploration = 0.15 × √(ln(N + 1) / (n + 1))      UCB1: rarely tried sites sti
 Results halve in weight every 14 days, so the order follows how sites behave now. The title page adds a small
 bonus for sites that open the title directly, that you pick often, and that have no human check.
 
+## Updates
+
+The app asks GitHub for a newer `desktop-v*` release at start and every 6 hours (`app/src/update.rs`, `core/src/update.rs`).
+The button in the title bar opens the notes; Download saves the MSI in `%LOCALAPPDATA%\AnantPlay\update` and checks it
+against the SHA-256 GitHub gives for it; Install and restart closes the app, runs `msiexec /passive` (Windows asks for
+an administrator) and opens the app again. The installer's log is `install.log` there. A debug build does not look by itself.
+
+To release: raise the version (`Cargo.toml`, `Cargo.lock`, `app/tauri.conf.json`), name the section in `CHANGELOG.md`
+`## Windows X.Y.Z`, and push the tag `desktop-vX.Y.Z`. `tests/windows-update.js` runs a whole update in the Windows build.
+
 ## Not the same as on Android (yet)
 
 - English only (the Android app has 7 languages).
 - The page's own server / quality / episode menus are not turned into player buttons (Android's `frame.js`);
   **Servers** returns to the page instead, where you pick and the new stream is handed over again.
 - No TV-remote focus navigation (`spatnav.js`): this is a mouse-and-keyboard app. Keyboard: Esc/Alt+← back, Ctrl+F search.
-- No AIOMetadata, Trakt (no client id in the Android app either), or self-update; releases come from GitHub Actions.
+- No AIOMetadata or Trakt (no client id in the Android app either).
 - Not yet run on a real Windows machine at the time of the first PR: the WebView2 hook, mpv IPC and cast need testing there.

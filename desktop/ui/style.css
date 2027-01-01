@@ -47,6 +47,8 @@ body.scrolled #titlebar::before { opacity: 1; }
 #titlebar button:focus-visible { outline-offset: -3px; }
 .tb-title { flex: 1; height: 100%; display: flex; align-items: center; padding-left: 8px; font-size: 13px; font-weight: 600; text-shadow: 0 0 8px #0008; }
 .tb-title b { color: var(--accent); font-weight: 600; }
+#tb-update { height: 26px; margin-right: 10px; padding: 0 13px; border: 0; border-radius: 13px; background: #ffffff24; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; transition: background .12s; }
+#tb-update:hover { background: #ffffff3d; }
 .tb-buttons { display: flex; height: 100%; }
 .tb-buttons button { width: 46px; height: 100%; border: 0; background: transparent; font: 10px "Segoe Fluent Icons", "Segoe MDL2 Assets"; cursor: default; transition: background .1s; }
 .tb-buttons button:hover { background: #ffffff1f; }
@@ -319,6 +321,10 @@ input.text:focus, select.text:focus { outline: 2px solid #fff; outline-offset: 0
 #modal h3 { margin: 0; font-size: 20px; min-width: 0; }
 #modal .body { overflow-y: auto; padding: 2px 26px; min-height: 0; }
 #modal .body p { margin: 0 0 6px; color: #d3d3da; }
+#modal .notes h4 { margin: 14px 0 4px; font-size: 14px; }
+#modal .notes ul { margin: 0; padding-left: 18px; color: #d3d3da; }
+#modal .notes li { margin: 4px 0; }
+#modal .body .wrong { color: #ff8a9e; }
 #modal .list { margin: 0 -12px; }
 #modal .actions { display: flex; gap: 10px; justify-content: flex-end; padding: 18px 26px 22px; }
 #modal label { display: block; margin: 12px 0 5px; color: var(--muted); font-size: 13px; }
@@ -333,3 +339,15 @@ input.text:focus, select.text:focus { outline: 2px solid #fff; outline-offset: 0
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
 @media (max-width: 1080px) { .settings-page { grid-template-columns: 140px minmax(0, 1fr); gap: 28px; } .title-page { gap: 26px; } .title-page .poster-big { flex-basis: 180px; } }
+
+/* the loading screen (js/loading.js): over everything but the title bar */
+#loading { position: fixed; inset: 0; z-index: 35; background: #0b0b0e; display: grid; place-items: center; outline: none; overflow: hidden; }
+#loading .pic { position: absolute; inset: -40px; background-size: cover; background-position: center 25%; filter: blur(28px); opacity: .28; }
+#loading .in { position: relative; width: min(560px, 88vw); text-align: center; }
+#loading .spinner { margin: 0 auto 26px; }
+#loading h2 { margin: 0 0 4px; font-size: 26px; justify-content: center; }
+#loading .ep-name { margin: 0; }
+#loading .tried { min-height: 84px; margin-top: 22px; }
+#loading .tried p { margin: 0 0 6px; }
+#loading .out { min-height: 20px; margin: 6px 0 20px; font-size: 13px; }
+#loading .actions { display: flex; gap: 10px; justify-content: center; }

@@ -10,10 +10,11 @@ import java.util.Map;
  * (the same algorithm as the Windows app, desktop/core/src/ranking.rs). Plain Java, no Android: test/SiteRankTest.java runs it.
  *
  * <pre>
- * score       = reliability × speed × penalty + exploration
+ * score       = reliability × speed × penalty × languages + exploration
  * reliability = (ok + 1) / (ok + fail + 2)        Laplace-smoothed success rate: a new site starts at 0.5
  * speed       = 0.6 + 0.4 × e^(−avgMs / 15000)    a site that plays in 3 s beats one that takes 30 s
  * penalty     = 0.6 ^ failsInARow × (0.5 if it failed in the last 30 min)
+ * languages   = 1 + 0.6 × how often its films had more than one audio language
  * exploration = 0.15 × √(ln(N + 1) / (n + 1))      UCB1: sites with few tries still get tried now and then
  * </pre>
  *
@@ -23,18 +24,21 @@ import java.util.Map;
 final class SiteRank {
     static final double HALF_LIFE_SECS = 14 * 86400.0;
     static final long COOLDOWN_SECS = 30 * 60;
+    /** What several audio languages are worth: such a site goes before a faster one with the original only, not before one that works far more often. */
+    static final double MULTI = 0.6;
 
     /** WORKED: a stream really played (Race.PROVEN_MS). ABANDONED: half a failure. OUTRUN: another site was faster; only its time counts. */
     enum Outcome { WORKED, FAILED, ABANDONED, OUTRUN }
 
     static final class Stats {
         double ok, fail, avgMs;
+        double multi = -1;     // how often its films could be heard in several languages, 0..1; -1 before the first film
         int failsInARow;
         long last, lastFail;   // unix seconds, 0 = never
 
         Stats copy() {
             Stats c = new Stats();
-            c.ok = ok; c.fail = fail; c.avgMs = avgMs; c.failsInARow = failsInARow; c.last = last; c.lastFail = lastFail;
+            c.ok = ok; c.fail = fail; c.avgMs = avgMs; c.multi = multi; c.failsInARow = failsInARow; c.last = last; c.lastFail = lastFail;
             return c;
         }
 
@@ -70,6 +74,24 @@ final class SiteRank {
         s.last = now;
     }
 
+    /** A film of the site has sound in this many languages. */
+    void speaks(String site, int languages) {
+        if (site == null || site.isEmpty()) return;
+        Stats s = sites.get(site);
+        if (s == null) sites.put(site, s = new Stats());
+        double now = languages > 1 ? 1 : 0;
+        s.multi = s.multi < 0 ? now : 0.7 * s.multi + 0.3 * now;   // one film in its original language only does not undo what the others showed
+    }
+
+    /** Whether its films mostly come with several audio languages; `listed` (what its list says of it) while that is not known. */
+    boolean multi(String site, boolean listed) { Stats s = sites.get(site); return s == null || s.multi < 0 ? listed : s.multi >= 0.5; }
+
+    /** The score, with what the site's list says of its languages while none of its films was seen. */
+    double score(String site, boolean listed, long now) {
+        Stats s = sites.get(site);
+        return score(site, now) * (listed && (s == null || s.multi < 0) ? 1.4 : 1);
+    }
+
     double score(String site, long now) {
         double total = 0;
         for (Stats x : sites.values()) { Stats d = x.copy(); d.decay(now); total += d.tries(); }
@@ -81,7 +103,7 @@ final class SiteRank {
         double speed = s.ok > 0 ? 0.6 + 0.4 * Math.exp(-s.avgMs / 15000) : 0.8;
         double penalty = Math.pow(0.6, Math.min(s.failsInARow, 6));
         if (s.lastFail > 0 && now - s.lastFail < COOLDOWN_SECS) penalty *= 0.5;
-        return reliability * speed * penalty + explore(total, s.tries());
+        return reliability * speed * penalty * (1 + MULTI * Math.max(0, s.multi)) + explore(total, s.tries());
     }
 
     /** How long this site usually takes to a stream, 0 when not known. */
@@ -118,7 +140,7 @@ final class SiteRank {
         for (Map.Entry<String, Stats> e : sites.entrySet()) {
             Stats s = e.getValue();
             b.append(e.getKey().replace('\t', ' ').replace('\n', ' ')).append('\t').append(s.ok).append('\t').append(s.fail).append('\t')
-                .append(s.avgMs).append('\t').append(s.failsInARow).append('\t').append(s.last).append('\t').append(s.lastFail).append('\n');
+                .append(s.avgMs).append('\t').append(s.failsInARow).append('\t').append(s.last).append('\t').append(s.lastFail).append('\t').append(s.multi).append('\n');
         }
         return b.toString();
     }
@@ -133,6 +155,7 @@ final class SiteRank {
                 Stats s = new Stats();
                 s.ok = Double.parseDouble(p[1]); s.fail = Double.parseDouble(p[2]); s.avgMs = Double.parseDouble(p[3]);
                 s.failsInARow = Integer.parseInt(p[4]); s.last = Long.parseLong(p[5]); s.lastFail = Long.parseLong(p[6]);
+                if (p.length > 7) s.multi = Double.parseDouble(p[7]);
                 r.sites.put(p[0], s);
             } catch (NumberFormatException ignored) { }
         }

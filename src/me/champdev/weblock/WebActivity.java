@@ -1430,6 +1430,13 @@ public class WebActivity extends Activity {
         App.prefs.edit().putString("siteStats", r.toText()).apply();
     }
 
+    /** A film of this site has sound in this many languages. */
+    static synchronized void siteSpeaks(String key, int languages) {
+        SiteRank r = siteRanks();
+        r.speaks(key, languages);
+        App.prefs.edit().putString("siteStats", r.toText()).apply();
+    }
+
     static synchronized SiteRank siteRanks() {
         return SiteRank.fromText(App.prefs.getString("siteStats", ""));
     }

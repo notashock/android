@@ -14,7 +14,7 @@
     if (r.width < w || r.height < h || r.bottom < 0 || r.top > innerHeight * 1.5) return false;
     const x = r.left + r.width / 2, y = r.top + r.height / 2;
     if (y > innerHeight) return true;
-    const t = document.elementsFromPoint(x, y).find(i => i.id !== '__apcover');   // not the app's own cover (cover.js)
+    const t = document.elementFromPoint(x, y);
     return !t || e.contains(t) || t.contains(e);
   };
   const biggest = list => list.sort((a, b) => area(b) - area(a))[0];

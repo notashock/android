@@ -23,6 +23,10 @@ final class Sites {
     static final class Site {
         String name, url, tags = "", group = "";   // group = the section of its list it came from
         List<String> tagList = new ArrayList<>();
+
+        /** Its list says that its films come in several audio languages. */
+        boolean multiAudio() { for (String t : tagList) if (t.matches("(?i).*(dual|multi)[ -]?(audio|lang).*")) return true; return false; }
+
         final List<String> mirrors = new ArrayList<>();
         boolean pick, index, adult;
         private String key;

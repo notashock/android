@@ -29,12 +29,6 @@ pub struct SiteContext {
     /// The page plays it itself: AnantPlayer could not, so it does not take this page's stream again.
     #[serde(skip_deserializing)]
     pub own_player: bool,
-    /// The page itself was asked for: it is shown, without the app's cover (cover.js).
-    #[serde(skip)]
-    pub uncovered: bool,
-    /// What the cover says.
-    #[serde(skip)]
-    pub line: String,
     /// The page's own title, updated as it navigates.
     #[serde(skip_deserializing)]
     pub page_title: String,
@@ -60,12 +54,13 @@ pub struct AppState {
     pub player: Mutex<Option<crate::player::PlayerSession>>,
     pub downloads: Mutex<Vec<crate::downloads::Download>>,
     pub warp_child: Mutex<Option<tokio::process::Child>>,
+    pub update: Mutex<crate::update::Update>,
     /// Self-learning site order, and the site attempt in progress.
     pub ranker: Mutex<anant_core::ranking::Ranker>,
     pub attempt: Mutex<crate::ranking::Attempt>,
-    /// The other sites for the title being opened, and the one being looked at out of sight.
+    /// The other sites for the title being opened, and the pages being looked at out of sight.
     pub race: Mutex<crate::race::Race>,
-    pub finder: Mutex<Option<crate::finder::Page>>,
+    pub finder: Mutex<Vec<crate::finder::Page>>,
 }
 
 impl AppState {
@@ -82,10 +77,11 @@ impl AppState {
             player: Mutex::new(None),
             downloads: Mutex::new(Vec::new()),
             warp_child: Mutex::new(None),
+            update: Mutex::new(Default::default()),
             ranker: Mutex::new(Default::default()),
             attempt: Mutex::new(Default::default()),
             race: Mutex::new(Default::default()),
-            finder: Mutex::new(None),
+            finder: Mutex::new(Vec::new()),
         }
     }
 

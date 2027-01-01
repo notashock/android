@@ -1,12 +1,13 @@
-//! Finds a title's stream on a site without showing the site: the other runners of the race (`race.rs`), and the
+//! Finds a title's stream on a site without showing the site: for the race (`race.rs`), and as the
 //! player's way to a fresh address or another site when a film stops (`player.rs`). Port of `Resolver.java`.
 //!
-//! The page loads in a muted window placed outside the screen. Not a hidden one: WebView2 tells a page in a hidden
+//! The page loads in a muted window that Windows does not draw (`browser::open_unseen`). Not a hidden one: WebView2 tells a page in a hidden
 //! window that nobody looks at it, and such a page does not start its video. The app presses Play there like the site
 //! window does, tests the first stream that shows up, and closes the window again.
 
 use crate::browser;
 use crate::player::Sub;
+use crate::race::Stage;
 use crate::state::{AppState, SiteContext};
 use anant_core::engine::{limit, more, Verdict, TROUBLE};
 use anant_core::sniffer::{Hit, Sniffer, HANDOFF_DELAY_MS};
@@ -40,7 +41,7 @@ pub struct Found {
     pub at: Instant,
 }
 
-/// The page being looked at; there is one at most.
+/// A page being looked at.
 pub struct Page {
     id: u64,
     pub ctx: SiteContext,
@@ -75,9 +76,13 @@ pub fn label(id: u64) -> String {
     format!("finder-{id}")
 }
 
+pub fn is(label: &str) -> bool {
+    label.starts_with("finder-")
+}
+
 /// The page with this id, if it is still the one being looked at.
 pub fn with<T>(state: &AppState, id: u64, f: impl FnOnce(&mut Page) -> T) -> Option<T> {
-    state.finder.lock().as_mut().filter(|p| p.id == id).map(f)
+    state.finder.lock().iter_mut().find(|p| p.id == id).map(f)
 }
 
 impl Page {
@@ -91,13 +96,7 @@ struct Close(AppHandle, u64);
 impl Drop for Close {
     fn drop(&mut self) {
         let (app, id) = (self.0.clone(), self.1);
-        {
-            let state = app.state::<AppState>();
-            let mut page = state.finder.lock();
-            if page.as_ref().is_some_and(|p| p.id == id) {
-                *page = None;
-            }
-        }
+        app.state::<AppState>().finder.lock().retain(|p| p.id != id);
         // on another thread: a window closed from its own event handler hangs WebView2
         tauri::async_runtime::spawn(async move {
             if let Some(w) = app.get_webview_window(&label(id)) {
@@ -118,12 +117,13 @@ pub async fn search(app: &AppHandle, entry: &Entry, want: Option<Want>) -> Resul
     let usual = app.state::<AppState>().ranker.lock().usual_ms(&entry.ctx.key);
     let limit = limit(usual, !entry.ctx.search.is_empty()) + if want.is_some() { ASK } else { Duration::ZERO };
     let testing = AtomicBool::new(false);
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
     let r = {
-        let mut search = std::pin::pin!(look(app, entry, &testing, want));
+        let mut search = std::pin::pin!(look(app, id, entry, &testing, want));
         let mut r = tokio::time::timeout(limit, &mut search).await;
         // slow to load is not dead
         while r.is_err() && !testing.load(Ordering::Relaxed) {
-            let loaded = app.state::<AppState>().finder.lock().as_ref().and_then(|p| p.loaded);
+            let loaded = with(&app.state::<AppState>(), id, |p| p.loaded).flatten();
             let Some(extra) = more(started.elapsed(), loaded.map(|t| t.elapsed())) else { break };
             r = tokio::time::timeout(extra, &mut search).await;
         }
@@ -139,24 +139,25 @@ pub async fn search(app: &AppHandle, entry: &Entry, want: Option<Want>) -> Resul
     r
 }
 
-async fn look(app: &AppHandle, entry: &Entry, testing: &AtomicBool, want: Option<Want>) -> Result<Found, String> {
+async fn look(app: &AppHandle, id: u64, entry: &Entry, testing: &AtomicBool, want: Option<Want>) -> Result<Found, String> {
     let state = app.state::<AppState>();
     let started = Instant::now();
-    let id = NEXT.fetch_add(1, Ordering::Relaxed);
     let (tell, mut events) = mpsc::unbounded_channel();
     let mut ctx = entry.ctx.clone();
     ctx.page_url = entry.url.clone();
-    *state.finder.lock() = Some(Page { id, ctx, sniffer: Sniffer::new(), loads: 0, loaded: None, tell });
+    state.finder.lock().push(Page { id, ctx, sniffer: Sniffer::new(), loads: 0, loaded: None, tell });
     let _close = Close(app.clone(), id);
     browser::open_unseen(app, id, &entry.url)?;
     let (mut asked, mut pressed) = (false, false);
     let mut trouble: Option<Instant> = None;
+    let mut why = "the page says it cannot play";
+    let stage = |s| crate::race::stage(app, &entry.ctx.key, s);
     loop {
         let next = if asked {
             tokio::time::timeout(if pressed { PRESSED } else { ASK }, events.recv()).await.map_err(|_| "not in that language".to_string())?
         } else if let Some(since) = trouble {
             // some pages go on to another server by themselves
-            tokio::time::timeout(TROUBLE.saturating_sub(since.elapsed()), events.recv()).await.map_err(|_| "the page says it cannot play".to_string())?
+            tokio::time::timeout(TROUBLE.saturating_sub(since.elapsed()), events.recv()).await.map_err(|_| why.to_string())?
         } else {
             events.recv().await
         };
@@ -176,22 +177,34 @@ async fn look(app: &AppHandle, entry: &Entry, testing: &AtomicBool, want: Option
         match event {
             Event::Trouble => {
                 trouble.get_or_insert_with(Instant::now);
+                stage(Stage::Trouble);
             }
             Event::Loaded => {
                 trouble = None; // it went on to another page
                 let title = with(&state, id, |p| p.ctx.page_title.clone()).unwrap_or_default();
                 if browser::asks_for_a_person(&title) {
-                    return Err("asks for a person".into());
+                    // such a check often passes by itself; the app does not touch it, and no other site waits for it
+                    why = "asks for a person";
+                    trouble = Some(Instant::now());
+                    stage(Stage::Check);
+                    continue;
                 }
+                stage(Stage::Waiting);
                 browser::press_play_soon(app, &label(id), &entry.ctx.search);
             }
             Event::Language { .. } => {}
             Event::Stream => {
                 testing.store(true, Ordering::Relaxed);
+                stage(Stage::Testing);
                 tokio::time::sleep(Duration::from_millis(HANDOFF_DELAY_MS)).await;
-                while let Some(hit) = with(&state, id, |p| p.sniffer.found()).flatten() {
-                    let t = crate::probe::test(&state, &hit.url, &hit.headers, hit.dash).await;
-                    if t.verdict != Verdict::Dead {
+                while let Some(mut hit) = with(&state, id, |p| p.sniffer.found()).flatten() {
+                    let asked_for = hit.url.clone();
+                    let t = crate::probe::whole(&state, &mut hit, || with(&state, id, |p| p.sniffer.others(&asked_for)).unwrap_or_default()).await;
+                    let half = t.silent() || t.sound_only();
+                    if half {
+                        log::info!("{}: a film without {}", entry.ctx.site, if t.silent() { "sound" } else { "a picture" });
+                    }
+                    if t.verdict != Verdict::Dead && !half {
                         if let Some(w) = &want {
                             // a stream that says nothing of itself is not taken for the wanted one
                             let speaks = if t.langs.is_empty() { w.trusted || pressed } else { t.langs.contains(&w.code) };
@@ -207,9 +220,10 @@ async fn look(app: &AppHandle, entry: &Entry, testing: &AtomicBool, want: Option
                             .ok_or_else(|| "closed".into());
                     }
                     // the page may try another server by itself
-                    with(&state, id, |p| p.sniffer.drop_stream(&hit.url));
+                    with(&state, id, |p| p.sniffer.drop_stream(&asked_for));
                 }
                 testing.store(false, Ordering::Relaxed);
+                stage(Stage::Waiting);
             }
         }
     }

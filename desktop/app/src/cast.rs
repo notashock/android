@@ -187,6 +187,15 @@ pub fn rewrite_playlist(text: &str, playlist_url: &str, relay_base: &str, header
         .join("\n")
 }
 
+/// A relayed address that begins with this is the playlist itself.
+const JOIN: &str = "join:";
+
+async fn answer_playlist(sock: &mut tokio::net::TcpStream, body: &str) {
+    let head = format!("HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n", body.len());
+    let _ = sock.write_all(head.as_bytes()).await;
+    let _ = sock.write_all(body.as_bytes()).await;
+}
+
 async fn relay_conn(app: AppHandle, mut sock: tokio::net::TcpStream, base: String) {
     let mut buf = vec![0u8; 8192];
     let Ok(n) = sock.read(&mut buf).await else { return };
@@ -198,6 +207,9 @@ async fn relay_conn(app: AppHandle, mut sock: tokio::net::TcpStream, base: Strin
     let q: BTreeMap<String, String> = u.query_pairs().into_owned().collect();
     let target = unb64(q.get("u").map(String::as_str).unwrap_or(""));
     let hraw = q.get("h").cloned().unwrap_or_default();
+    if let Some(text) = target.strip_prefix(JOIN) {
+        return answer_playlist(&mut sock, &rewrite_playlist(text, "", &base, &hraw)).await;
+    }
     let headers: BTreeMap<String, String> = serde_json::from_str(&unb64(&hraw)).unwrap_or_default();
     let state = app.state::<AppState>();
     let mut rb = state.http().get(&target);
@@ -216,11 +228,7 @@ async fn relay_conn(app: AppHandle, mut sock: tokio::net::TcpStream, base: Strin
     let is_playlist = ctype.contains("mpegurl") || anant_core::util::plain(&target).to_lowercase().ends_with(".m3u8");
     if is_playlist {
         let text = resp.text().await.unwrap_or_default();
-        let body = rewrite_playlist(&text, &target, &base, &hraw);
-        let head = format!("HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n", body.len());
-        let _ = sock.write_all(head.as_bytes()).await;
-        let _ = sock.write_all(body.as_bytes()).await;
-        return;
+        return answer_playlist(&mut sock, &rewrite_playlist(&text, &target, &base, &hraw)).await;
     }
     let mut head = format!("HTTP/1.1 {} {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n", status.as_u16(), status.canonical_reason().unwrap_or(""));
     for h in ["content-type", "content-length", "content-range", "accept-ranges"] {
@@ -320,13 +328,16 @@ fn chromecast_play(address: String, url: String, title: String, hls: bool, start
 }
 
 #[tauri::command]
-pub async fn cast_play(app: AppHandle, device: Value, url: String, headers: BTreeMap<String, String>, title: String, start: f64) -> Result<(), String> {
+pub async fn cast_play(app: AppHandle, device: Value, url: String, audio: Option<Vec<String>>, headers: BTreeMap<String, String>, title: String, start: f64) -> Result<(), String> {
     let kind = device["kind"].as_str().unwrap_or("").to_string();
     let address = device["address"].as_str().unwrap_or("").to_string();
     let base = relay_base(&app).await?;
     let h = b64(&serde_json::to_string(&headers).unwrap_or_default());
-    let hls = anant_core::util::plain(&url).to_lowercase().ends_with(".m3u8");
-    let relayed = relay_url(&base, &url, &h);
+    let audio = audio.unwrap_or_default();
+    let hls = !audio.is_empty() || anant_core::util::plain(&url).to_lowercase().ends_with(".m3u8");
+    // the sound is a stream of its own: the TV gets one playlist that names both
+    let target = if audio.is_empty() { url } else { format!("{JOIN}{}", anant_core::engine::joined(&url, &audio)) };
+    let relayed = relay_url(&base, &target, &h);
     crate::player::stop(&app.state::<AppState>());
     if kind == "dlna" {
         dlna_play(&app.state::<AppState>(), &address, &relayed, &title, hls).await
@@ -362,6 +373,13 @@ mod tests {
         assert!(out.contains(&format!("URI=\"http://pc:9/p?u={}&h=h\"", b64("https://cdn/v/key.bin"))));
         assert!(out.contains(&format!("http://pc:9/p?u={}&h=h", b64("https://cdn/v/seg1.ts"))));
         assert!(out.contains(&b64("https://cdn/abs.ts")));
+    }
+
+    #[test]
+    fn picture_and_sound_apart() {
+        let out = rewrite_playlist(&anant_core::engine::joined("https://cdn/v.m3u8", &["https://cdn/a.m3u8".into()]), "", "http://pc:9", "h");
+        assert!(out.contains(&format!("URI=\"{}\"", relay_url("http://pc:9", "https://cdn/a.m3u8", "h"))));
+        assert!(out.ends_with(&relay_url("http://pc:9", "https://cdn/v.m3u8", "h")));
     }
 
     #[test]

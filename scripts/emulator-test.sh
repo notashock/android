@@ -91,6 +91,8 @@ else ok "no crash"; fi
 if [ $BAD = 1 ]; then
   echo "--- emulator"; tail -25 "$OUT/emulator.log" 2>/dev/null; adb devices
   echo "--- server"; tail -8 "$OUT/server.log"
+  echo "--- random events"; tail -25 "$OUT/monkey.log" | cut -c1-220
+  grep -E "ANR in|am_anr|am_crash|Reason:|has died" "$OUT/logcat.txt" | tail -15 | cut -c1-220
   echo "--- app"; tail -60 "$OUT/app.log" | cut -c1-220
 fi
 exit $BAD

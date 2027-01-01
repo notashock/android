@@ -24,10 +24,11 @@ parking_lot = "0.12"
 log = "0.4"
 dirs = "6"
 sha1_smol = "1"
+sha2 = "0.11"
 rust_cast = "0.21"
 mdns-sd = "0.13"
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_Com", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging"] }
 windows-core = "0.62"

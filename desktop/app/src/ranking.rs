@@ -1,7 +1,8 @@
 //! Site attempts and the self-learning site order (see `anant_core::ranking` for the score).
 //!
-//! Opening a catalog title on a site starts an *attempt*. It ends when the page brings a stream, when the time limit
-//! passes without one (failed: the race goes on without this site), or when the user leaves the page early (abandoned,
+//! With LetsPlayer off the site's page is the player, and opening a title there starts an *attempt*. (With it on, the
+//! sites are tried out of sight, and `race.rs` records how each did.) It ends when the page brings a stream, when the time limit
+//! passes without one (failed: `watch.js` opens the next site), or when the user leaves the page early (abandoned,
 //! half a failure). A stream alone is no success yet: that counts once it has really played for 30 s, in AnantPlayer
 //! (`player.rs`) or in the page ([`proved`]). Each result updates the site's stats, saved in `site-stats.json`.
 
@@ -52,6 +53,19 @@ pub fn record(app: &AppHandle, site: &str, outcome: Outcome) {
     };
     store::write_atomic(&file(&s), json.as_bytes());
     log::info!("site {site}: {outcome:?}");
+    let _ = app.emit("site-stats", ());
+}
+
+/// A film of `site` has sound in this many languages.
+pub fn speaks(app: &AppHandle, site: &str, languages: usize) {
+    let s = app.state::<AppState>();
+    let json = {
+        let mut r = s.ranker.lock();
+        r.speaks(site, languages);
+        r.to_json()
+    };
+    store::write_atomic(&file(&s), json.as_bytes());
+    log::info!("site {site}: {languages} audio language(s)");
     let _ = app.emit("site-stats", ());
 }
 
@@ -107,13 +121,7 @@ pub fn begin(app: &AppHandle, site: String, searching: bool) {
             a.site.clone()
         };
         record(&app, &site, Outcome::Failed);
-        if !crate::race::first_gone(&app) {
-            if crate::browser::covered(&s) {
-                crate::browser::nothing_worked(&app, None);
-            } else {
-                let _ = app.emit("site-failed", serde_json::json!({ "site": site }));
-            }
-        }
+        let _ = app.emit("site-failed", serde_json::json!({ "site": site }));
     });
 }
 
@@ -137,7 +145,6 @@ pub fn trouble(app: &AppHandle) {
 /// The user clicked or typed on the page: give the attempt more time (see [`AFTER_INPUT`]).
 pub fn interacted(app: &AppHandle) {
     let s = app.state::<AppState>();
-    crate::race::touched(&s);
     let mut a = s.attempt.lock();
     let (Some(start), false) = (a.started, a.done) else { return };
     let later = (Instant::now() + AFTER_INPUT).min(start + MAX_WAIT);
@@ -169,18 +176,6 @@ pub fn proved(app: &AppHandle) {
     if let Some((site, ms)) = ended {
         record(app, &site, Outcome::Worked(ms));
     }
-}
-
-/// Another site was faster: this one's time counts, its record stays as it is.
-pub fn outrun(app: &AppHandle) {
-    let site = {
-        let s = app.state::<AppState>();
-        let mut a = s.attempt.lock();
-        let (Some(t), false) = (a.started, a.done) else { return };
-        a.done = true;
-        (a.site.clone(), t.elapsed().as_millis() as u64)
-    };
-    record(app, &site.0, Outcome::Outrun(site.1));
 }
 
 /// The page was closed or replaced before the attempt ended.

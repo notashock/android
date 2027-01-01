@@ -40,6 +40,15 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("tl", "tgl fil", "tagalog|filipino"),
     ("vi", "vie", "vietnamese|tiếng việt"),
     ("th", "tha", "thai|ไทย"),
+    ("si", "sin", "sinhala"),
+    ("bg", "bul", "bulgarian"),
+    ("hr", "hrv", "croatian"),
+    ("sr", "srp", "serbian"),
+    ("sk", "slk slo", "slovak"),
+    ("sl", "slv", "slovenian"),
+    ("et", "est", "estonian"),
+    ("lv", "lav", "latvian"),
+    ("lt", "lit", "lithuanian"),
     ("ja", "jpn", "japanese|日本語"),
     ("ko", "kor", "korean|한국어"),
     ("zh", "zho chi cmn yue", "chinese|mandarin|cantonese|中文"),
@@ -58,6 +67,21 @@ pub fn code(tag: &str) -> String {
         _ if matches!(t.len(), 2 | 3) && t.bytes().all(|b| b.is_ascii_lowercase()) => t,
         _ => String::new(),
     }
+}
+
+/// The language's English name ("eng" and "en" are "English"); "" when it is not known.
+pub fn name(tag: &str) -> String {
+    let n = names(&code(tag)).first().copied().unwrap_or("");
+    n.chars().take(1).flat_map(char::to_uppercase).chain(n.chars().skip(1)).collect()
+}
+
+/// A track's language as two letters: its tag says it, or else its name.
+pub fn of_track(tag: &str, title: &str) -> Option<String> {
+    let c = code(tag);
+    if !c.is_empty() {
+        return Some(c);
+    }
+    TABLE.iter().find(|(c, ..)| named(title, c)).map(|(c, ..)| c.to_string())
 }
 
 /// How a site may write this language, lower-cased: its names, English and its own.
@@ -123,6 +147,8 @@ mod tests {
             assert_eq!(code(tag), want, "{tag}");
         }
         assert_eq!(tags("de"), ["de", "deu", "ger"]);
+        assert_eq!((name("eng").as_str(), name("pt-BR").as_str(), name("xx").as_str()), ("English", "Portuguese", ""));
+        assert_eq!((of_track("hin", ""), of_track("und", "Tamil 5.1"), of_track("", "Stereo")), (Some("hi".into()), Some("ta".into()), None));
     }
 
     #[test]

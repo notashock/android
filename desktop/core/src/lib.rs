@@ -13,4 +13,5 @@ pub mod ranking;
 pub mod sites;
 pub mod sniffer;
 pub mod sources;
+pub mod update;
 pub mod util;

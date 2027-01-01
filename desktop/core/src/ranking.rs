@@ -6,10 +6,11 @@
 //! run of failures in a row. The score is
 //!
 //! ```text
-//! score = reliability × speed × penalty + exploration
+//! score = reliability × speed × penalty × languages + exploration
 //! reliability = (ok + 1) / (ok + fail + 2)              Laplace-smoothed success rate: a new site starts at 0.5
 //! speed       = 0.6 + 0.4 × e^(−avg_ms / 15000)          a site that takes 3 s beats one that takes 30 s
 //! penalty     = 0.6 ^ fails_in_a_row × (0.5 if it failed in the last 30 min)
+//! languages   = 1 + 0.6 × how often its films had more than one audio language
 //! exploration = 0.15 × √(ln(N + 1) / (n + 1))            UCB1: sites with few tries get a chance now and then
 //! ```
 //!
@@ -26,6 +27,10 @@ pub const HALF_LIFE_SECS: f64 = 14.0 * 86_400.0;
 /// A failure this recent (30 min) halves the score: don't send the user straight back to a site that just failed.
 pub const COOLDOWN_SECS: u64 = 30 * 60;
 
+/// What several audio languages are worth: a site that has them goes before a faster one that has only the original,
+/// but not before one that works far more often.
+pub const MULTI: f64 = 0.6;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Outcome {
     /// A stream really played ([`crate::engine::PROVEN`]); the page took this many milliseconds to bring it.
@@ -39,6 +44,7 @@ pub enum Outcome {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
 pub struct SiteStats {
     pub ok: f64,
     pub fail: f64,
@@ -48,6 +54,8 @@ pub struct SiteStats {
     /// Unix seconds of the last result and of the last failure (0 = never).
     pub last: u64,
     pub last_fail: u64,
+    /// How often its films could be heard in several languages, 0..1; None before the first film.
+    pub multi: Option<f64>,
 }
 
 impl SiteStats {
@@ -83,6 +91,8 @@ pub struct Score {
     pub rate: Option<u32>,
     pub avg_ms: Option<u64>,
     pub tries: f64,
+    /// Its films mostly come with several audio languages; None when not known.
+    pub multi: Option<bool>,
 }
 
 impl Ranker {
@@ -119,6 +129,17 @@ impl Ranker {
         s.last = now;
     }
 
+    /// A film of the site has sound in this many languages.
+    pub fn speaks(&mut self, site: &str, languages: usize) {
+        if site.is_empty() {
+            return;
+        }
+        let s = self.sites.entry(site.to_string()).or_default();
+        let now = if languages > 1 { 1.0 } else { 0.0 };
+        // one film in its original language only does not undo what the others showed
+        s.multi = Some(s.multi.map_or(now, |m| 0.7 * m + 0.3 * now));
+    }
+
     /// How long this site usually takes to a stream, 0 when not known.
     pub fn usual_ms(&self, site: &str) -> f64 {
         self.sites.get(site).map_or(0.0, |s| s.avg_ms)
@@ -127,7 +148,7 @@ impl Ranker {
     pub fn score(&self, site: &str, now: u64) -> Score {
         let total: f64 = self.sites.values().map(|s| decayed(s, now).tries()).sum();
         let Some(raw) = self.sites.get(site) else {
-            return Score { score: 0.5 * 0.8 + explore(total, 0.0), rate: None, avg_ms: None, tries: 0.0 };
+            return Score { score: 0.5 * 0.8 + explore(total, 0.0), rate: None, avg_ms: None, tries: 0.0, multi: None };
         };
         let s = decayed(raw, now);
         let speed = if s.ok > 0.0 { 0.6 + 0.4 * (-s.avg_ms / 15_000.0).exp() } else { 0.8 };
@@ -136,10 +157,11 @@ impl Ranker {
             penalty *= 0.5;
         }
         Score {
-            score: s.reliability() * speed * penalty + explore(total, s.tries()),
+            score: s.reliability() * speed * penalty * (1.0 + MULTI * s.multi.unwrap_or(0.0)) + explore(total, s.tries()),
             rate: (s.tries() >= 0.5).then(|| (s.ok / s.tries() * 100.0).round() as u32),
             avg_ms: (s.ok > 0.0).then_some(s.avg_ms as u64),
             tries: s.tries(),
+            multi: s.multi.map(|m| m >= 0.5),
         }
     }
 
@@ -224,6 +246,25 @@ mod tests {
         }
         // a 50 % site loses to one never tried, thanks to the exploration bonus
         assert_eq!(r.rank(&["meh", "new"], T0 + 100), vec!["new", "meh"]);
+    }
+
+    #[test]
+    fn several_languages_go_first_when_the_site_works() {
+        let mut r = Ranker::default();
+        for i in 0..5 {
+            r.record("original", Outcome::Worked(3_000), T0 + i);
+            r.record("dual", Outcome::Worked(9_000), T0 + i);
+            r.record("broken", Outcome::Failed, T0 + i);
+        }
+        r.speaks("original", 1);
+        r.speaks("dual", 2);
+        r.speaks("broken", 3);
+        assert_eq!(r.rank(&["broken", "original", "dual"], T0 + DAY), vec!["dual", "original", "broken"]);
+        r.speaks("dual", 1); // one film with the original only
+        assert_eq!(r.score("dual", T0 + DAY).multi, Some(true));
+        // stats from before the languages were counted are kept
+        let old = Ranker::from_json(r#"{"sites":{"s":{"ok":2.0,"fail":0.0,"avg_ms":4000.0,"fails_in_a_row":0,"last":5,"last_fail":0}}}"#);
+        assert_eq!((old.sites["s"].ok, old.sites["s"].multi), (2.0, None));
     }
 
     #[test]

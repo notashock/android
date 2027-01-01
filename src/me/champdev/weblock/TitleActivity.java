@@ -620,10 +620,10 @@ public class TitleActivity extends Home {
             // each site's rank worked out once: the sort asks for it thousands of times, and on the screen's thread that took a second
             // and the sites you played the most titles on before all of that
             java.util.Map<Sites.Site, Integer> rank = new java.util.HashMap<>();
-            // and first of all how well each site worked lately (SiteRank: success rate, speed, recent failures; it learns as you watch)
+            // and first of all how well each site worked lately (SiteRank: success rate, speed, recent failures, several audio languages; it learns as you watch)
             SiteRank learned = WebActivity.siteRanks();
             long now = System.currentTimeMillis() / 1000;
-            for (Sites.Site s : row) rank.put(s, Sites.cloudflare(s.url) ? Integer.MAX_VALUE : -((int) Math.round(learned.score(s.key(), now) * 200) + Math.min(Sites.plays(s), 20) + (Sites.stable(s.url) ? 32 : 0) + support(s.url, kinds) * 2 + (s.tagList.contains("4K") ? 1 : 0)));
+            for (Sites.Site s : row) rank.put(s, Sites.cloudflare(s.url) ? Integer.MAX_VALUE : -((int) Math.round(learned.score(s.key(), s.multiAudio(), now) * 200) + Math.min(Sites.plays(s), 20) + (Sites.stable(s.url) ? 32 : 0) + support(s.url, kinds) * 2 + (s.tagList.contains("4K") ? 1 : 0)));
             row.sort(java.util.Comparator.comparingInt(rank::get));
         }
         List<Sites.Site> out = new ArrayList<>();

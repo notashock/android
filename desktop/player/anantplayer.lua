@@ -8,11 +8,14 @@
 --   ap-info <title> <line>     what plays, and the smaller line under it (episode, site)
 --   ap-skip <kind> <seconds>   offer to skip an intro; without arguments the offer goes
 --   ap-language <set> <looking> <from>   the audio language set, the one looked for, the site the film came from
+--   ap-subs <json>             the site's own subtitle files by name, and the subtitle language set
+--   ap-online <json>           the subtitles found online: [{name, urls}] with your language first
 --   ap-can <names>             the app's buttons that make sense for this video: "prev next servers download cast"
 -- and the buttons answer with `script-message anantplay <action>`.
 
 local mp = require 'mp'
 local assdraw = require 'mp.assdraw'
+local utils = require 'mp.utils'
 
 -- colours as ASS wants them: BBGGRR
 local ACCENT, TEXT, MUTED, DARK = '5C3BFF', 'F7F5F5', 'ABA1A1', '0E0B0B'
@@ -98,7 +101,13 @@ end
 
 local LANG = { en = 'English', eng = 'English', hi = 'Hindi', hin = 'Hindi', es = 'Spanish', spa = 'Spanish', fr = 'French', fre = 'French', fra = 'French', de = 'German', ger = 'German', deu = 'German',
 	pt = 'Portuguese', por = 'Portuguese', it = 'Italian', ita = 'Italian', ja = 'Japanese', jpn = 'Japanese', ko = 'Korean', kor = 'Korean', zh = 'Chinese', chi = 'Chinese', zho = 'Chinese',
-	ar = 'Arabic', ara = 'Arabic', ru = 'Russian', rus = 'Russian', ta = 'Tamil', tam = 'Tamil', te = 'Telugu', tel = 'Telugu', id = 'Indonesian', ind = 'Indonesian', tr = 'Turkish', tur = 'Turkish' }
+	ar = 'Arabic', ara = 'Arabic', ru = 'Russian', rus = 'Russian', ta = 'Tamil', tam = 'Tamil', te = 'Telugu', tel = 'Telugu', id = 'Indonesian', ind = 'Indonesian', tr = 'Turkish', tur = 'Turkish',
+	ml = 'Malayalam', mal = 'Malayalam', kn = 'Kannada', kan = 'Kannada', bn = 'Bengali', ben = 'Bengali', mr = 'Marathi', mar = 'Marathi', gu = 'Gujarati', guj = 'Gujarati', pa = 'Punjabi', pan = 'Punjabi',
+	ur = 'Urdu', urd = 'Urdu', nl = 'Dutch', nld = 'Dutch', dut = 'Dutch', pl = 'Polish', pol = 'Polish', uk = 'Ukrainian', ukr = 'Ukrainian', cs = 'Czech', ces = 'Czech', cze = 'Czech',
+	ro = 'Romanian', ron = 'Romanian', rum = 'Romanian', hu = 'Hungarian', hun = 'Hungarian', el = 'Greek', ell = 'Greek', gre = 'Greek', sv = 'Swedish', swe = 'Swedish', da = 'Danish', dan = 'Danish',
+	no = 'Norwegian', nor = 'Norwegian', nb = 'Norwegian', nob = 'Norwegian', fi = 'Finnish', fin = 'Finnish', he = 'Hebrew', heb = 'Hebrew', fa = 'Persian', fas = 'Persian', per = 'Persian',
+	ms = 'Malay', msa = 'Malay', may = 'Malay', vi = 'Vietnamese', vie = 'Vietnamese', th = 'Thai', tha = 'Thai', tl = 'Filipino', tgl = 'Filipino', fil = 'Filipino', si = 'Sinhala', sin = 'Sinhala',
+	bg = 'Bulgarian', bul = 'Bulgarian', hr = 'Croatian', hrv = 'Croatian', sr = 'Serbian', srp = 'Serbian', sk = 'Slovak', slk = 'Slovak', slo = 'Slovak', sl = 'Slovenian', slv = 'Slovenian' }
 
 local function track_rows(kind, property)
 	local out = {}
@@ -111,14 +120,6 @@ local function track_rows(kind, property)
 end
 
 local lists = {
-	subs = function()
-		local out = track_rows('sub', 'sid')
-		local on = false
-		for _, row in ipairs(out) do on = on or row[3] end
-		table.insert(out, 1, { 'Off', '', not on, function() mp.set_property('sid', 'no') end })
-		out[#out + 1] = { 'Find subtitles', 'T', false, app('subtitles') }
-		return out
-	end,
 	quality = function()
 		local list = tracks('video')
 		table.sort(list, function(a, b) return (a['demux-h'] or 0) == (b['demux-h'] or 0) and (a['hls-bitrate'] or 0) > (b['hls-bitrate'] or 0) or (a['demux-h'] or 0) > (b['demux-h'] or 0) end)
@@ -149,6 +150,160 @@ local lists = {
 		return out
 	end,
 }
+
+-- ---- subtitles: the film's own, the site's files, and those found online, with their size, place and timing ----
+
+-- choice: what you picked, kept when the film goes on from another site: {off}, {name} or {online, at}
+local subs = { files = {}, mine = nil, online = nil, looking = false, url = nil, choice = nil, asked = 0 }
+
+local function sub_name(t)
+	local label = t['external-filename'] and subs.files[t['external-filename']]
+	local lang = t.lang and t.lang ~= 'und' and (LANG[t.lang:lower():gsub('[-_].*', '')] or t.lang)
+	if label and label ~= '' then return label, 'From the site' end
+	if t.external then return lang or 'Subtitles', 'From the site' end
+	return lang or t.title, lang and t.title and t.title:lower() ~= lang:lower() and t.title ~= t.lang and t.title or ''
+end
+
+-- the film's and the site's subtitles; a second one of the same name gets a number
+local function own_subs()
+	local out, seen = {}, {}
+	for i, t in ipairs(tracks('sub')) do
+		if not (subs.url and t['external-filename'] == subs.url) then
+			local name, note = sub_name(t)
+			name = name or 'Subtitles ' .. i
+			local key = name .. note
+			seen[key] = (seen[key] or 0) + 1
+			out[#out + 1] = { id = t.id, name = seen[key] > 1 and name .. ' ' .. seen[key] or name, note = note, on = t.selected }
+		end
+	end
+	return out
+end
+
+local function drop_online()
+	for _, t in ipairs(mp.get_property_native('track-list') or {}) do
+		if t.type == 'sub' and subs.url and t['external-filename'] == subs.url then mp.commandv('sub-remove', t.id) end
+	end
+	subs.url = nil
+end
+
+-- a file found online; one that does not load makes way for the next of its language
+local function online(lang, at, tries)
+	subs.asked = subs.asked + 1
+	local asked, url = subs.asked, lang.urls[at]
+	subs.choice = { online = lang, at = at }
+	subs.loading = lang.name
+	mp.command_native_async({ 'sub-add', url, 'auto', lang.name }, function(ok)
+		local there
+		for _, t in ipairs(mp.get_property_native('track-list') or {}) do if t.type == 'sub' and t['external-filename'] == url then there = t.id end end
+		if asked ~= subs.asked then   -- something else was picked meanwhile
+			if there and url ~= subs.url then mp.commandv('sub-remove', there) end
+			return
+		end
+		subs.loading = nil
+		if ok and there then
+			if subs.url ~= url then drop_online() end
+			subs.url = url
+			mp.set_property_number('sid', there)
+			mp.set_property_bool('sub-visibility', true)
+		elseif tries > 1 and lang.urls[at + 1] then return online(lang, at + 1, tries - 1)
+		else
+			subs.choice = nil
+			say('These subtitles could not be loaded', 3)
+		end
+		redraw()
+	end)
+	redraw()
+end
+
+local function pick_sub(id, name)
+	subs.asked, subs.loading = subs.asked + 1, nil
+	subs.choice = id and { name = name } or { off = true }
+	if id then mp.set_property_number('sid', id) else mp.set_property('sid', 'no') end
+end
+
+-- a stream began: what you had picked, else your language. mpv alone takes the first file of the site, in any language
+local function start_subs()
+	local c, own = subs.choice, own_subs()
+	if c and c.off then return mp.set_property('sid', 'no') end
+	if c and c.online then
+		subs.url = nil   -- the file went with the stream before
+		return online(c.online, c.at, 1)
+	end
+	local want = c and c.name or subs.mine
+	if not want then return end
+	local site_file
+	for _, s in ipairs(own) do
+		if s.name:lower():find(want:lower(), 1, true) then return mp.set_property_number('sid', s.id) end
+		if s.on and s.note == 'From the site' and not s.name:find('^Subtitles') then site_file = true end
+	end
+	if site_file then mp.set_property('sid', 'no') end
+end
+
+local function look_online()
+	if subs.online or subs.looking or not state.can.subs then return end
+	subs.looking = true
+	app('subtitles')()
+	mp.add_timeout(20, function() if subs.looking then subs.looking, subs.online = false, {}; redraw() end end)
+end
+
+local function keep(name, value) mp.set_property_number(name, value); mp.commandv('script-message', 'anantplay', 'keep', name, tostring(value)) end
+
+-- one language found online: a click takes its best file, and once it is on the next one
+local function online_row(lang)
+	local c = subs.choice
+	local on = c and c.online and c.online.name == lang.name
+	local n = #lang.urls
+	local note = subs.loading == lang.name and 'Loading…' or on and n > 1 and c.at .. ' of ' .. n or n > 1 and n .. ' files' or ''
+	return { lang.name, note, on and not subs.loading, function() if not on then online(lang, 1, 3) end end, keep = true }
+end
+
+lists.subs = function()
+	local out, own = {}, own_subs()
+	local any = false
+	for _, t in ipairs(tracks('sub')) do any = any or t.selected end
+	out[1] = { 'Off', '', not any and not subs.loading, function() pick_sub() end }
+	for _, s in ipairs(own) do out[#out + 1] = { s.name, s.note, s.on, function() pick_sub(s.id, s.name) end } end
+	if state.can.subs then
+		out[#out + 1] = { 'Found online', head = true }
+		if not subs.online then out[#out + 1] = { 'Looking for subtitles…', muted = true }
+		elseif #subs.online == 0 then
+			out[#out + 1] = { 'None for this title', muted = true }
+			out[#out + 1] = { 'Look again', '', false, function() subs.online = nil; look_online() end, keep = true }
+		else
+			local c, shown = subs.choice and subs.choice.online and subs.choice, nil
+			for _, l in ipairs(subs.online) do if l.name == subs.mine then shown = l; out[#out + 1] = online_row(l) end end
+			if c and c.online ~= shown then out[#out + 1] = online_row(c.online) end
+			if c and not subs.loading and #c.online.urls > 1 then
+				out[#out + 1] = { 'Wrong text or timing? Try another', '', false, function() online(c.online, c.at % #c.online.urls + 1, 3) end, keep = true }
+			end
+			if #subs.online > 1 or not shown then out[#out + 1] = { shown and 'Other languages' or 'All languages', tostring(#subs.online), false, 'sublangs' } end
+		end
+	end
+	if any then
+		local size, place, delay = prop['sub-scale'] or 1, prop['sub-pos'] or 100, prop['sub-delay'] or 0
+		out[#out + 1] = { 'How they look', head = true }
+		out[#out + 1] = { 'Size', string.format('%d%%', size * 100 + 0.5), step = function(d) keep('sub-scale', math.max(0.5, math.min(2.5, size + d * 0.1))) end }
+		out[#out + 1] = { 'Height', place >= 100 and 'Bottom' or string.format('+%d', 100 - place), step = function(d) keep('sub-pos', math.max(50, math.min(100, place - d * 5))) end }
+		out[#out + 1] = { 'Timing', math.abs(delay) < 0.05 and 'In time' or string.format('%+.1f s', delay), step = function(d) mp.set_property_number('sub-delay', math.floor((delay + d * 0.1) * 10 + 0.5) / 10) end }
+	end
+	return out
+end
+lists.sublangs = function()
+	local out = {}
+	for _, l in ipairs(subs.online or {}) do out[#out + 1] = online_row(l); out[#out].back = true end
+	return out
+end
+
+mp.register_script_message('ap-subs', function(json)
+	local v = utils.parse_json(json or '') or {}
+	subs.files, subs.mine = v.files or {}, v.mine ~= '' and v.mine or nil
+	if subs.began then start_subs() end
+	redraw()
+end)
+mp.register_script_message('ap-online', function(json)
+	subs.online, subs.looking = utils.parse_json(json or '') or {}, false
+	redraw()
+end)
 
 -- ---- the audio language ----
 
@@ -209,8 +364,6 @@ end
 lists.settings = function()
 	return {
 		{ 'Picture size', '', false, 'shape' },
-		{ 'Subtitle size', string.format('%d%%', (prop['sub-scale'] or 1) * 100 + 0.5), false, 'subsize' },
-		{ 'Subtitle timing', string.format('%+.1f s', prop['sub-delay'] or 0), false, 'subdelay' },
 		{ 'Sound goes to', '', false, 'device' },
 		{ 'Take a picture', '', false, function() mp.command('screenshot') end },
 	}
@@ -272,19 +425,6 @@ lists.shape = function()
 	for i, v in ipairs(SHAPES) do out[i] = { v[1], '', zoom == 1 and shape == i, function() set_shape(i) end } end
 	return out
 end
-lists.subsize = function()
-	local out = {}
-	for _, v in ipairs({ 0.6, 0.8, 1, 1.25, 1.5, 2 }) do out[#out + 1] = { string.format('%d%%', v * 100), '', math.abs((prop['sub-scale'] or 1) - v) < 0.01, function() mp.set_property_number('sub-scale', v) end } end
-	return out
-end
-lists.subdelay = function()
-	local out, now = {}, prop['sub-delay'] or 0
-	for _, v in ipairs({ -0.5, -0.1, 0.1, 0.5 }) do
-		out[#out + 1] = { string.format('%.1f s %s', math.abs(v), v < 0 and 'earlier' or 'later'), '', false, function() mp.set_property_number('sub-delay', now + v); state.list = 'subdelay' end }
-	end
-	out[#out + 1] = { 'In time with the file', '', math.abs(now) < 0.01, function() mp.set_property_number('sub-delay', 0) end }
-	return out
-end
 lists.device = function()
 	local out = {}
 	for _, d in ipairs(mp.get_property_native('audio-device-list') or {}) do
@@ -295,7 +435,7 @@ end
 
 -- a list opened from another one goes back to it
 local TITLES = { subs = 'Subtitles', audio = 'Audio language', languages = 'Other languages', quality = 'Quality', speed = 'Speed', menu = 'More', settings = 'More settings', shape = 'Picture size',
-	subsize = 'Subtitle size', subdelay = 'Subtitle timing', device = 'Sound goes to' }
+	sublangs = 'Subtitles found online', device = 'Sound goes to' }
 local function list_back()
 	state.list, state.first = state.parents and table.remove(state.parents) or nil, 1
 end
@@ -303,8 +443,9 @@ end
 local function open(name) return function() state.list, state.parents = state.list ~= name and name or nil, {} end end
 
 local function draw_list(bottom)
+	if state.list == 'subs' then look_online() end
 	local rows = lists[state.list]()
-	local h, w = 38 * S, 250 * S
+	local h, w = 38 * S, (state.list:find('^sub') and 330 or 250) * S
 	local top = 44 * S   -- Back, and what the list is for
 	local most = math.max(1, math.min(#rows, math.floor((bottom - 30 * S - top) / h)))
 	state.first = math.max(1, math.min(state.first or 1, #rows - most + 1))
@@ -318,18 +459,41 @@ local function draw_list(bottom)
 	spot('listback', x0 + 6 * S, y0 + 6 * S, x1 - 6 * S, y0 + top, nil, list_back)
 	y0 = y0 + top
 	if state.first + most <= #rows then icon('expand_more', x1 - 22 * S, bottom - 18 * S, 20 * S, MUTED) end   -- the wheel brings the rest
-	for i = 1, most do
-		local row = rows[state.first + i - 1]
+	local function draw_row(i, row)
 		local id, y = 'row' .. i, y0 + 6 * S + (i - 1) * h
+		if row.head then
+			rect(x0 + 16 * S, y + 7 * S, x1 - 16 * S, y + 8 * S, 'FFFFFF', 0.12)
+			text(x0 + 16 * S, y + h / 2 + 5 * S, row[1], { size = 13 * S, colour = MUTED, bold = true })
+			return
+		elseif row.muted then
+			text(x0 + 42 * S, y + h / 2, row[1], { size = 15 * S, colour = MUTED })
+			return
+		elseif row.step then   -- a value between - and +
+			text(x0 + 42 * S, y + h / 2, row[1], { size = 16 * S })
+			for _, b in ipairs({ { 'less', 'remove', x1 - 126 * S, -1 }, { 'more', 'add', x1 - 26 * S, 1 } }) do
+				local me = id .. b[1]
+				rect(b[3] - 15 * S, y + h / 2 - 15 * S, b[3] + 15 * S, y + h / 2 + 15 * S, 'FFFFFF', state.over == me and 0.25 or 0.1, 15 * S)
+				icon(b[2], b[3], y + h / 2, 18 * S)
+				spot(me, b[3] - 19 * S, y, b[3] + 19 * S, y + h, nil, function() row.step(b[4]) end)
+			end
+			text(x1 - 76 * S, y + h / 2, row[2], { size = 15 * S, an = 5 })
+			return
+		end
 		if state.over == id then rect(x0 + 6 * S, y, x1 - 6 * S, y + h, 'FFFFFF', 0.1, 6 * S) end
 		if row[3] then icon('check', x0 + 24 * S, y + h / 2, 19 * S, ACCENT) end
-		local note = #row[2] > 0 and (12 + 7 * #row[2]) * S or 0
+		local more = type(row[4]) == 'string' and 16 * S or 0
+		if more > 0 then icon('chevron_right', x1 - 20 * S, y + h / 2, 18 * S, MUTED) end
+		local note = (#row[2] > 0 and (12 + 7 * #row[2]) * S or 0) + more
 		text(x0 + 42 * S, y + h / 2, row[1], { size = 16 * S, bold = row[3], clip = { x0, y, x1 - 14 * S - math.min(note, w / 2), y + h } })
-		text(x1 - 16 * S, y + h / 2, row[2], { size = 14 * S, an = 6, colour = MUTED, clip = { x0 + w / 2, y, x1, y + h } })
+		text(x1 - 16 * S - more, y + h / 2, row[2], { size = 14 * S, an = 6, colour = MUTED, clip = { x0 + w / 2, y, x1, y + h } })
 		spot(id, x0 + 6 * S, y, x1 - 6 * S, y + h, nil, function()
-			if type(row[4]) == 'string' then state.parents = state.parents or {}; table.insert(state.parents, state.list); state.list, state.first = row[4], 1 else state.list = nil; row[4]() end
+			if type(row[4]) == 'string' then state.parents = state.parents or {}; table.insert(state.parents, state.list); state.list, state.first = row[4], 1
+			elseif row.back then list_back(); row[4]()
+			elseif row.keep then row[4]()
+			else state.list = nil; row[4]() end
 		end)
 	end
+	for i = 1, most do draw_row(i, rows[state.first + i - 1]) end
 end
 
 local function quality()
@@ -653,7 +817,7 @@ end, { complex = true })
 -- ---- what it shows ----
 
 for name, kind in pairs({ ['time-pos'] = 'number', duration = 'number', pause = 'bool', fullscreen = 'bool', volume = 'number', mute = 'bool', speed = 'number', height = 'number',
-	seekable = 'bool', ['media-title'] = 'string', ['sub-scale'] = 'number', ['sub-delay'] = 'number', ['video-aspect-override'] = 'number', ['audio-device'] = 'string', ['track-list'] = 'native', ['demuxer-cache-state'] = 'native' }) do
+	seekable = 'bool', ['media-title'] = 'string', ['sub-scale'] = 'number', ['sub-delay'] = 'number', ['sub-pos'] = 'number', ['video-aspect-override'] = 'number', ['audio-device'] = 'string', ['track-list'] = 'native', ['demuxer-cache-state'] = 'native' }) do
 	mp.observe_property(name, kind, function(_, v)
 		local old = prop[name]
 		prop[name] = v
@@ -676,10 +840,12 @@ mp.observe_property('osd-dimensions', 'native', function(_, d)
 end)
 
 mp.register_event('seek', function() show(1.5) end)
-mp.register_event('start-file', function() state.fresh = true end)
+mp.register_event('start-file', function() state.fresh, subs.began = true, false end)
 mp.register_event('file-loaded', function()
 	show(4)
 	start_language()
+	subs.began = true
+	start_subs()
 	if shape ~= 1 or zoom ~= 1 then picture() end   -- another stream may have another size
 end)
 
@@ -705,5 +871,11 @@ end)
 -- Esc: the open list goes first, then full screen, then the player
 mp.add_key_binding(nil, 'esc', function()
 	if state.list then list_back(); redraw() elseif prop['fullscreen'] then mp.set_property_bool('fullscreen', false) else mp.command('quit') end
+end)
+mp.add_key_binding('t', 'subs', function()
+	if state.locked then return end
+	open('subs')()
+	state.first, state.list_x = 1, nil
+	show()
 end)
 mp.add_key_binding('s', 'skip', function() if state.skip then mp.commandv('seek', state.skip.to, 'absolute') end end)

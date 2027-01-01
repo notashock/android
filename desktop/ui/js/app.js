@@ -8,6 +8,8 @@ import * as find from './find.js';
 import * as watch from './watch.js';
 import * as sync from './sync.js';
 import * as stalker from './stalker.js';
+import * as loading from './loading.js';
+import * as update from './update.js';
 
 const main = () => $('#main');
 let route = { name: 'home', arg: null };
@@ -62,6 +64,7 @@ export async function go(name, arg, { back = false, refreshOnly = false, scroll 
   m.style.scrollBehavior = '';
 }
 export function goBack() {
+  if (loading.cancel()) return;
   if ($('#modal').classList.contains('on')) return closeModal();
   const r = stack.pop();
   if (r) go(r.name, r.arg, { back: true, scroll: r.scroll || 0 });
@@ -142,7 +145,7 @@ function stat(s) {
   const sc = watch.scores[s.key];
   if (!sc || sc.rate == null) return null;
   const secs = sc.avgMs ? ` · ~${Math.max(1, Math.round(sc.avgMs / 1000))} s` : '';
-  return h('small', { class: 'stat ' + (sc.rate >= 70 ? 'good' : sc.rate >= 40 ? 'mid' : 'bad'), title: 'How often this site started a video lately, and how fast' }, `${sc.rate}% worked${secs}`);
+  return h('small', { class: 'stat ' + (sc.rate >= 70 ? 'good' : sc.rate >= 40 ? 'mid' : 'bad'), title: 'How often this site started a video lately, and how fast' }, `${sc.rate}% worked${secs}${watch.multiAudio(s) ? ' · Several languages' : ''}`);
 }
 
 /** Matches on now and coming up, from the events sources: what is on first, then your country's sports and the biggest games. */
@@ -208,7 +211,7 @@ async function resume(e) {
     if (t) return go('title', { ...t, poster: t.poster, name: t.name });
   }
   try {
-    if (e.url) { toast(`Opening ${e.title}…`); return await invoke('open_site', { url: e.url, ctx: { site: e.site, siteUrl: e.siteUrl, title: e.title, image: e.image } }); }
+    if (e.url) { return await watch.openPage(e.url, { site: e.site, siteUrl: e.siteUrl, title: e.title, image: e.image }); }
     if (e.stream) return await invoke('play_stream', { req: { url: e.stream, title: e.title, image: e.image, start: -1 } });
   } catch (err) { toast(String(err)); }
 }
@@ -510,10 +513,7 @@ const VIEWS = {
     // resume on the last site unless it has been failing lately; else the best-ranked site
     const lastOne = sites.find(s => s.url === lastSite);
     const best = lastOne && (watch.scores[lastOne.key]?.score ?? 0.5) >= 0.3 ? lastOne : sites[0];
-    const play = (s, e) => {
-      toast(`Opening ${s.name}…`);
-      return watch.watchOn(t, s, e).catch(err => toast(String(err)));
-    };
+    const play = (s, e) => watch.watchOn(t, s, e).catch(err => toast(String(err)));
     const going = hist && (last || hist.pos > 0);
     const epName = ep ? ` S${ep.season} E${ep.episode}` : '';
     const pick = () => modal('Watch on', h('div', { class: 'sites-grid' }, sites.slice(0, 40).map(s => siteCard(s, () => { closeModal(); play(s, ep); }, s === best))), [{ label: 'Close' }]);
@@ -672,6 +672,8 @@ const VIEWS = {
       row('Continue watching', 'What you watched and where you stopped', small('Clear', async () => { if (await ask('Clear Continue watching?', 'Every title loses the place where you stopped. This cannot be undone.', 'Clear')) { await invoke('history_clear'); toast('Cleared'); } }));
       row('Recent searches', null, small('Clear', async () => { await setPref('searches', []); toast('Cleared'); }));
       part('About');
+      row('Updates', update.line(), small(update.state.version ? 'See what is new' : 'Check now', async () => { if (await update.ask()) again(); }));
+      toggle('updateCheck', true, 'Look for updates automatically', 'When the app starts and every few hours. Nothing is downloaded until you say so');
       row(`Let\'s Play for Windows ${info.version}`, `${info.adblockHosts.toLocaleString()} blocked hosts · data in ${info.dataDir}`, small('Source code', () => openExternal('https://github.com/notashock/letsplay')));
     }
     page.clear();
@@ -956,6 +958,7 @@ async function start() {
     last = setTimeout(() => { last = 0; if (route.name === 'downloads' && !$('#modal').classList.contains('on')) go('downloads', null, { back: true, still: true, scroll: main().scrollTop }); }, 700);
   });
   listen('warp', updateWarpDot);
+  update.init();
   listen('site-closed', () => go(null, null, { refreshOnly: true }));
   window.addEventListener('ap-back', goBack);
   main().addEventListener('scroll', () => document.body.classList.toggle('scrolled', main().scrollTop > 24), { passive: true });
