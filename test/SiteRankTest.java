@@ -41,9 +41,12 @@ public class SiteRankTest {
         r = new SiteRank();
         r.record("s", SiteRank.Outcome.ABANDONED, 0, T0);
         check("abandon half", r.sites.get("s").fail, 0.5);
+        r.record("s", SiteRank.Outcome.OUTRUN, 9000, T0 + 5);
+        check("outrun is no failure", r.sites.get("s").fail < 0.51 && r.sites.get("s").ok < 0.01, true);
+        check("outrun keeps the time", r.usualMs("s"), 9000.0);
         SiteRank back = SiteRank.fromText(r.toText());
-        check("round trip", back.sites.get("s").fail, 0.5);
-        check("round trip last", back.sites.get("s").last, T0);
+        check("round trip", Math.round(back.sites.get("s").fail * 100), 50L);
+        check("round trip last", back.sites.get("s").last, r.sites.get("s").last);
 
         System.out.println(fails == 0 ? "SiteRankTest: all passed" : "SiteRankTest: " + fails + " failed");
         if (fails > 0) System.exit(1);

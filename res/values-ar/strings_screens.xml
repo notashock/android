@@ -89,12 +89,12 @@
     <string name="title_episode">الحلقة %1$d</string>
     <string name="title_no_site_toast">لا يوجد موقع للمشاهدة</string>
     <string name="web_opening_episode">جارٍ فتح S%1$d E%2$d…</string>
-    <string name="web_opening_hint">المس الشاشة أو اضغط رجوع لعرض الصفحة</string>
+    <string name="web_opening_hint">اضغط رجوع للإلغاء</string>
     <string name="web_step_loading">جارٍ تحميل الصفحة…</string>
     <string name="web_step_search">جارٍ البحث عن العنوان…</string>
     <string name="web_step_play">جارٍ تشغيل الفيديو…</string>
     <string name="web_step_done">وجدناه! جارٍ تشغيل المشغّل…</string>
-    <string name="web_step_failed">تعذّر التشغيل. الأمر لك.</string>
+    <string name="web_step_failed">تعذّر التشغيل.</string>
     <string name="home_going">جارٍ الانتقال إلى الرئيسية…</string>
     <string name="web_pick_episode">S%1$d E%2$d: اخترها في الصفحة</string>
     <string name="category_hint_tv">اضغط مع الاستمرار على OK فوق موقع للمفضلة والمواقع البديلة</string>
@@ -151,4 +151,10 @@
     <string name="filter_genre">النوع</string>
     <string name="filter_category">الفئة</string>
     <string name="filter_find">ابحث في القائمة</string>
+    <string name="web_try_again">أعد المحاولة</string>
+    <string name="web_open_site">افتح الموقع</string>
+    <string name="web_none_worked">لم يتمكن أي من %1$d مواقع من تشغيل هذا الآن</string>
+    <string name="web_none_hint">أعد المحاولة، أو اضغط رجوع واختر موقعًا آخر</string>
+    <string name="web_needs_person">يريد %1$s التحقق من أنك إنسان. افتح الموقع لذلك</string>
+    <string name="web_says">يقول %1$s: %2$s</string>
 </resources>

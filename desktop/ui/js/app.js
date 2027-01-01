@@ -615,18 +615,19 @@ const VIEWS = {
 
     if (section === 'player') {
       part('Player');
-      toggle('anantPlayer', false, 'AnantPlayer', 'Hands the video a site starts to the native player. Off: the site plays it in its own player, and P on the page hands it over');
+      toggle('anantPlayer', true, 'AnantPlayer', 'Plays what the sites find, and goes on from another site when one stops. Off: a site plays it in its own player, and P on the page hands it over');
       toggle('fullscreen', true, 'Start full screen');
       toggle('autoSkip', false, 'Skip intros and recaps', 'Off: the player offers it, press S');
       part('Languages');
       const lang = new Intl.DisplayNames(['en'], { type: 'language' });
       choose('Subtitles', 'Picked first when a stream has several', LANGS.map(([c, two]) => [c, lang.of(two)]).sort((a, b) => a[1].localeCompare(b[1])), pref('subLang', 'eng'), v => setPref('subLang', v));
+      choose('Audio', 'Every video starts in it when the stream has it. The player can look for it on other sites too: Audio language, Other languages', [['', 'The stream\'s own'], ...AUDIO.map(c => [c, lang.of(c)])], pref('audioLang', ''), v => setPref('audioLang', v));
       choose('Anime audio', 'For sites whose anime pages say Sub or Dub', [['sub', 'Subtitled'], ['dub', 'Dubbed']], pref('animeAudio', 'sub'), v => setPref('animeAudio', v));
     }
 
     if (section === 'network') {
       part('Sites');
-      toggle('autoSwitch', true, 'Switch sites automatically', 'When a site shows no video within 30 s (45 s if it has to search), the title opens on the next best one, up to 5');
+      toggle('autoSwitch', true, 'Switch sites automatically', 'When a site is slow or fails, the next best ones are tried too, up to 5, and the first that delivers video plays');
       toggle('adblock', true, 'Block ads, pop-ups and redirects', 'HaGeZi Pro mini and pop-up lists, refreshed weekly');
       row('Site ranking', 'Learned from which sites work and how fast', small('Reset', async () => { if (await ask('Reset the site ranking?', 'AnantPlay forgets which sites worked and starts learning again.', 'Reset')) { await invoke('site_stats_reset'); await watch.loadSites(); toast('Site ranking reset'); } }));
       toggle('adult', false, '18+', 'Shows the Mature lists of the sources you added', () => watch.loadSites());
@@ -680,6 +681,7 @@ const VIEWS = {
 let section = 'sources';   // the open section of Settings
 
 // ISO 639-2 (what players and subtitle sources use) with the two letters Windows names it by
+const AUDIO = 'en hi ta te ml kn bn mr es pt fr de it ru tr ar id ja ko zh'.split(' ');
 const LANGS = 'ara:ar ben:bn bul:bg zho:zh hrv:hr ces:cs dan:da nld:nl eng:en est:et fin:fi fra:fr deu:de ell:el guj:gu heb:he hin:hi hun:hu ind:id ita:it jpn:ja kan:kn kor:ko lav:lv lit:lt msa:ms mal:ml mar:mr nor:no fas:fa pol:pl por:pt pan:pa ron:ro rus:ru srp:sr sin:si slk:sk slv:sl spa:es swe:sv tam:ta tel:te tha:th tur:tr ukr:uk urd:ur vie:vi'.split(' ').map(x => x.split(':'));
 const COUNTRIES = 'AE AR AT AU BD BE BG BR CA CH CL CN CO CZ DE DK EE EG ES FI FR GB GR HK HR HU ID IE IL IN IQ IR IS IT JP KE KR KW LK LT LV MA MX MY NG NL NO NP NZ PE PH PK PL PT QA RO RS RU SA SE SG SI SK TH TN TR TW UA US VE VN ZA'.split(' ');
 const countries = () => { const n = new Intl.DisplayNames(['en'], { type: 'region' }); return COUNTRIES.map(c => [c, n.of(c)]).sort((a, b) => a[1].localeCompare(b[1])); };

@@ -788,12 +788,14 @@ public class TitleActivity extends Home {
     }
 
     /** The same on `base`, the site's address or one of its mirrors: a mirror is the same site at another address, so the same paths. */
-    android.content.Intent titleIntent(Sites.Site s, String base) {
+    android.content.Intent titleIntent(Sites.Site s, String base) { return titleIntent(this, t, s, base); }
+
+    static android.content.Intent titleIntent(android.content.Context c, Catalog.Title t, Sites.Site s, String base) {
         String link = Sites.deeplink(s.url, t);
         android.net.Uri b = android.net.Uri.parse(base), l = link == null ? null : android.net.Uri.parse(link);
         if (l != null && !base.equals(s.url) && String.valueOf(l.getHost()).equals(android.net.Uri.parse(s.url).getHost()))   // not a player on another host
             link = l.buildUpon().scheme(b.getScheme()).encodedAuthority(b.getEncodedAuthority()).build().toString();
-        android.content.Intent in = WebActivity.open(this, s.name, base, link != null ? link : base);
+        android.content.Intent in = WebActivity.open(c, s.name, base, link != null ? link : base);
         return link != null ? in.putExtra("play", !t.series()) : in.putExtra("q", t.name).putExtra("year", t.year);
     }
 
@@ -814,7 +816,23 @@ public class TitleActivity extends Home {
                 return;
             }
         }
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("S(\\d+) E(\\d+)").matcher(String.valueOf(e.episode));
+        boolean ep = t.series() && m.find();
+        lineUp(e.siteUrl, ep ? Integer.parseInt(m.group(1)) : 0, ep ? Integer.parseInt(m.group(2)) : 0);
         startActivity(withTitle(WebActivity.open(this, e.site, e.siteUrl, e.url)).putExtra("play", true).putExtra("fromStart", fromStart));
+    }
+
+    /** The next best sites beside `siteUrl`, for the race when it is slow or shows no video (WebActivity.joinRace) and for a film that breaks off. */
+    void lineUp(String siteUrl, int season, int episode) {
+        List<android.content.Intent> others = new ArrayList<>();
+        for (Sites.Site o : options())
+            if (!Sites.same(o.url, siteUrl) && !o.key().equals(Sites.name(Sites.hostOf(siteUrl))) && others.size() < WebActivity.MAX_SITES)
+                others.add(withTitle(titleIntent(o)).putExtra("season", season).putExtra("episode", episode));
+        WebActivity.lineUp(t.id, others);
+        WebActivity.lineTitle = t;
+        WebActivity.lineEpisode = new int[]{season, episode};
+        List<Sites.Site> ranked = options();
+        WebActivity.lineSites = new ArrayList<>(ranked.subList(0, Math.min(ranked.size(), 12)));
     }
 
     void watch(Catalog.Episode e) {
@@ -833,19 +851,15 @@ public class TitleActivity extends Home {
             for (Catalog.Episode x : t.episodes)
                 if (at != null ? x.season == at[0] && x.number == at[1] : e == null || x.season < e.season || (x.season == e.season && x.number < e.number)) e = x;
         }
-        // the next best sites, for when this one shows no video (WebActivity.nextSite)
-        WebActivity.nextSites.clear();
-        for (Sites.Site o : options())
-            if (!o.url.equals(s.url) && WebActivity.nextSites.size() < WebActivity.MAX_SITES)
-                WebActivity.nextSites.add(withTitle(titleIntent(o)).putExtra("season", e == null ? 0 : e.season).putExtra("episode", e == null ? 0 : e.number));
-        WebActivity.chainFor = t.id;
-        WebActivity.triedSites = 1;
+        lineUp(s.url, e == null ? 0 : e.season, e == null ? 0 : e.number);
         startActivity(withTitle(titleIntent(s))
             .putExtra("season", e == null ? 0 : e.season).putExtra("episode", e == null ? 0 : e.number));
     }
 
     // What the native player needs to look up subtitles for this title
-    android.content.Intent withTitle(android.content.Intent in) {
+    android.content.Intent withTitle(android.content.Intent in) { return withTitle(t, in); }
+
+    static android.content.Intent withTitle(Catalog.Title t, android.content.Intent in) {
         return in.putExtra("imdb", t.id).putExtra("series", t.series()).putExtra("name", t.name).putExtra("poster", t.poster)
             .putExtra("tmdb", t.tmdb).putExtra("anime", t.anime);
     }

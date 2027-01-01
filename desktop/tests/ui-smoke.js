@@ -8,14 +8,14 @@ const srv = http.createServer((q, r) => { const f = path.join(ROOT, decodeURICom
 const MOCK = `(() => {
   const metas = n => ({ metas: Array.from({ length: n }, (_, i) => ({ id: 'tt' + i, type: 'movie', name: 'Movie ' + i, releaseInfo: '2020', poster: '', background: '/none.jpg', description: 'x' })) });
   const series = { meta: { id: 'tt1', type: 'series', name: 'Show', releaseInfo: '2019', videos: [1,2,3,4,5,6,7,8,9,10,11,12].flatMap(s => [1,2].map(e => ({ season: s, episode: e, name: 'Ep' + e }))) } };
-  const sites = { rows: [{ cat: 'Movies', sites: Array.from({ length: 20 }, (_, i) => ({ key: 's' + i, name: 'Site ' + i, url: 'https://s' + i + '.test', links: [], tags: ['HD'], pick: 0 })) }] };
+  const sites = { rows: [{ cat: 'Movies', sites: Array.from({ length: 20 }, (_, i) => ({ key: 's' + i, name: 'Site ' + i, url: 'https://s' + i + '.test', links: [], tags: ['HD'], pick: 0 })) }], languages: { Hindi: [{ key: 'h1', name: 'H', url: 'https://h1.test', links: ['movie'], tags: [] }] } };
   const channels = Array.from({ length: 60 }, (_, i) => ({ name: 'Ch ' + i, url: 'u' + i, groups: ['Group ' + (i % 25)], languages: ['Lang ' + (i % 30)], country: 'IN' }));
   const R = { prefs_get: {}, warp_status: 0, sites, site_scores: {}, history_list: [], iptv: { channels }, sources_view: { indexes: [], default_index: 'x' }, downloads_list: [], downloads_folder: 'C:/x', app_info: { version: '0.2.0', dataDir: 'C:/d', adblockHosts: 1000 }, events: [] };
   window.__calls = [];
   window.__TAURI__ = {
     core: { invoke: async (c, a) => { __calls.push(c); if (c === 'http') { const u = a.req.url; if (window.__fail) throw 'offline'; const q = (u.match(/search=(\\w+)/) || [])[1]; if (window.__titles && q) { const k = u.includes('kitsu') ? 'anime' : u.includes('/movie/') ? 'movie' : 'series'; return { status: 200, text: JSON.stringify({ metas: (window.__titles[k] || []).map(x => ({ ...x, genres: undefined })) }) }; }
       if (window.__titles && u.includes('lastVideosIds=')) return { status: 200, text: JSON.stringify({ metasDetailed: [null, ...(window.__titles[u.includes('/movie/') ? 'movie' : 'series'] || []).filter(x => u.includes(x.id))] }) };   /* as the real one: genres only here */ if (window.__slow) await new Promise(r => setTimeout(r, 1200)); const m = metas(30); if (q) m.metas.forEach((x, i) => { x.name = 'Movie ' + q + ' ' + i; }); return { status: 200, text: JSON.stringify(u.includes('/meta/') ? series : m) }; } return c in R ? R[c] : null; } },
-    event: { listen: async () => () => {} }, opener: {}, dialog: {},
+    event: { listen: async (name, f) => { (window.__on ||= {})[name] = f; return () => {}; } }, opener: {}, dialog: {},
     window: { getCurrentWindow: () => ({ minimize(){}, toggleMaximize(){}, close(){}, isMaximized: async () => true, onResized: async () => {}, startDragging(){}, onFocusChanged: async () => {}, onResized: async () => {}, isFocused: async () => true, outerPosition: async()=>({}), innerSize: async()=>({}) }), PhysicalPosition: function(){} },
   };
 })();`;
@@ -101,6 +101,16 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
   for (let i = 0; i < 60; i++) await p.keyboard.press('Tab');
   ok(await p.evaluate(() => document.querySelector('#modal').contains(document.activeElement)), 'Tab stays inside an open dialog');
   await p.keyboard.press('Escape'); ok(await p.evaluate(() => /Other sites/.test(document.activeElement.textContent)), 'closing a dialog returns the focus');
+  await p.click('.btn >> text=Other sites'); await p.waitForTimeout(250); await p.screenshot({ path: path.join(require('os').tmpdir(), 'anantplay-dialog.png') });
+  await p.click('#modal .back'); await p.waitForTimeout(100);
+  ok(!(await p.$eval('#modal', m => m.classList.contains('on'))) && await p.$('.title-page') !== null, 'a dialog has a Back button, which closes only the dialog');
+  // no site could play a title: the app says so and leaves the next step to you
+  await p.evaluate(() => window.__on['nothing-worked']({ payload: { ctx: { id: 'tt1', title: 'Show', site: 'Site One', key: 's3' }, url: 'https://s3.test/x', tried: 4 } })); await p.waitForTimeout(150);
+  ok(await p.$eval('#modal', m => m.classList.contains('on') && /None of 4 sites/.test(m.textContent) && /Open Site One/.test(m.textContent) && /Try again/.test(m.textContent)), 'nothing worked: Try again, or the site itself');
+  await p.click('#modal .back'); await p.waitForTimeout(100);
+  // another audio language, asked for in the player: the sites to look on, the one it plays from first
+  const line = await p.evaluate(async () => { const w = await import('./js/watch.js'); return w.languageLine({ id: 'tt1', name: 'Show', type: 'movie', year: '2019' }, { key: 's3' }, 'hi'); });
+  ok(line[0].ctx.key === 's3' && !line[0].trusted && line[1].ctx.key === 'h1' && line[1].trusted && line.length === 10, 'language search: this site, then sites in Hindi, then the best ones');
   // search: a slow answer to an older text must not replace the newer one; what was found is remembered
   await p.keyboard.press('Control+f'); await p.waitForSelector('.search-box input');
   await p.evaluate(() => { window.__slow = true; }); await p.fill('.search-box input', 'slow'); await p.waitForTimeout(400);

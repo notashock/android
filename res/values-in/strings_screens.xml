@@ -89,12 +89,12 @@
     <string name="title_episode">Episode %1$d</string>
     <string name="title_no_site_toast">Tidak ada situs untuk menonton</string>
     <string name="web_opening_episode">Membuka S%1$d E%2$d…</string>
-    <string name="web_opening_hint">Ketuk atau tekan Kembali untuk melihat halaman</string>
+    <string name="web_opening_hint">Tekan Kembali untuk membatalkan</string>
     <string name="web_step_loading">Memuat halaman…</string>
     <string name="web_step_search">Mencari judul…</string>
     <string name="web_step_play">Memulai video…</string>
     <string name="web_step_done">Ketemu! Memulai pemutar…</string>
-    <string name="web_step_failed">Gagal dimulai. Giliranmu.</string>
+    <string name="web_step_failed">Gagal dimulai.</string>
     <string name="home_going">Menuju Beranda…</string>
     <string name="web_pick_episode">S%1$d E%2$d: pilih di halaman</string>
     <string name="category_hint_tv">Tahan OK pada situs untuk favorit dan mirror</string>
@@ -151,4 +151,10 @@
     <string name="filter_genre">Genre</string>
     <string name="filter_category">Kategori</string>
     <string name="filter_find">Cari di daftar</string>
+    <string name="web_try_again">Coba lagi</string>
+    <string name="web_open_site">Buka situsnya</string>
+    <string name="web_none_worked">Tidak satu pun dari %1$d situs bisa memutar ini sekarang</string>
+    <string name="web_none_hint">Coba lagi, atau tekan Kembali dan pilih situs lain</string>
+    <string name="web_needs_person">%1$s ingin memastikan kamu manusia. Buka situsnya untuk itu</string>
+    <string name="web_says">%1$s melaporkan: %2$s</string>
 </resources>

@@ -1708,7 +1708,7 @@ public class Home extends Activity {
             if (e.links.size() == 1) { openEvent(e.links.get(0)); return; }
             String[] names = new String[e.links.size()];
             for (int i = 0; i < names.length; i++) names[i] = e.links.get(i)[0];
-            new AlertDialog.Builder(this).setTitle(e.title).setItems(names, (d, i) -> openEvent(e.links.get(i))).show();
+            new Popup(this).setTitle(e.title).setItems(names, (d, i) -> openEvent(e.links.get(i))).show();
         });
         return card;
     }
@@ -1722,7 +1722,7 @@ public class Home extends Activity {
         String[] names = new String[hidden.size() + 1];
         names[0] = App.t(R.string.iptv_restore_all, hidden.size());
         for (int i = 0; i < hidden.size(); i++) names[i + 1] = hidden.get(i).name;
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.iptv_restore_title)).setItems(names, (d, i) -> {
+        new Popup(this).setTitle(App.t(R.string.iptv_restore_title)).setItems(names, (d, i) -> {
             List<String> urls = new ArrayList<>();
             if (i == 0) for (Iptv.Channel c : hidden) urls.add(c.url); else urls.add(hidden.get(i - 1).url);
             Iptv.restore(urls);
@@ -2270,7 +2270,7 @@ public class Home extends Activity {
             if (row.equals("working")) { items.add(App.t(R.string.home_remove_working)); actions.add(() -> Iptv.forgetWorking(c.url)); }
             items.add(App.t(Iptv.isFavorite(c) ? R.string.home_remove_favorite : R.string.home_add_favorite));
             actions.add(() -> Iptv.toggleFavorite(c));
-            new AlertDialog.Builder(this).setTitle(c.name).setItems(items.toArray(new String[0]), (d, i) -> { actions.get(i).run(); build(); }).show();
+            new Popup(this).setTitle(c.name).setItems(items.toArray(new String[0]), (d, i) -> { actions.get(i).run(); build(); }).show();
             return true;
         });
         return t;
@@ -2377,7 +2377,7 @@ public class Home extends Activity {
         EditText name = WebActivity.field(this, App.t(R.string.home_playlist_name_hint), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         TextView stalker = chip(null);   // the dialog's three buttons are taken: Stalker sits under the fields
         stalker.setText(App.t(R.string.stalker_button));
-        AlertDialog dlg = new AlertDialog.Builder(this).setTitle(App.t(R.string.home_add_playlist_title)).setMessage(App.t(R.string.home_add_playlist_msg)).setView(WebActivity.box(this, in, name, stalker))
+        AlertDialog dlg = new Popup(this).setTitle(App.t(R.string.home_add_playlist_title)).setMessage(App.t(R.string.home_add_playlist_msg)).setView(WebActivity.box(this, in, name, stalker))
             .setPositiveButton(App.t(R.string.home_add), (d, w) -> {
                 String url = in.getText().toString().trim(), label = name.getText().toString();
                 if (url.isEmpty()) return;
@@ -2403,7 +2403,7 @@ public class Home extends Activity {
         EditText portal = WebActivity.field(this, App.t(R.string.stalker_portal_hint), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         EditText mac = WebActivity.field(this, App.t(R.string.stalker_mac_hint), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
         mac.setText("00:1A:79:");   // MAG boxes' prefix, which most providers register
-        AlertDialog dlg = new AlertDialog.Builder(this).setTitle(App.t(R.string.stalker_title)).setMessage(App.t(R.string.stalker_msg))
+        AlertDialog dlg = new Popup(this).setTitle(App.t(R.string.stalker_title)).setMessage(App.t(R.string.stalker_msg))
             .setView(WebActivity.box(this, name, portal, mac))
             .setPositiveButton(App.t(R.string.home_add), null)
             .setNegativeButton(android.R.string.cancel, null)
@@ -2429,7 +2429,7 @@ public class Home extends Activity {
     void warpDnsDialog() {
         EditText field = WebActivity.field(this, App.t(R.string.warp_dns_hint), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         field.setText(App.prefs.getString("warpDns", ""));
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.warp_dns_title)).setMessage(App.t(R.string.warp_dns_msg))
+        new Popup(this).setTitle(App.t(R.string.warp_dns_title)).setMessage(App.t(R.string.warp_dns_msg))
             .setView(WebActivity.box(this, field))
             .setPositiveButton(App.t(R.string.warp_dns_save), (d, w) -> saveWarpDns(field.getText().toString()))
             .setNeutralButton(App.t(R.string.warp_dns_auto), (d, w) -> saveWarpDns(""))
@@ -2452,7 +2452,7 @@ public class Home extends Activity {
         EditText server = WebActivity.field(this, App.t(R.string.home_xtream_server_hint), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         EditText user = WebActivity.field(this, App.t(R.string.home_username), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         EditText pass = WebActivity.field(this, App.t(R.string.home_password), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.home_xtream_login)).setMessage(App.t(R.string.home_xtream_msg))
+        new Popup(this).setTitle(App.t(R.string.home_xtream_login)).setMessage(App.t(R.string.home_xtream_msg))
             .setView(WebActivity.box(this, name, server, user, pass))
             .setPositiveButton(App.t(R.string.home_add), (d, w) -> {
                 if (server.getText().toString().trim().isEmpty() || user.getText().toString().trim().isEmpty()) return;
@@ -2593,7 +2593,7 @@ public class Home extends Activity {
                 String[] items = new String[Pointer.LOOKS.length];
                 for (int i = 0; i < items.length; i++)
                     items[i] = Pointer.lookIcon(i) + "   " + Pointer.lookLabel(i) + (Pointer.LOOKS[i].equals(Pointer.look()) ? "  \u2713" : "");
-                new AlertDialog.Builder(this).setTitle(App.t(R.string.home_cursor_look)).setItems(items, (d, i) -> {
+                new Popup(this).setTitle(App.t(R.string.home_cursor_look)).setItems(items, (d, i) -> {
                     App.prefs.edit().putString("cursorLook", Pointer.LOOKS[i]).apply();
                     rebuild();
                 }).show();
@@ -2689,7 +2689,7 @@ public class Home extends Activity {
         secBox.addView(settingRow(R.drawable.ic_p_quality, App.t(R.string.player_qmode), App.t(R.string.home_qmode_help), modeValue, v -> {
             String[] names = new String[PlayerActivity.QUALITY_MODES.length];
             for (int i = 0; i < names.length; i++) names[i] = App.t(PlayerActivity.QUALITY_MODES[i]) + (i == PlayerActivity.qualityModeNow() ? "  \u2713" : "");
-            new AlertDialog.Builder(this).setTitle(App.t(R.string.player_qmode)).setItems(names, (d, i) -> {
+            new Popup(this).setTitle(App.t(R.string.player_qmode)).setItems(names, (d, i) -> {
                 App.prefs.edit().putInt("qualityMode", i).apply();
                 rebuild();
             }).show();
@@ -2892,7 +2892,7 @@ public class Home extends Activity {
         codes.add(0, "");
         codes.add(1, "-");
         for (String c : codes) names.add(c.isEmpty() ? App.t(R.string.warp_dns_auto) : c.equals("-") ? App.t(R.string.home_off) : new java.util.Locale("", c).getDisplayCountry());
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.home_region)).setItems(names.toArray(new String[0]), (d, i) -> {
+        new Popup(this).setTitle(App.t(R.string.home_region)).setItems(names.toArray(new String[0]), (d, i) -> {
             App.prefs.edit().putString("region", codes.get(i)).apply();
             rebuild();
         }).show();
@@ -2902,7 +2902,7 @@ public class Home extends Activity {
         int[] caps = PlayerActivity.QUALITY_CAPS;
         String[] names = new String[caps.length];
         for (int i = 0; i < caps.length; i++) names[i] = caps[i] == 0 ? App.t(R.string.home_auto_value, PlayerActivity.heightLabel(PlayerActivity.autoMaxHeight(this))) : PlayerActivity.heightLabel(caps[i]);
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.home_max_quality)).setItems(names, (d, i) -> {
+        new Popup(this).setTitle(App.t(R.string.home_max_quality)).setItems(names, (d, i) -> {
             App.prefs.edit().putInt("maxQuality", caps[i]).apply();
             rebuild();
         }).show();
@@ -2923,7 +2923,7 @@ public class Home extends Activity {
         String[] names = new String[codes.size() + 1];
         names[0] = App.t(R.string.home_off) + (now == null ? "  \u2713" : "");
         for (int i = 0; i < codes.size(); i++) names[i + 1] = Subs.language(codes.get(i)) + (codes.get(i).equals(now) ? "  \u2713" : "");
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.home_auto_subs)).setItems(names, (d, i) -> {
+        new Popup(this).setTitle(App.t(R.string.home_auto_subs)).setItems(names, (d, i) -> {
             android.content.SharedPreferences.Editor e = App.prefs.edit().putBoolean("subAuto", i > 0);
             if (i > 0) e.putString("subLang", codes.get(i - 1));
             e.apply();
@@ -2939,7 +2939,7 @@ public class Home extends Activity {
         if (!codes.contains(now)) codes.add(2, now);   // a language picked in the player that is not in the list
         String[] names = new String[codes.size()];
         for (int i = 0; i < names.length; i++) names[i] = audioLanguageName(codes.get(i)) + (codes.get(i).equals(now) ? "  \u2713" : "");
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.home_audio_language)).setItems(names, (d, i) -> {
+        new Popup(this).setTitle(App.t(R.string.home_audio_language)).setItems(names, (d, i) -> {
             App.prefs.edit().putString("audioLang", codes.get(i)).apply();
             rebuild();
         }).show();
@@ -2950,7 +2950,7 @@ public class Home extends Activity {
         TextView steps = text(App.t(R.string.home_getting_code), sp(17, 15), TEXT, false), code = text("", sp(40, 32), TEXT, true);
         code.setLetterSpacing(0.15f);
         code.setPadding(0, dp(14), 0, dp(6));
-        AlertDialog d = new AlertDialog.Builder(this).setTitle(App.t(R.string.home_connect_simkl)).setView(WebActivity.box(this, steps, code)).setNegativeButton(android.R.string.cancel, null).create();
+        AlertDialog d = new Popup(this).setTitle(App.t(R.string.home_connect_simkl)).setView(WebActivity.box(this, steps, code)).setNegativeButton(android.R.string.cancel, null).create();
         boolean[] open = {true};
         d.setOnDismissListener(x -> open[0] = false);
         d.show();
@@ -2989,7 +2989,7 @@ public class Home extends Activity {
         TextView steps = text(App.t(R.string.home_getting_code), sp(17, 15), TEXT, false), code = text("", sp(40, 32), TEXT, true);
         code.setLetterSpacing(0.15f);
         code.setPadding(0, dp(14), 0, dp(6));
-        AlertDialog d = new AlertDialog.Builder(this).setTitle(App.t(R.string.trakt_connect)).setView(WebActivity.box(this, steps, code)).setNegativeButton(android.R.string.cancel, null).create();
+        AlertDialog d = new Popup(this).setTitle(App.t(R.string.trakt_connect)).setView(WebActivity.box(this, steps, code)).setNegativeButton(android.R.string.cancel, null).create();
         boolean[] open = {true};
         d.setOnDismissListener(x -> open[0] = false);
         d.show();
@@ -3024,7 +3024,7 @@ public class Home extends Activity {
         TextView steps = text(App.t(R.string.home_getting_code), sp(17, 15), TEXT, false), code = text("", sp(40, 32), TEXT, true);
         code.setLetterSpacing(0.15f);
         code.setPadding(0, dp(14), 0, dp(6));
-        AlertDialog d = new AlertDialog.Builder(this).setTitle(App.t(R.string.punchplay_connect)).setView(WebActivity.box(this, steps, code)).setNegativeButton(android.R.string.cancel, null).create();
+        AlertDialog d = new Popup(this).setTitle(App.t(R.string.punchplay_connect)).setView(WebActivity.box(this, steps, code)).setNegativeButton(android.R.string.cancel, null).create();
         boolean[] open = {true};
         d.setOnDismissListener(x -> open[0] = false);
         d.show();
@@ -3056,7 +3056,7 @@ public class Home extends Activity {
     /** Update `version`: what's new since this one, then Install runs `install`. */
     void whatsNew(String version, Runnable install) {
         String notes = Update.notes();
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.home_update_title, version))
+        new Popup(this).setTitle(App.t(R.string.home_update_title, version))
             .setMessage((notes.isEmpty() ? "" : App.t(R.string.home_whats_new) + "\n\n" + notes + "\n\n") + App.t(R.string.home_update_ask, Update.installed()))
             .setPositiveButton(App.t(R.string.home_install), (d, w) -> install.run())
             .setNegativeButton(App.t(R.string.home_later), null).show();
@@ -3070,7 +3070,7 @@ public class Home extends Activity {
         body.setPadding(dp(20), dp(8), dp(20), dp(8));
         android.widget.ScrollView sc = new android.widget.ScrollView(this);
         sc.addView(body);
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.home_warp_log)).setView(sc)
+        new Popup(this).setTitle(App.t(R.string.home_warp_log)).setView(sc)
             .setPositiveButton(App.t(R.string.home_share), (d, w) -> {
                 try {
                     startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, log), App.t(R.string.home_share_warp_log)));
@@ -3175,7 +3175,7 @@ public class Home extends Activity {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (android.content.ActivityNotFoundException e) {
-            new AlertDialog.Builder(this).setMessage(url.replaceFirst("^https://", "")).setPositiveButton(android.R.string.ok, null).show();
+            new Popup(this).setMessage(url.replaceFirst("^https://", "")).setPositiveButton(android.R.string.ok, null).show();
         }
     }
 
@@ -3694,7 +3694,7 @@ public class Home extends Activity {
         // The title's page: Resume where it was left, Restart, or another site. A card never matched to the catalog: its page, as before
         card.setOnClickListener(v -> catalogTitle(e, true));
         onHold(card, v -> {
-            new AlertDialog.Builder(this).setTitle(e.title)
+            new Popup(this).setTitle(e.title)
                 .setItems(new String[]{App.t(R.string.home_open_site_home, e.site), App.t(R.string.home_remove_continue)}, (d, i) -> {
                     if (i == 0) startActivity(WebActivity.open(this, e.site, e.siteUrl, e.siteUrl));
                     else { History.remove(e); build(); }
@@ -3798,7 +3798,7 @@ public class Home extends Activity {
             }
             if (Sites.isAdultCustom(s.url)) { items.add(App.t(R.string.home_remove)); actions.add(() -> { Sites.removeAdultCustom(s.url); build(); }); }
             siteMenu(s, items, actions);
-            new AlertDialog.Builder(this).setTitle(s.name)
+            new Popup(this).setTitle(s.name)
                 .setItems(items.toArray(new String[0]), (d, i) -> actions.get(i).run()).show();
             return true;
         });
@@ -3886,7 +3886,7 @@ public class Home extends Activity {
     void sourcesNotice() {
         if (!App.prefs.getBoolean("sourcesNotice", false)) return;
         App.prefs.edit().putBoolean("sourcesNotice", false).apply();
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.sources_notice_title)).setMessage(App.t(R.string.sources_notice_msg))
+        new Popup(this).setTitle(App.t(R.string.sources_notice_title)).setMessage(App.t(R.string.sources_notice_msg))
             .setPositiveButton(android.R.string.ok, null)
             .setNeutralButton(App.t(R.string.sources_notice_open), (d, w) -> openSources())
             .show();
@@ -3894,7 +3894,7 @@ public class Home extends Activity {
 
     void addSiteDialog() {
         EditText in = WebActivity.field(this, "https://example.com", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.home_add_site)).setView(WebActivity.box(this, in))
+        new Popup(this).setTitle(App.t(R.string.home_add_site)).setView(WebActivity.box(this, in))
             .setPositiveButton(App.t(R.string.home_add), (d, w) -> {
                 if (in.getText().toString().trim().isEmpty()) return;
                 Sites.addCustom(in.getText().toString());
@@ -3914,7 +3914,7 @@ public class Home extends Activity {
         focusable(card, dp(14));
         card.setOnClickListener(v -> {
             EditText in = WebActivity.field(this, "https://example.com", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-            new AlertDialog.Builder(this).setTitle(App.t(R.string.home_add_site)).setView(WebActivity.box(this, in))
+            new Popup(this).setTitle(App.t(R.string.home_add_site)).setView(WebActivity.box(this, in))
                 .setPositiveButton(App.t(R.string.home_add), (d, w) -> {
                     if (in.getText().toString().trim().isEmpty()) return;
                     Sites.addAdultCustom(in.getText().toString());

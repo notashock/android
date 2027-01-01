@@ -5,7 +5,9 @@
 //! Android app (`src/me/champdev/weblock/*.java`); the doc comment of each module names it.
 
 pub mod adblock;
+pub mod engine;
 pub mod history;
+pub mod lang;
 pub mod m3u;
 pub mod ranking;
 pub mod sites;

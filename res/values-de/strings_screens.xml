@@ -89,12 +89,12 @@
     <string name="title_episode">Folge %1$d</string>
     <string name="title_no_site_toast">Keine Seite zum Ansehen</string>
     <string name="web_opening_episode">S%1$d E%2$d wird geöffnet…</string>
-    <string name="web_opening_hint">Tippen oder Zurück drücken, um die Seite zu sehen</string>
+    <string name="web_opening_hint">Zum Abbrechen Zurück drücken</string>
     <string name="web_step_loading">Seite wird geladen…</string>
     <string name="web_step_search">Titel wird gesucht…</string>
     <string name="web_step_play">Video wird gestartet…</string>
     <string name="web_step_done">Gefunden! Der Player startet…</string>
-    <string name="web_step_failed">Start fehlgeschlagen. Jetzt du.</string>
+    <string name="web_step_failed">Start fehlgeschlagen.</string>
     <string name="home_going">Weiter zur Startseite…</string>
     <string name="web_pick_episode">S%1$d E%2$d: auf der Seite auswählen</string>
     <string name="category_hint_tv">Halte OK auf einer Seite gedrückt für Favoriten und Mirrors</string>
@@ -151,4 +151,10 @@
     <string name="filter_genre">Genre</string>
     <string name="filter_category">Kategorie</string>
     <string name="filter_find">In der Liste suchen</string>
+    <string name="web_try_again">Erneut versuchen</string>
+    <string name="web_open_site">Website öffnen</string>
+    <string name="web_none_worked">Keine von %1$d Websites konnte das gerade abspielen</string>
+    <string name="web_none_hint">Versuche es erneut, oder drücke Zurück und wähle eine andere Website</string>
+    <string name="web_needs_person">%1$s möchte prüfen, ob du ein Mensch bist. Öffne dafür die Website</string>
+    <string name="web_says">%1$s meldet: %2$s</string>
 </resources>

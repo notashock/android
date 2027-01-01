@@ -89,12 +89,12 @@
     <string name="title_episode">Episódio %1$d</string>
     <string name="title_no_site_toast">Nenhum site para assistir</string>
     <string name="web_opening_episode">Abrindo S%1$d E%2$d…</string>
-    <string name="web_opening_hint">Toque ou pressione Voltar para ver a página</string>
+    <string name="web_opening_hint">Pressione Voltar para cancelar</string>
     <string name="web_step_loading">Carregando a página…</string>
     <string name="web_step_search">Procurando o título…</string>
     <string name="web_step_play">Iniciando o vídeo…</string>
     <string name="web_step_done">Achei! Abrindo o player…</string>
-    <string name="web_step_failed">Não iniciou. Agora é com você.</string>
+    <string name="web_step_failed">Não iniciou.</string>
     <string name="home_going">Indo para o Início…</string>
     <string name="web_pick_episode">T%1$d E%2$d: escolha na página</string>
     <string name="category_hint_tv">Segure OK em um site para favoritos e espelhos</string>
@@ -151,4 +151,10 @@
     <string name="filter_genre">Gênero</string>
     <string name="filter_category">Categoria</string>
     <string name="filter_find">Procurar na lista</string>
+    <string name="web_try_again">Tentar de novo</string>
+    <string name="web_open_site">Abrir o site</string>
+    <string name="web_none_worked">Nenhum de %1$d sites conseguiu reproduzir isto agora</string>
+    <string name="web_none_hint">Tente de novo, ou pressione Voltar e escolha outro site</string>
+    <string name="web_needs_person">%1$s quer verificar se você é uma pessoa. Abra o site para isso</string>
+    <string name="web_says">%1$s diz: %2$s</string>
 </resources>
