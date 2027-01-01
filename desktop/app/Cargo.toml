@@ -24,6 +24,7 @@ parking_lot = "0.12"
 log = "0.4"
 dirs = "6"
 sha1_smol = "1"
+sha2 = "0.11"
 rust_cast = "0.21"
 mdns-sd = "0.13"
 

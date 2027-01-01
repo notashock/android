@@ -1,10 +1,11 @@
 # Changelog
 
-Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes.
+Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes. The Windows app's releases (`desktop-vX.Y.Z` tags) take theirs from a section named `## Windows X.Y.Z`.
 
-## Unreleased
+## Windows 0.5.0
 
-### 🪟 Windows
+### ✨ New
+- **Updates in the app**: when a newer version is out, a button shows at the top of the window. It tells what changed, downloads the installer and checks it, then installs it and opens the new version. Settings, Your data has Check now and a switch for looking automatically.
 - **No site is shown while a title loads.** In 0.4.0 the sites tried in the background could open in a window without a title bar or a close button, in the middle of the screen. They now work in windows that Windows does not draw at all, and cannot go full screen.
 - **A loading screen in the app itself**: which site is being tried and how far it is, **Next site** (Alt+→) and **Cancel** (Esc).
 - **Faster loading**: up to three sites are tried at once instead of two. A site that fails, says it cannot play or asks whether you are a person is replaced at once, and the film no longer waits for its intro times.
@@ -12,8 +13,11 @@ Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and An
 - **New subtitle list in the player.** "Find subtitles" used to open in the main window, behind the film. Now everything is in one list over the film: the film's own subtitles, the site's files by name, and what OpenSubtitles has, your language first. **Try another** takes the next file when the text or timing is wrong. Size, height and timing have − and + buttons, and size and height stay for the next film.
 - What you picked stays on when the film goes on from another site, and a site's file in a language that is not yours no longer comes on by itself.
 - Without an internet connection the app says so, and no longer counts it against the sites.
+- **Sites with several audio languages go first.** The app remembers which sites' films really had more than one, and until it has seen one it goes by the site list's "Dual Audio" tag. A site that often fails still goes below one that works.
 
-### 📱 Android, TV and Windows
+## 2.36.0
+
+### ✨ New
 - **Sites with several audio languages go first.** The app remembers which sites' films really had more than one, and until it has seen one it goes by the site list's "Dual Audio" tag. A site that often fails still goes below one that works.
 
 ## 2.35.0

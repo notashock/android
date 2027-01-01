@@ -54,6 +54,7 @@ pub struct AppState {
     pub player: Mutex<Option<crate::player::PlayerSession>>,
     pub downloads: Mutex<Vec<crate::downloads::Download>>,
     pub warp_child: Mutex<Option<tokio::process::Child>>,
+    pub update: Mutex<crate::update::Update>,
     /// Self-learning site order, and the site attempt in progress.
     pub ranker: Mutex<anant_core::ranking::Ranker>,
     pub attempt: Mutex<crate::ranking::Attempt>,
@@ -76,6 +77,7 @@ impl AppState {
             player: Mutex::new(None),
             downloads: Mutex::new(Vec::new()),
             warp_child: Mutex::new(None),
+            update: Mutex::new(Default::default()),
             ranker: Mutex::new(Default::default()),
             attempt: Mutex::new(Default::default()),
             race: Mutex::new(Default::default()),

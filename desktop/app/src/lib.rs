@@ -7,6 +7,7 @@
 //! - `downloads` HLS/DASH → MP4 with ffmpeg                             [Downloads]
 //! - `cast`      DLNA and Chromecast, with a header-adding relay        [Cast, Dlna, Chromecast]
 //! - `warp`      Cloudflare WARP helper as a local proxy                [Warp]
+//! - `update`    newer releases on GitHub, and installing them         [Update]
 //! - `net`       the app's own HTTP (catalog, sync), cached            [Catalog.get, Warp.open]
 //! - `store`     settings and files on disk                             [SharedPreferences]
 
@@ -22,6 +23,7 @@ pub mod ranking;
 pub mod sources;
 pub mod state;
 pub mod store;
+pub mod update;
 pub mod warp;
 
 use serde_json::{json, Map, Value};
@@ -129,6 +131,7 @@ pub fn run() {
             app.manage(AppState::new(store));
             downloads::load(&app.state::<AppState>());
             ranking::load(&app.state::<AppState>());
+            tauri::async_runtime::spawn(update::watch(app.handle().clone()));
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let state = handle.state::<AppState>();
@@ -208,6 +211,11 @@ pub fn run() {
             cast::cast_stop,
             warp::warp_set,
             warp::warp_status,
+            update::update_status,
+            update::update_check,
+            update::update_skip,
+            update::update_download,
+            update::update_install,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Let's Play");
