@@ -35,6 +35,8 @@ trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$WWW"' EXIT
 adb install -r LetsPlay-Android-test.apk > /dev/null || exit 1
 adb shell pm grant $APP android.permission.POST_NOTIFICATIONS
 adb logcat -G 16M; adb logcat -c
+# Android's one-time "Viewing full screen" card lies over the first full-screen video and holds the focus: the player's controls stay up under it
+adb shell settings put secure immersive_mode_confirmations confirmed
 APP_UID=$(adb shell pm list packages -U $APP | sed -n 's/.*uid:\([0-9]*\).*/\1/p')
 "$(type -P adb)" logcat --uid="$APP_UID" > "$OUT/app.log" 2>/dev/null &   # as it happens: it must outlive the emulator
 adb shell am start -W -n $APP/.Home > /dev/null
@@ -66,10 +68,19 @@ adb shell am start -n $APP/.WebActivity --es site Test --es siteUrl http://10.0.
 sleep 2; shot 3-page
 plays "a page hands its DASH video over" "chunk-stream0-00006" 4-dash
 
-# Random taps through the screens
+# Random taps through the screens, with the player closed
+adb shell input keyevent BACK
 adb shell am start -n $APP/.Home > /dev/null
 adb shell monkey -p $APP -s 7 --throttle 150 --pct-syskeys 0 --pct-appswitch 5 400 > "$OUT/monkey.log" 2>&1 && ok "400 random events" || bad "400 random events"
 shot 5-after-taps
+
+# Out of a playing film to the home screen: it goes on in a small window
+adb shell am force-stop $APP; PID=
+adb shell am start -W -n $APP/.PlayerActivity --es url http://10.0.2.2:8099/hls/video.m3u8 --es headers '{}' --es site Test --es pageTitle Film > /dev/null
+sleep 8; PID=$(adb shell pidof $APP)
+adb shell am start -n $APP/.Home > /dev/null
+sleep 8; shot 6-small-window
+if [ -n "$PID" ] && [ "$(adb shell pidof $APP)" = "$PID" ]; then ok "the film goes on in a small window"; else bad "the small window: the app is gone"; fi
 adb logcat -d > "$OUT/logcat.txt"
 # Only this app's own lines: the system's apps log missing classes too
 adb get-state > /dev/null 2>&1 || bad "the emulator is gone"
