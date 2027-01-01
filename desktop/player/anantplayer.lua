@@ -431,7 +431,7 @@ end
 
 -- the top left: Back, and what plays
 local function heading()
-	button('leave', 'arrow_back', 40 * S, 38 * S, 'Back to AnantPlay', function() mp.command('quit') end, 26)
+	button('leave', 'arrow_back', 40 * S, 38 * S, "Back to Let's Play", function() mp.command('quit') end, 26)
 	local line = {}
 	for _, s in ipairs({ state.line, quality() }) do if s ~= '' then line[#line + 1] = s end end
 	if prop['speed'] and prop['speed'] ~= 1 then line[#line + 1] = string.format('%g×', prop['speed']) end

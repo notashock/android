@@ -190,7 +190,7 @@ fn args(state: &AppState, req: &PlayRequest, start: f64, pipe: &str) -> Vec<Stri
         "--cache=yes".into(),
         format!("--cache-secs={AHEAD_SECS}"),
         "--save-position-on-quit=no".into(),
-        format!("--title=AnantPlayer · {}", if req.title.is_empty() { "AnantPlay" } else { &req.title }),
+        format!("--title=LetsPlayer · {}", if req.title.is_empty() { "Let's Play" } else { &req.title }),
         format!("--force-media-title={}{}", req.title, if req.episode.is_empty() { String::new() } else { format!(" · {}", req.episode) }),
         format!("--speed={}", state.store.get("speed").and_then(|v| v.as_f64()).unwrap_or(1.0)),
     ];
@@ -531,7 +531,7 @@ fn player_action(app: &AppHandle, action: &str) {
         }
         "download" => {
             let _ = app.emit("player-download", json!({"req": req}));
-            let _ = command(&state, json!(["script-message", "ap-say", "Download started: see Downloads in AnantPlay", "4000"]));
+            let _ = command(&state, json!(["script-message", "ap-say", "Download started: see Downloads in Let's Play", "4000"]));
         }
         "subtitles" => {
             let _ = app.emit("player-subtitles", json!({"req": req}));
@@ -888,7 +888,7 @@ fn give_up(app: &AppHandle, pid: u32) {
     score_failure(app, pid);
     let Some(req) = session(&state, pid, |p| p.req.clone()) else { return };
     if req.id.is_empty() {
-        let _ = app.emit("error", format!("AnantPlayer could not play {}", req.title));
+        let _ = app.emit("error", format!("LetsPlayer could not play {}", req.title));
     }
     leave(&state, if req.id.is_empty() { After::OwnPlayer } else { After::Failed });
 }

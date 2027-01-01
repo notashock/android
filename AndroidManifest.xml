@@ -16,7 +16,7 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
     <uses-feature android:name="android.software.leanback" android:required="false"/>
 
-    <application android:name=".App" android:label="AnantPlay" android:icon="@mipmap/ic_launcher" android:banner="@drawable/banner"
+    <application android:name=".App" android:label="Let's Play" android:icon="@mipmap/ic_launcher" android:banner="@drawable/banner"
         android:theme="@style/AppTheme" android:largeHeap="true" android:usesCleartextTraffic="true" android:supportsRtl="true" android:extractNativeLibs="true">
         <activity android:name=".Home" android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode">
@@ -25,10 +25,11 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
             </intent-filter>
-            <!-- anantplay:// links (Home.openLink): adb, launchers and other apps; not BROWSABLE, so web pages cannot fire them -->
+            <!-- letsplay:// links (and anantplay://, the earlier name; Home.openLink): adb, launchers and other apps; not BROWSABLE, so web pages cannot fire them -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="letsplay"/>
                 <data android:scheme="anantplay"/>
             </intent-filter>
         </activity>

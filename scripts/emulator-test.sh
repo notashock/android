@@ -1,6 +1,6 @@
 #!/bin/bash
 # Smoke test of the packed app in a running emulator: finds what the code shrinker cut away by mistake (r8.pro) and whether the
-# WARP helper starts. Needs adb, ffmpeg, python3 and AnantPlay-Android-test.apk (TEST_X86=1 warp-rs/build.sh; TEST_EXPORT=1 ./build.sh).
+# WARP helper starts. Needs adb, ffmpeg, python3 and LetsPlay-Android-test.apk (TEST_X86=1 warp-rs/build.sh; TEST_EXPORT=1 ./build.sh).
 # Leaves screenshots and the log in emulator-out/.
 set -u
 cd "$(dirname "$0")/.."
@@ -32,7 +32,7 @@ H
 python3 -m http.server 8099 --directory "$WWW" > "$OUT/server.log" 2>&1 &
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$WWW"' EXIT
 
-adb install -r AnantPlay-Android-test.apk > /dev/null || exit 1
+adb install -r LetsPlay-Android-test.apk > /dev/null || exit 1
 adb shell pm grant $APP android.permission.POST_NOTIFICATIONS
 adb logcat -G 16M; adb logcat -c
 APP_UID=$(adb shell pm list packages -U $APP | sed -n 's/.*uid:\([0-9]*\).*/\1/p')

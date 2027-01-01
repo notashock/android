@@ -1082,11 +1082,11 @@ public class Home extends Activity {
 
     static final int RAIL = 86;   // dp: the floating rail and the gap around it
 
-    /** The app's name, written like the project banner: Anant in white, Play in the accent red. */
+    /** The app's name, written like the project banner: Let's in white, Play in the accent red. */
     TextView brand(float size) {
         TextView name = text("", size, TEXT, true);
-        android.text.SpannableString s = new android.text.SpannableString("AnantPlay");
-        s.setSpan(new android.text.style.ForegroundColorSpan(ACCENT), 5, 9, 0);
+        android.text.SpannableString s = new android.text.SpannableString("Let's Play");
+        s.setSpan(new android.text.style.ForegroundColorSpan(ACCENT), 6, 10, 0);
         name.setText(s);
         name.setSingleLine();
         return name;
@@ -1104,7 +1104,7 @@ public class Home extends Activity {
         ll.bottomMargin = dp(8);
         r.addView(logo, ll);
         holdable(logo);
-        logo.setContentDescription("AnantPlay");
+        logo.setContentDescription("Let's Play");
         ImageView search = iconButton(R.drawable.ic_search, App.t(R.string.home_search), v -> startActivity(new Intent(this, SearchActivity.class)));
         search.setColorFilter(TEXT);
         search.setBackground(rounded(0x1FFFFFFF, dp(22)));
@@ -2208,14 +2208,14 @@ public class Home extends Activity {
     static final String[] LINK_TABS = {"home", "movies", "tv", "sports", "anime", "iptv", "mature", "settings"};   // by tab
 
     /**
-     * anantplay:// links, from adb, launchers and other apps (not web pages: the filter is not BROWSABLE). A tab, with its chips:
-     * anantplay://movies?lang=Hindi&genre=Action (lang=All for All). A page, opened over Home: anantplay://title/movie/tt1375666
-     * (?name=, ?anime=1), anantplay://search?q=batman, anantplay://sites/Movies or anantplay://sites?language=Hindi,
-     * anantplay://platform/<id>?kind=series, anantplay://sources, anantplay://downloads. anantplay://mature shows the 18+ tab (as About taps
+     * letsplay:// links (and anantplay://, the earlier name), from adb, launchers and other apps (not web pages: the filter is not BROWSABLE). A tab, with its chips:
+     * letsplay://movies?lang=Hindi&genre=Action (lang=All for All). A page, opened over Home: letsplay://title/movie/tt1375666
+     * (?name=, ?anime=1), letsplay://search?q=batman, letsplay://sites/Movies or letsplay://sites?language=Hindi,
+     * letsplay://platform/<id>?kind=series, letsplay://sources, letsplay://downloads. letsplay://mature shows the 18+ tab (as About taps
      * do) and opens it. True when it picked a tab (the caller draws it).
      */
     boolean openLink(Uri u) {
-        if (u == null || !"anantplay".equalsIgnoreCase(u.getScheme()) || u.getHost() == null) return false;
+        if (u == null || !("letsplay".equalsIgnoreCase(u.getScheme()) || "anantplay".equalsIgnoreCase(u.getScheme())) || u.getHost() == null) return false;
         String host = u.getHost().toLowerCase(java.util.Locale.ROOT), lang = u.getQueryParameter("lang"), genre = u.getQueryParameter("genre");
         List<String> path = u.getPathSegments();
         int t = java.util.Arrays.asList(LINK_TABS).indexOf(host);
@@ -2850,8 +2850,8 @@ public class Home extends Activity {
         tapOnce = this::tapAbout;
         section(App.t(R.string.home_about), R.drawable.ic_info, true);
         secBox.addView(settingRow(R.drawable.ic_language, App.t(R.string.home_about_site), "anantplay.github.io/android", null, v -> openLink("https://anantplay.github.io/android/")));
-        secBox.addView(settingRow(R.drawable.ic_code, App.t(R.string.home_about_source), "github.com/notashock/android", null, v -> openLink("https://github.com/notashock/android")));
-        secBox.addView(settingRow(R.drawable.ic_info, App.t(R.string.home_about_bug), "github.com/notashock/android/issues", null, v -> openLink("https://github.com/notashock/android/issues")));
+        secBox.addView(settingRow(R.drawable.ic_code, App.t(R.string.home_about_source), "github.com/notashock/letsplay", null, v -> openLink("https://github.com/notashock/letsplay")));
+        secBox.addView(settingRow(R.drawable.ic_info, App.t(R.string.home_about_bug), "github.com/notashock/letsplay/issues", null, v -> openLink("https://github.com/notashock/letsplay/issues")));
         TextView about = text(App.t(App.tv ? R.string.home_about_tv : R.string.home_about_phone, ver), sp(12, 11), MUTED, false);
         about.setPadding(u(52, 50), dp(6), dp(14), dp(12));
         about.setVisibility(secOpen ? View.VISIBLE : View.GONE);

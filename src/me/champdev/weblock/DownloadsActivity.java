@@ -101,7 +101,7 @@ public class DownloadsActivity extends Home {
         row.speed.setPadding(dp(10), 0, dp(4), 0);
         top.addView(row.speed);
         mid.addView(top);
-        TextView where = text(Downloads.pathOf(it), sp(10.5f, 10), MUTED, false);   // /sdcard/Download/AnantPlay/Name.ext
+        TextView where = text(Downloads.pathOf(it), sp(10.5f, 10), MUTED, false);   // /sdcard/Download/LetsPlay/Name.ext
         where.setMaxLines(2);   // the whole path: a long one wraps instead of being cut in the middle
         where.setEllipsize(TextUtils.TruncateAt.END);
         if (!where.getText().toString().isEmpty()) mid.addView(where);

@@ -3,7 +3,7 @@
 <resources>
     <string name="trakt_help">Marks movies and episodes you watch in the player as watched on Trakt, a free tracker. Titles opened from Movies, TV or Anime.</string>
     <string name="trakt_disconnect_title">Disconnect Trakt?</string>
-    <string name="trakt_disconnect_msg">AnantPlay stops telling Trakt what you watch. Your Trakt history stays.</string>
+    <string name="trakt_disconnect_msg">Let\'s Play stops telling Trakt what you watch. Your Trakt history stays.</string>
     <string name="trakt_connect">Connect Trakt</string>
     <string name="trakt_offline">Can\'t reach Trakt. Check WARP and try again.</string>
     <string name="trakt_connected">Trakt connected</string>
@@ -12,12 +12,12 @@
     <string name="trakt_marked">Marked watched on Trakt</string>
     <string name="anilist_help">Sets your progress on AniList when you watch an anime episode in the player. Titles opened from Anime. You sign in on AniList\'s own page.</string>
     <string name="anilist_disconnect_title">Disconnect AniList?</string>
-    <string name="anilist_disconnect_msg">AnantPlay stops updating AniList. Your list stays.</string>
+    <string name="anilist_disconnect_msg">Let\'s Play stops updating AniList. Your list stays.</string>
     <string name="anilist_connected">AniList connected</string>
     <string name="anilist_marked">AniList progress updated</string>
     <string name="mal_help">Sets your progress on MyAnimeList when you watch an anime episode in the player. Titles opened from Anime. You sign in on MyAnimeList\'s own page.</string>
     <string name="mal_disconnect_title">Disconnect MyAnimeList?</string>
-    <string name="mal_disconnect_msg">AnantPlay stops updating MyAnimeList. Your list stays.</string>
+    <string name="mal_disconnect_msg">Let\'s Play stops updating MyAnimeList. Your list stays.</string>
     <string name="mal_connected">MyAnimeList connected</string>
     <string name="mal_marked">MyAnimeList progress updated</string>
     <string name="tracker_signin_failed">Sign-in did not finish. Try again.</string>

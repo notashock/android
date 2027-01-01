@@ -31,10 +31,10 @@
     <string name="player_portrait">पोर्ट्रेट</string>
     <string name="player_full_screen">फ़ुल स्क्रीन</string>
     <string name="player_exit_full_screen">फ़ुल स्क्रीन से बाहर निकलें</string>
-    <string name="player_full_screen_failed">फ़ुल स्क्रीन के लिए AnantPlay का नया इंस्टॉलर चाहिए</string>
+    <string name="player_full_screen_failed">फ़ुल स्क्रीन के लिए Let\'s Play का नया इंस्टॉलर चाहिए</string>
     <string name="player_subs_file">सबटाइटल %1$d (%2$s)</string>
     <string name="player_channel_offline">चैनल ऑफ़लाइन है (%1$s)</string>
-    <string name="player_cant_play">AnantPlayer इसे नहीं चला सका (%1$s)</string>
+    <string name="player_cant_play">LetsPlayer इसे नहीं चला सका (%1$s)</string>
     <string name="player_resumed_at">%1$s से फिर शुरू</string>
     <string name="player_live">लाइव</string>
     <string name="player_no_servers">इस पेज पर सर्वर की लिस्ट नहीं मिली</string>
@@ -90,9 +90,9 @@
     <string name="cast_channel">कास्ट</string>
     <string name="cast_ready">आपके फ़ोन से कास्ट के लिए तैयार</string>
     <string name="cast_sending_video">आपके टीवी पर वीडियो भेजा जा रहा है</string>
-    <string name="cast_label_app">%1$s - AnantPlay (सुझाया गया)</string>
+    <string name="cast_label_app">%1$s - Let\'s Play (सुझाया गया)</string>
     <string name="cast_label_chromecast">%1$s - Chromecast</string>
-    <string name="cast_blocked">टीवी ने इसे नहीं खोला। टीवी पर: AnantPlay, सेटिंग, इस टीवी पर कास्ट करें, और अनुमति दें</string>
+    <string name="cast_blocked">टीवी ने इसे नहीं खोला। टीवी पर: Let\'s Play, सेटिंग, इस टीवी पर कास्ट करें, और अनुमति दें</string>
     <string name="cast_tv_cant_open">टीवी यह वीडियो नहीं खोल सका</string>
     <string name="cast_volume_down">वॉल्यूम −</string>
     <string name="cast_volume_up">वॉल्यूम +</string>

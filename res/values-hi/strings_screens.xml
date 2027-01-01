@@ -18,11 +18,11 @@
     <string name="web_download_failed">डाउनलोड नहीं हुआ: %1$s</string>
     <string name="web_saved">%1$s डाउनलोड्स में सेव हो गया</string>
     <string name="web_reload">रीलोड करें</string>
-    <string name="web_play_native">AnantPlayer में चलाएँ</string>
-    <string name="web_native_auto">AnantPlayer: ऑटो (वीडियो शुरू होते ही बदल जाता है)</string>
-    <string name="web_native_off">AnantPlayer: बंद</string>
-    <string name="web_native_off_toast">AnantPlayer बंद</string>
-    <string name="web_native_on_toast">AnantPlayer चालू</string>
+    <string name="web_play_native">LetsPlayer में चलाएँ</string>
+    <string name="web_native_auto">LetsPlayer: ऑटो (वीडियो शुरू होते ही बदल जाता है)</string>
+    <string name="web_native_off">LetsPlayer: बंद</string>
+    <string name="web_native_off_toast">LetsPlayer बंद</string>
+    <string name="web_native_on_toast">LetsPlayer चालू</string>
     <string name="web_use_warp">%1$s के लिए WARP इस्तेमाल करें</string>
     <string name="web_no_warp">%1$s के लिए WARP इस्तेमाल न करें</string>
     <string name="web_warp_on_site">इस साइट के लिए WARP चालू</string>

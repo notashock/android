@@ -252,7 +252,7 @@ pub fn open(app: &AppHandle, url: &str, ctx: SiteContext) -> Result<(), String> 
                 crate::race::hurry(&title_app);
             }
             if let Some(w) = title_app.get_webview_window(LABEL) {
-                let _ = w.set_title(&format!("{t} · AnantPlay"));
+                let _ = w.set_title(&format!("{t} · Let's Play"));
             }
         })
         .on_page_load(move |w, p| {
@@ -287,7 +287,7 @@ fn window<'a>(app: &'a AppHandle, label: &str, url: url::Url) -> WebviewWindowBu
     let state = app.state::<AppState>();
     let warp = state.warp();
     let b = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
-        .title("AnantPlay")
+        .title("Let's Play")
         .inner_size(1280.0, 800.0)
         .background_color(tauri::window::Color(11, 11, 14, 255))
         .initialization_script_for_all_frames(ALL_FRAMES_JS)

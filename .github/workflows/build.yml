@@ -52,14 +52,14 @@ jobs:
 
       - name: Check the APKs
         run: |
-          for f in AnantPlay-*.apk; do
+          for f in LetsPlay-*.apk; do
             "$ANDROID_HOME"/build-tools/35.0.0/apksigner verify --print-certs "$f" | grep -E "Signer #1 certificate (DN|SHA-256)"
           done
 
       - uses: actions/upload-artifact@v4
         with:
           name: apks
-          path: AnantPlay-*.apk
+          path: LetsPlay-*.apk
           if-no-files-found: error
 
       # Turns the line numbers in a stack trace back into the source's

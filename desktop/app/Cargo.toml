@@ -1,6 +1,6 @@
 [package]
 name = "anantplay"
-description = "AnantPlay for Windows: any streaming site, a real player"
+description = "Let's Play for Windows: any streaming site, a real player"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -31,10 +31,10 @@
     <string name="player_portrait">Retrato</string>
     <string name="player_full_screen">Tela cheia</string>
     <string name="player_exit_full_screen">Sair da tela cheia</string>
-    <string name="player_full_screen_failed">A tela cheia precisa do instalador mais recente do AnantPlay</string>
+    <string name="player_full_screen_failed">A tela cheia precisa do instalador mais recente do Let\'s Play</string>
     <string name="player_subs_file">Legendas %1$d (%2$s)</string>
     <string name="player_channel_offline">O canal está fora do ar (%1$s)</string>
-    <string name="player_cant_play">O AnantPlayer não conseguiu reproduzir isto (%1$s)</string>
+    <string name="player_cant_play">O LetsPlayer não conseguiu reproduzir isto (%1$s)</string>
     <string name="player_resumed_at">Retomado em %1$s</string>
     <string name="player_live">AO VIVO</string>
     <string name="player_no_servers">Nenhuma lista de servidores encontrada nesta página</string>
@@ -90,9 +90,9 @@
     <string name="cast_channel">Transmitir</string>
     <string name="cast_ready">Pronto para receber vídeos do seu celular</string>
     <string name="cast_sending_video">Enviando um vídeo para a sua TV</string>
-    <string name="cast_label_app">%1$s - AnantPlay (Recomendado)</string>
+    <string name="cast_label_app">%1$s - Let\'s Play (Recomendado)</string>
     <string name="cast_label_chromecast">%1$s - Chromecast</string>
-    <string name="cast_blocked">A TV não abriu. Na TV: AnantPlay, Configurações, Transmitir para esta TV, e permita</string>
+    <string name="cast_blocked">A TV não abriu. Na TV: Let\'s Play, Configurações, Transmitir para esta TV, e permita</string>
     <string name="cast_tv_cant_open">A TV não conseguiu abrir este vídeo</string>
     <string name="cast_volume_down">Volume −</string>
     <string name="cast_volume_up">Volume +</string>

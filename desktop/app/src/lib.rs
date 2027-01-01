@@ -115,11 +115,12 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            // the folder keeps the app's earlier name: settings, history and site stats of every install are in it
             let dir = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("AnantPlay");
             init_log(&dir);
-            log::info!("AnantPlay {} starting, data in {}", app.package_info().version, dir.display());
+            log::info!("Let's Play {} starting, data in {}", app.package_info().version, dir.display());
             let store = store::Store::open(dir);
-            // AnantPlayer became the default player with the racing engine: an "off" saved before that was the old default
+            // LetsPlayer became the default player with the racing engine: an "off" saved before that was the old default
             if !store.bool("racing", false) {
                 store.set("anantPlayer", serde_json::Value::Null);
                 store.set("racing", true.into());
@@ -206,5 +207,5 @@ pub fn run() {
             warp::warp_status,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running AnantPlay");
+        .expect("error while running Let's Play");
 }

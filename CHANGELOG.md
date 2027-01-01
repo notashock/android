@@ -4,6 +4,10 @@ Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and An
 
 ## 2.35.0
 
+### 🏷️ Renamed
+- **AnantPlay is now Let's Play**, and its player is LetsPlayer. It installs over the app you have: history, settings, sources and sign-ins stay, and phones and TVs on either name still cast to each other.
+- New downloads go to *Download/LetsPlay*, unless you picked a folder yourself. Finished ones stay where they are.
+
 ### ✨ New
 - **New streaming engine**: Watch opens your best site, and a second one joins unseen when the first is slower than usual. The first stream that really plays wins. This replaces waiting up to 30 seconds on each site in turn.
 - **Streams are tested before the player opens**: the playlist is read and the first piece of video fetched, so a dead link moves on without an error screen.

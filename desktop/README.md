@@ -1,6 +1,6 @@
-# AnantPlay for Windows (Rust)
+# Let's Play for Windows (Rust)
 
-A native Windows port of the AnantPlay Android TV app: it opens the streaming sites you add, spots the video a page
+A native Windows port of the Let's Play Android TV app: it opens the streaming sites you add, spots the video a page
 starts, and plays it in a real player. Built with **Rust + Tauri 2**, with **mpv** as the player.
 
 ## Why this stack
@@ -8,7 +8,7 @@ starts, and plays it in a real player. Built with **Rust + Tauri 2**, with **mpv
 | Android piece | Windows piece | Why |
 |---|---|---|
 | `WebView` + `shouldInterceptRequest` | **WebView2** (Edge) via Tauri, with our own `WebResourceRequested` hook | WebView2 is already on every Windows 10/11 PC, and it is the only Windows web engine that lets a host app see *every* request a page makes, iframes included. That is what stream detection needs. |
-| ExoPlayer ("AnantPlayer") | **mpv** in its own process, driven over JSON IPC, with our own controls (`player/anantplayer.lua`: laid out like YouTube's, with a lock and picture sizes) and the icon font of **uosc** | mpv decodes on the GPU (D3D11), plays HLS/DASH/every subtitle format, and a decoder crash can't take the app down. The IPC pipe gives Rust the position for *Continue watching* and lets it send commands. |
+| ExoPlayer ("LetsPlayer") | **mpv** in its own process, driven over JSON IPC, with our own controls (`player/anantplayer.lua`: laid out like YouTube's, with a lock and picture sizes) and the icon font of **uosc** | mpv decodes on the GPU (D3D11), plays HLS/DASH/every subtitle format, and a decoder crash can't take the app down. The IPC pipe gives Rust the position for *Continue watching* and lets it send commands. |
 | Java app logic | **Rust** (`core/` and `app/src/`) | Fast start-up and low memory, and the compiler catches threading bugs (the sniffer is fed from WebView2's UI thread while the player runs on Tokio). |
 | Android views | **HTML/CSS/JS** in `ui/` | Tauri renders the app's own screens in WebView2 too, so the TV look (sidebar, rows, posters) is plain CSS. |
 | Own HLS/DASH downloader | **ffmpeg** (`-c copy`, `+faststart`) | Same result (seekable MP4, no re-encoding) in one process instead of 1,600 lines of muxer. |
@@ -53,7 +53,7 @@ npx --yes @tauri-apps/cli@2 build           # installers in desktop\target\relea
 ```
 
 GitHub Actions (`.github/workflows/windows-desktop.yml`) does the same on `windows-latest` and uploads
-the `AnantPlay_x.y.z_x64_en-US.msi` installer as the run's artifact (the .msi itself, not a zip); pushing a
+the `LetsPlay_x.y.z_x64_en-US.msi` installer as the run's artifact (the .msi itself, not a zip); pushing a
 `desktop-vX.Y.Z` tag publishes it as a release.
 
 ## What works how (feature map)
@@ -62,10 +62,10 @@ the `AnantPlay_x.y.z_x64_en-US.msi` installer as the run's artifact (the .msi it
   sites, mirrors (right-click a site). Ads, pop-ups and redirects are blocked (HaGeZi lists, weekly).
 - **Stream detection:** every request of the page and its iframes goes through `Sniffer` (HLS before DASH, newest master
   playlist, whole-movie MP4s over 100 MB, subtitles, promo clips ignored, the old episode ignored after a switch). After
-  700 ms the stream goes to AnantPlayer with the page's Referer/Origin/User-Agent; the page is minimised and muted.
+  700 ms the stream goes to LetsPlayer with the page's Referer/Origin/User-Agent; the page is minimised and muted.
   A title opened from the app has a cover over its page (`cover.js`) until a stream plays; `page.js` reports a page that
   says it cannot play, and when no site worked the app offers Try again or the site's own page.
-  AnantPlayer off in Settings: the page plays it, and the ▶ AnantPlayer button (or P) on the page hands it over.
+  LetsPlayer off in Settings: the page plays it, and the ▶ LetsPlayer button (or P) on the page hands it over.
 - **Player:** resume where you stopped, intro/recap/credits skip (TheIntroDB, AniSkip; press S or automatic), quality,
   audio and subtitle tracks, subtitle search, speed, previous/next episode (catalog titles: the next episode's page on the
   same site; other sites: their Next button), Servers (back to the page), cast, download.

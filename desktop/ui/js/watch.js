@@ -160,7 +160,7 @@ export async function castPicker(req, pos = 0) {
   const box = h('div', {}, h('div', { class: 'spinner' }), h('p', { class: 'muted' }, 'Looking for TVs on your network…'));
   modal('Cast to a TV', box, [{ label: 'Close' }]);
   const devices = await invoke('cast_devices').catch(() => []);
-  if (!devices.length) { box.replaceChildren(h('p', {}, 'No TV found. The TV must be on the same Wi-Fi as this PC (Chromecast, or a DLNA TV / AnantPlay on Android TV).')); return; }
+  if (!devices.length) { box.replaceChildren(h('p', {}, 'No TV found. The TV must be on the same Wi-Fi as this PC (Chromecast, or a DLNA TV / Let\'s Play on Android TV).')); return; }
   box.replaceChildren(h('div', { class: 'list' }, devices.map(d => h('div', {
     class: 'item', onclick: async () => {
       closeModal();

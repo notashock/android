@@ -24,3 +24,10 @@
 -dontwarn androidx.exifinterface.media.ExifInterface
 # Newer than the SDK this is built with (Android 15); ExoPlayer checks the version first
 -dontwarn android.media.LoudnessCodecController*
+
+# OkHttp (its own rules, META-INF/proguard/okhttp3.pro in the jar) and Okio: parts for other Java platforms, not packed
+-dontwarn org.codehaus.mojo.animal_sniffer.*
+-dontwarn okhttp3.internal.platform.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**

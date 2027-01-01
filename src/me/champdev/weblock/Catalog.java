@@ -192,7 +192,7 @@ final class Catalog {
             String text = f.exists() && System.currentTimeMillis() - f.lastModified() < 24 * 3600_000L ? Sites.readAll(new java.io.FileInputStream(f)) : null;
             if (text == null) {
                 java.net.HttpURLConnection c = Warp.connect(url, java.net.Proxy.NO_PROXY, 6000, 15000);
-                c.setRequestProperty("User-Agent", "AnantPlay (https://github.com/AnantPlay/android)");   // Wikidata asks every client to say who it is
+                c.setRequestProperty("User-Agent", "LetsPlay (https://github.com/notashock/letsplay)");   // Wikidata asks every client to say who it is
                 c.setRequestProperty("Accept", "application/sparql-results+json");
                 try (java.io.InputStream in = c.getInputStream()) { text = Sites.readAll(in); } finally { c.disconnect(); }
                 try (FileOutputStream o = new FileOutputStream(f)) { o.write(text.getBytes(StandardCharsets.UTF_8)); }
