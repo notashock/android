@@ -25,7 +25,7 @@ Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and An
 - **A Back arrow on every pop-up**, in the player and in the rest of the app. A list opened from another list goes back to that one.
 
 ### 📦 Smaller
-- **The app is a third of its size**: 4.2 MB instead of 12.6 MB. The WARP helper is rewritten in Rust (1.4 MB instead of 7.8 MB, both processor types together), and the build leaves out library code the app never uses.
+- **The app is about a third of its size**: about 4.5 MB instead of 12.6 MB. The WARP helper is rewritten in Rust (1.4 MB instead of 7.8 MB, both processor types together), and the build leaves out library code the app never uses.
 - Your WARP account and settings are kept.
 
 ### 🐞 Fixed
