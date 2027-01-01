@@ -59,6 +59,29 @@ jobs:
           # the product name has a space and an apostrophe; the file's name has neither
           $msi = Rename-Item $msi.FullName ($msi.Name -replace "Let's Play", 'LetsPlay') -PassThru
           "path=$($msi.FullName)" >> $env:GITHUB_OUTPUT
+      # Let's Play was AnantPlay up to 0.3.1: installing over it must replace it, in the folder the user had picked
+      - name: Upgrade from AnantPlay 0.3.1
+        shell: pwsh
+        timeout-minutes: 10
+        env: { MSI: '${{ steps.msi.outputs.path }}', GH_TOKEN: '${{ github.token }}' }
+        run: |
+          function Install($msi, $more) {
+            $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /norestart /l*v `"$env:RUNNER_TEMP\msi.log`" $more" -Wait -PassThru
+            if ($p.ExitCode -notin 0, 3010) { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 60; throw "msiexec ended with $($p.ExitCode) for $msi" }
+          }
+          gh release download desktop-v0.3.1 --repo $env:GITHUB_REPOSITORY --pattern '*.msi' --output "$env:RUNNER_TEMP\old.msi"
+          if ($LASTEXITCODE) { throw 'The 0.3.1 installer could not be downloaded' }
+          $dir = 'C:\Other_Files\Anant-play'
+          Install "$env:RUNNER_TEMP\old.msi" "INSTALLDIR=`"$dir`""
+          if (-not (Test-Path "$dir\anantplay.exe")) { throw 'AnantPlay 0.3.1 did not install' }
+          Install $env:MSI ''
+          $apps = Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -in 'AnantPlay', "Let's Play"
+          $menu = Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter *.lnk | Where-Object BaseName -in 'AnantPlay', "Let's Play"
+          $found = "apps: $($apps.DisplayName -join ', '); start menu: $($menu.BaseName -join ', '); folder: $((Get-ChildItem $dir -ErrorAction Ignore).Name -join ', ')"
+          Write-Output "::notice::$found"
+          if (($apps.DisplayName -join) -ne "Let's Play") { throw 'AnantPlay was not replaced' }
+          if (($menu.BaseName -join) -ne "Let's Play") { throw 'The Start menu entry is wrong' }
+          if (-not (Test-Path "$dir\LetsPlay.exe") -or (Test-Path "$dir\anantplay.exe")) { throw 'The program is not in the folder AnantPlay was in' }
       # archive: false uploads the file as is, so the download is the .msi, not a zip (upload-artifact v7+)
       - uses: actions/upload-artifact@v7
         with:
