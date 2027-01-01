@@ -69,6 +69,8 @@ pub struct PlayRequest {
     /// From the IPTV tab: a failed start marks the channel dead.
     pub iptv: bool,
     pub dash: bool,
+    /// The sound, when it is a stream of its own (`probe::whole`).
+    pub audio: Vec<String>,
     /// The site's key in the ranking ("" = not a catalog title on a site), and how long it took to bring this stream.
     pub key: String,
     pub found_ms: u64,
@@ -224,9 +226,26 @@ fn args(state: &AppState, req: &PlayRequest, start: f64, pipe: &str) -> Vec<Stri
     for s in &req.subs {
         a.push(format!("--sub-file={}", s.url));
     }
+    if !req.audio.is_empty() {
+        a.push(format!("--demuxer-lavf-o=protocol_whitelist=[{JOINED_MAY}]"));
+    }
     a.push("--".into());
-    a.push(req.url.clone());
+    a.push(source(state, req));
     a
+}
+
+/// What a playlist on this PC may lead to: ffmpeg lets a local one open nothing from the internet by itself.
+const JOINED_MAY: &str = "file,http,https,tcp,tls,crypto,data,httpproxy";
+
+/// What mpv opens. A picture and its sound that come apart are named in one playlist of our own: given to mpv as two
+/// files they run out of step after every jump, by up to a piece of the stream.
+fn source(state: &AppState, req: &PlayRequest) -> String {
+    if req.audio.is_empty() {
+        return req.url.clone();
+    }
+    let file = state.store.dir.join("joined.m3u8");
+    crate::store::write_atomic(&file, anant_core::engine::joined(&req.url, &req.audio).as_bytes());
+    file.display().to_string()
 }
 
 /// The page's headers as mpv takes them: many stream servers refuse a request without the page's Referer / Origin.
@@ -869,8 +888,9 @@ fn load(state: &AppState, pid: u32, new: Option<PlayRequest>) {
     set("referrer", json!(h.referrer));
     set("http-header-fields", json!(h.others));
     set("sub-files", json!(req.subs.iter().map(|s| s.url.as_str()).collect::<Vec<_>>()));
+    set("demuxer-lavf-o", if req.audio.is_empty() { json!({}) } else { json!({"protocol_whitelist": JOINED_MAY}) });
     set("start", json!(if req.live || pos <= 0.0 { "none".to_string() } else { format!("{pos:.1}") }));
-    command(state, json!(["loadfile", req.url, "replace"]));
+    command(state, json!(["loadfile", source(state, &req), "replace"]));
     introduce(state, pid);
 }
 

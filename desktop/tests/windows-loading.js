@@ -16,7 +16,15 @@ const until = async (what, ms) => { for (const end = Date.now() + ms; Date.now()
 // ---- the sites ----
 execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=10', '-t', '60', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '20', '-hls_time', '4', '-hls_list_size', '0', path.join(dir, 'film.m3u8')]);
 execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=10', '-t', '20', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', path.join(dir, 'clip.mp4')]);
+// picture and sound apart, as some sites send them
+const TEST = t => ['-f', 'lavfi', '-t', '60', '-i', t], HLS = ['-hls_time', '4', '-hls_list_size', '0'];
+execFileSync(ffmpeg, ['-v', 'error', ...TEST('testsrc2=s=640x360:r=10'), ...TEST('sine=440'), '-map', '0', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '20', ...HLS, path.join(dir, 'picture.m3u8'), '-map', '1', '-c:a', 'aac', ...HLS, path.join(dir, 'sound.m3u8')]);
+// the playlist that names both, under an address that does not look like one
+fs.writeFileSync(path.join(dir, 'names'), '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Hindi",LANGUAGE="hi",DEFAULT=YES,URI="sound.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=300000,AUDIO="a"\npicture.m3u8\n');
 const PAGES = {
+  silent: `<h1>SITE PAGE</h1><script>fetch('/picture.m3u8?silent')</script>`,
+  apart: `<h1>SITE PAGE</h1><script>fetch('/picture.m3u8'); setTimeout(() => fetch('/sound.m3u8'), 1500)</script>`,
+  named: `<h1>SITE PAGE</h1><script>fetch('/picture.m3u8'); setTimeout(() => fetch('/names'), 1500)</script>`,
   dead: '<h1>Sorry, this video is not available</h1>',
   slow: '<h1>SITE PAGE</h1><p>It loads and loads</p>',
   // brings its film only when it is really seen as open: visible, drawn, and its own video runs. It asks for full screen first
@@ -37,11 +45,11 @@ const srv = http.createServer((q, r) => {
   if (p.startsWith('say?')) { said.push(decodeURIComponent(p.slice(4))); r.writeHead(204); return r.end(); }
   const page = PAGES[p.replace(/\d+$/, '')];
   if (page) { r.writeHead(200, { 'content-type': 'text/html' }); return r.end('<!doctype html><title>' + p + '</title><body style="background:#fd0">' + page); }
-  const f = path.join(dir, path.basename(p));
+  const f = path.join(dir, path.basename(p.split('?')[0]));
   if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); }
   const all = fs.readFileSync(f), m = /bytes=(\d+)-(\d*)/.exec(q.headers.range || '');
   const from = m ? +m[1] : 0, to = m && m[2] ? Math.min(+m[2], all.length - 1) : all.length - 1;
-  r.writeHead(m ? 206 : 200, { 'content-type': f.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : f.endsWith('.ts') ? 'video/mp2t' : 'video/mp4', 'accept-ranges': 'bytes', ...(m ? { 'content-range': `bytes ${from}-${to}/${all.length}` } : {}) });
+  r.writeHead(m ? 206 : 200, { 'content-type': f.endsWith('.m3u8') || f.endsWith('names') ? 'application/vnd.apple.mpegurl' : f.endsWith('.ts') ? 'video/mp2t' : 'video/mp4', 'accept-ranges': 'bytes', ...(m ? { 'content-range': `bytes ${from}-${to}/${all.length}` } : {}) });
   r.end(all.subarray(from, to + 1));
 }).listen(8791, '127.0.0.1');
 const site = n => ({ url: 'http://127.0.0.1:8791/' + n, ctx: { site: 'Site ' + n, siteUrl: 'http://127.0.0.1:8791', key: n, title: 'Test Film', id: 'tt0000001', kind: 'movie' } });
@@ -109,6 +117,16 @@ const picture = name => execFileSync('powershell', ps(`Add-Type -AssemblyName Sy
     ok(said.some(s => s.startsWith('visible')), 'the page out of sight plays as if it was seen', said.join('; '));
     await wait(2500); picture('3-player');
     ok(!(await ui.$('#loading')), 'the loading screen is gone');
+
+    // picture and sound apart: both play, and a site that only has the picture is passed over
+    const mpvLog = path.join(process.env.LOCALAPPDATA, 'AnantPlay', 'mpv.log');
+    for (const [line, opens, name] of [[['silent', 'apart'], 'joined.m3u8', 'the sound that comes apart is played'], [['named'], '8791/names', 'the playlist that names both is found']]) {
+      await ui.evaluate(() => window.__TAURI__.core.invoke('player_stop')); await wait(1500);
+      fs.rmSync(mpvLog, { force: true });
+      await open(line);
+      const log = await until(async () => { const t = fs.readFileSync(mpvLog, 'utf8'); return /Audio +--aid=1/.test(t) && /restart complete/.test(t) && t; }, 40000);
+      ok(log && log.includes(opens), name, log ? log.split('\n').filter(l => /--aid=|restart complete/.test(l)).slice(0, 3).join(' ') : fs.existsSync(mpvLog) ? fs.readFileSync(mpvLog, 'utf8').split('\n').filter(l => /error|Opening|--vid|Exiting/i.test(l)).slice(-15).join('\n') : 'no player');
+    }
   } catch (e) { ok(false, 'the run', e.stack); picture('failed'); } finally {
     const main = l => /^\d+\|LetsPlay\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|Let's Play$/.test(l);
     const all = lines.filter(l => l.includes('|'));
@@ -119,7 +137,7 @@ const picture = name => execFileSync('powershell', ps(`Add-Type -AssemblyName Sy
     ok(!seen.length, 'no other window was ever seen', seen.join('\n  '));
     ok(all.some(l => l.split('|')[3] === 'cloaked'), 'the sites were there, unseen');
     const log = path.join(process.env.LOCALAPPDATA, 'AnantPlay', 'anantplay.log');
-    if (fs.existsSync(log)) { fs.copyFileSync(log, path.join(out, 'log.txt')); console.log(fs.readFileSync(log, 'utf8').split('\n').filter(l => /race|finder|open title|next site|play |cloak|sent back|WARN|ERROR/.test(l)).join('\n')); }
+    if (fs.existsSync(log)) { fs.copyFileSync(log, path.join(out, 'log.txt')); console.log(fs.readFileSync(log, 'utf8').split('\n').filter(l => /race|finder|only the|without|open title|next site|play |cloak|sent back|WARN|ERROR/.test(l)).join('\n')); }
     await browser?.close().catch(() => {});
     app.kill(); watch.kill(); srv.close();
     process.exit(bad ? 1 : 0);

@@ -8,6 +8,7 @@ Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and An
 - **No site is shown while a title loads.** In 0.4.0 the sites tried in the background could open in a window without a title bar or a close button, in the middle of the screen. They now work in windows that Windows does not draw at all, and cannot go full screen.
 - **A loading screen in the app itself**: which site is being tried and how far it is, **Next site** (Alt+→) and **Cancel** (Esc).
 - **Faster loading**: up to three sites are tried at once instead of two. A site that fails, says it cannot play or asks whether you are a person is replaced at once, and the film no longer waits for its intro times.
+- **Films without sound**: some sites send picture and sound as two streams, and the app took only the picture. It now finds the playlist that names both, or plays the two together, also in downloads and on a TV. A site whose film has no sound at all is passed over.
 - Without an internet connection the app says so, and no longer counts it against the sites.
 
 ## 2.35.0

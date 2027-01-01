@@ -176,15 +176,33 @@ pub struct Tested {
     pub no_answer: bool,
     /// The audio languages its playlist says it has; most say none.
     pub langs: Vec<String>,
+    /// What its first piece holds, when that can be told.
+    pub holds: Option<Tracks>,
+    /// A master playlist: it names the qualities, and the sound when that is a stream of its own.
+    pub master: bool,
     pub why: String,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tracks {
+    pub video: bool,
+    pub audio: bool,
 }
 
 impl Tested {
     fn good(why: &str) -> Tested {
-        Tested { verdict: Verdict::Good, status: 0, mbps: 0.0, no_answer: false, langs: Vec::new(), why: why.into() }
+        Tested { verdict: Verdict::Good, status: 0, mbps: 0.0, no_answer: false, langs: Vec::new(), holds: None, master: false, why: why.into() }
     }
     fn dead(status: u16, why: &str) -> Tested {
-        Tested { verdict: Verdict::Dead, status, mbps: 0.0, no_answer: false, langs: Vec::new(), why: why.into() }
+        Tested { verdict: Verdict::Dead, status, mbps: 0.0, no_answer: false, langs: Vec::new(), holds: None, master: false, why: why.into() }
+    }
+    /// A picture for sure, and for sure no sound with it: one quality of a stream whose sound comes apart.
+    pub fn silent(&self) -> bool {
+        self.holds == Some(Tracks { video: true, audio: false })
+    }
+    /// The sound that belongs to such a picture.
+    pub fn sound_only(&self) -> bool {
+        !self.master && self.holds == Some(Tracks { video: false, audio: true })
     }
     /// The trouble a dead stream is in, for [`Recovery::next`].
     pub fn trouble(&self) -> Trouble {
@@ -207,6 +225,7 @@ pub trait Http {
 
 pub const PLAYLIST_MAX: usize = 2 << 20;
 pub const PIECE_MAX: usize = 768 << 10;
+const HEADER_MAX: usize = 64 << 10;
 
 /// Looks at a stream before the player is opened on it: its playlist answers, its first piece is video, and how fast
 /// that piece comes. Only a clear "no" counts against a stream; anything not understood is left for the player to judge.
@@ -233,7 +252,9 @@ fn look(http: &mut dyn Http, url: &str, dash: bool, progressive: bool, langs: &m
         return Ok(if is_media(&a.body) { Tested::good("plain video") } else { Tested::dead(0, "not a playlist") });
     }
     let mut need = 0;
-    if text.contains("#EXT-X-STREAM-INF") {
+    let (master, mut apart) = (text.contains("#EXT-X-STREAM-INF"), false);
+    if master {
+        apart = text.lines().any(|l| l.starts_with("#EXT-X-MEDIA:") && l.contains("TYPE=AUDIO") && l.contains("URI="));
         let Some((bandwidth, address)) = lowest(&text, &a.url) else { return Ok(Tested::dead(0, "empty playlist")) };
         need = bandwidth;
         a = http.get(&address, 0, PLAYLIST_MAX)?;
@@ -246,7 +267,17 @@ fn look(http: &mut dyn Http, url: &str, dash: bool, progressive: bool, langs: &m
         }
     }
     match first_piece(&text, &a.url) {
-        Some(p) => piece(http, &p.url, p.from, p.plain, need),
+        Some(p) => {
+            let mut t = piece(http, &p.url, p.from, p.plain, need)?;
+            t.master = master;
+            if apart {
+                t.holds = None; // the pieces are silent, the stream is not
+            } else if let (None, true, Some((url, from))) = (t.holds, p.plain && t.verdict != Verdict::Dead, header(&text, &a.url)) {
+                // MP4 pieces: what they hold is written in a file of its own. No answer there says nothing
+                t.holds = http.get(&url, from, HEADER_MAX).ok().filter(|a| a.status < 400).and_then(|a| tracks(&a.body));
+            }
+            Ok(t)
+        }
         None if text.contains("#EXT-X-ENDLIST") => Ok(Tested::dead(0, "empty playlist")),
         None => Ok(Tested::good("live, no pieces yet")),
     }
@@ -263,12 +294,13 @@ fn piece(http: &mut dyn Http, url: &str, from: u64, plain: bool, need: u64) -> R
     if plain && is_web_page(&a.body) {
         return Ok(Tested::dead(0, "a web page instead of video"));
     }
+    let holds = if plain { tracks(&a.body) } else { None };
     // a tiny piece says more about the round trip than about the line
     let mbps = if a.body.len() >= 128 << 10 && a.ms > 0 { a.body.len() as f64 * 8.0 / 1000.0 / a.ms as f64 } else { 0.0 };
     if need > 0 && mbps > 0.0 && mbps * 1e6 < need as f64 * 0.8 {
-        return Ok(Tested { verdict: Verdict::Slow, mbps, ..Tested::good("slower than its lowest quality") });
+        return Ok(Tested { verdict: Verdict::Slow, mbps, holds, ..Tested::good("slower than its lowest quality") });
     }
-    Ok(Tested { mbps, ..Tested::good("first piece came") })
+    Ok(Tested { mbps, holds, ..Tested::good("first piece came") })
 }
 
 /// The variant of a master playlist with the least bandwidth: (bits per second, address).
@@ -307,6 +339,69 @@ fn first_piece(media: &str, base: &str) -> Option<Piece> {
         } else if !line.is_empty() && !line.starts_with('#') {
             return Some(Piece { url: resolve(base, line), from, plain });
         }
+    }
+    None
+}
+
+/// A master playlist for a picture and the sound that belongs to it.
+pub fn joined(picture: &str, sound: &[String]) -> String {
+    let mut out = "#EXTM3U\n".to_string();
+    for (i, s) in sound.iter().enumerate() {
+        out += &format!("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"Audio {}\",DEFAULT={},AUTOSELECT=YES,URI=\"{s}\"\n", i + 1, if i == 0 { "YES" } else { "NO" });
+    }
+    out + &format!("#EXT-X-STREAM-INF:BANDWIDTH=4000000,AUDIO=\"a\"\n{picture}\n")
+}
+
+/// The header MP4 pieces share (`#EXT-X-MAP`): its address, and where it begins there.
+fn header(media: &str, base: &str) -> Option<(String, u64)> {
+    let line = media.lines().find(|l| l.starts_with("#EXT-X-MAP:"))?;
+    let value = |name: &str| line.split_once(&format!("{name}=\"")).and_then(|(_, rest)| rest.split('"').next());
+    let from = value("BYTERANGE").and_then(|r| r.split_once('@')).and_then(|(_, at)| at.parse().ok()).unwrap_or(0);
+    Some((resolve(base, value("URI")?), from))
+}
+
+/// Which tracks a piece holds: MPEG-TS, the header of an MP4, or plain AAC and MP3. `None` when that is not certain.
+pub fn tracks(b: &[u8]) -> Option<Tracks> {
+    if b.starts_with(b"ID3") || (b.len() > 2 && b[0] == 0xFF && b[1] & 0xE0 == 0xE0 && b[1] & 0x06 != 0x06) {
+        return Some(Tracks { video: false, audio: true });
+    }
+    let has = |what: &[u8]| b.windows(what.len()).any(|w| w == what);
+    if b.get(4..8) == Some(b"ftyp") || b.get(4..8) == Some(b"moov") {
+        // "hdlr", its version and flags and four empty bytes, then the kind of track
+        let handler = |kind: &[u8]| b.windows(16).any(|w| &w[..4] == b"hdlr" && &w[12..] == kind);
+        let t = Tracks { video: handler(b"vide"), audio: handler(b"soun") };
+        // a header that is cut off may hold more; "encrypted" tracks are still told apart by their handler
+        return (has(b"moov") && (t.video || t.audio) && (has(b"mvex") || t.video && t.audio)).then_some(t);
+    }
+    // packets of 188 bytes; some sites put the header of a picture before the first
+    let first = (0..b.len().min(64 << 10)).find(|&i| (0..4).all(|n| b.get(i + n * 188) == Some(&0x47)))?;
+    let mut table = None;
+    for p in b[first..].chunks_exact(188) {
+        let id = u16::from(p[1] & 0x1F) << 8 | u16::from(p[2]);
+        if p[0] != 0x47 || p[1] & 0x40 == 0 || p[3] & 0x10 == 0 || !(id == 0 || Some(id) == table) {
+            continue;
+        }
+        let skip = 4 + if p[3] & 0x20 != 0 { 1 + usize::from(p[4]) } else { 0 };
+        let s = p.get(skip + 1 + usize::from(*p.get(skip)?)..)?; // the section
+        let end = 3 + (usize::from(*s.get(1)? & 0x0F) << 8 | usize::from(*s.get(2)?));
+        let s = s.get(..end.checked_sub(4)?)?; // one that goes on in the next packet is rare, and left alone
+        if id == 0 {
+            let program = s.get(8..)?.chunks_exact(4).find(|e| e[0] != 0 || e[1] != 0)?;
+            table = Some(u16::from(program[2] & 0x1F) << 8 | u16::from(program[3]));
+            continue;
+        }
+        let mut t = Tracks::default();
+        let mut at = 12 + (usize::from(*s.get(10)? & 0x0F) << 8 | usize::from(*s.get(11)?));
+        while let Some(e) = s.get(at..at + 5) {
+            match e[0] {
+                0x01 | 0x02 | 0x10 | 0x1B | 0x24 | 0x33 | 0xDB => t.video = true,
+                0x03 | 0x04 | 0x0F | 0x11 | 0x1C | 0x81 | 0x87 | 0xCF => t.audio = true,
+                0x15 => {} // tags
+                _ => return None, // it may be sound of another kind
+            }
+            at += 5 + (usize::from(e[3] & 0x0F) << 8 | usize::from(e[4]));
+        }
+        return (t.video || t.audio).then_some(t);
     }
     None
 }
@@ -448,6 +543,54 @@ mod tests {
         assert_eq!(t.verdict, Verdict::Good);
         assert!((t.mbps - 16.0).abs() < 0.1, "{t:?}");
         assert_eq!(f.1.len(), 3);
+    }
+
+    /// A real TS file: a program table, and a map with these kinds of streams.
+    fn ts_of(kinds: &[u8]) -> Vec<u8> {
+        let packet = |id: u16, section: Vec<u8>| {
+            let mut p = vec![0x47, 0x40 | (id >> 8) as u8, id as u8, 0x10, 0];
+            p.extend(section);
+            p.resize(188, 0xFF);
+            p
+        };
+        let pat = vec![0, 0xB0, 13, 0, 1, 0xC1, 0, 0, 0, 1, 0xF0, 0x00, 0, 0, 0, 0];
+        let mut pmt = vec![2, 0xB0, (13 + 5 * kinds.len()) as u8, 0, 1, 0xC1, 0, 0, 0xE1, 0, 0xF0, 0];
+        for (i, k) in kinds.iter().enumerate() {
+            pmt.extend([*k, 0xE1, i as u8, 0xF0, 0]);
+        }
+        pmt.extend([0; 4]);
+        [packet(0, pat), packet(0x1000, pmt), ts(188 * 4)].concat()
+    }
+
+    #[test]
+    fn what_a_piece_holds() {
+        let t = |video, audio| Some(Tracks { video, audio });
+        assert_eq!(tracks(&ts_of(&[0x1B])), t(true, false));
+        assert_eq!(tracks(&ts_of(&[0x1B, 0x0F])), t(true, true));
+        assert_eq!(tracks(&ts_of(&[0x0F])), t(false, true));
+        assert_eq!(tracks(&ts_of(&[0x1B, 0x06])), None); // may be AC-3
+        assert_eq!(tracks(&[b"\x89PNG\r\n....IEND".to_vec(), ts_of(&[0x24])].concat()), t(true, false));
+        assert_eq!(tracks(&ts(20_000)), None);
+        assert_eq!(tracks(b"ID3\x04 and so on"), t(false, true));
+        let mp4 = |kinds: &[&str]| format!("\0\0\0\x18ftypiso6....moov{}mvex", kinds.iter().map(|k| format!("hdlr\0\0\0\0\0\0\0\0{k}")).collect::<String>());
+        assert_eq!(tracks(mp4(&["vide"]).as_bytes()), t(true, false));
+        assert_eq!(tracks(mp4(&["soun"]).as_bytes()), t(false, true));
+        assert_eq!(tracks(mp4(&["vide", "soun"]).as_bytes()), t(true, true));
+    }
+
+    #[test]
+    fn a_picture_without_its_sound_is_noticed() {
+        let on = |list: &str| {
+            let mut f = Fake::default().page("https://c.x/m.m3u8", 200, list, 5).page("https://c.x/hi/x.m3u8", 200, MEDIA, 5).page("https://c.x/lo/x.m3u8", 200, MEDIA, 5);
+            f = f.page("https://c.x/1.ts", 200, ts_of(&[0x1B]), 5).page("https://c.x/lo/1.ts", 200, ts_of(&[0x1B]), 5).page("https://c.x/1.m4s", 200, "....moof", 5);
+            f = f.page("https://c.x/i.mp4", 200, "\0\0\0\x18ftypiso6....moovhdlr\0\0\0\0\0\0\0\0videmvex", 5);
+            probe(&mut f, "https://c.x/m.m3u8", false, false)
+        };
+        assert!(on(MEDIA).silent());
+        assert!(on("#EXTM3U\n#EXT-X-MAP:URI=\"i.mp4\",BYTERANGE=\"700@0\"\n#EXTINF:4,\n1.m4s\n").silent());
+        assert!(!on("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXTINF:4,\n1.ts\n").silent());
+        assert!(on(MASTER).silent());
+        assert!(!on(&MASTER.replace("#EXTM3U\n", "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"x\",URI=\"a.m3u8\"\n")).silent());
     }
 
     #[test]

@@ -1,7 +1,8 @@
 //! The stream test (`anant_core::engine::probe`) over the app's own HTTP client, so it follows WARP like the player.
 
 use crate::state::AppState;
-use anant_core::engine::{self, Answer, Http, Tested};
+use anant_core::engine::{self, Answer, Http, Tested, Tracks};
+use anant_core::sniffer::Hit;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -56,9 +57,58 @@ pub async fn test(state: &AppState, url: &str, headers: &BTreeMap<String, String
     let shown = url.clone();
     let t = tokio::task::spawn_blocking(move || engine::probe(&mut http, &url, dash, progressive))
         .await
-        .unwrap_or_else(|e| Tested { verdict: engine::Verdict::Good, status: 0, mbps: 0.0, no_answer: false, langs: Vec::new(), why: e.to_string() });
+        .unwrap_or_else(|e| Tested { verdict: engine::Verdict::Good, status: 0, mbps: 0.0, no_answer: false, langs: Vec::new(), holds: None, master: false, why: e.to_string() });
     log::info!("stream test {:?} {} HTTP {} {:.1} Mbit/s: {shown}", t.verdict, t.why, t.status, t.mbps);
     t
+}
+
+/// A page's sound shows up this long after its picture, or never.
+const SOUND_WAIT: Duration = Duration::from_secs(5);
+
+/// Tests a page's stream like [`test`], and makes sure of its sound. Some sites send picture and sound apart; then the
+/// first thing seen may be one quality of the picture alone. `others` gives what else the page has asked for by now:
+/// the playlist that names both is taken instead, or else the sound goes along in `hit.audio`. A picture that stays
+/// without sound keeps `silent()` (and a sound without a picture `sound_only()`), and it is the caller's to say what that means.
+pub async fn whole(state: &AppState, hit: &mut Hit, others: impl Fn() -> Vec<Hit>) -> Tested {
+    let t = test(state, &hit.url, &hit.headers, hit.dash).await;
+    let alone = t.sound_only(); // the sound was asked for first: then it is the picture that is missing
+    if t.verdict == engine::Verdict::Dead || !(t.silent() || alone) {
+        return t;
+    }
+    log::info!("only the {} at {}: looking for the rest", if alone { "sound" } else { "picture" }, hit.url);
+    let (began, mut seen) = (Instant::now(), std::collections::HashSet::new());
+    let mut heard: Option<Instant> = None;
+    loop {
+        for o in others() {
+            if !seen.insert(o.url.clone()) {
+                continue;
+            }
+            let u = test(state, &o.url, &o.headers, o.dash).await;
+            if u.verdict == engine::Verdict::Dead {
+                continue;
+            }
+            if alone && u.silent() {
+                let sound = std::mem::replace(hit, o);
+                hit.audio.push(sound.url);
+                return Tested { holds: Some(Tracks { video: true, audio: true }), ..u };
+            }
+            if u.sound_only() && !alone {
+                hit.audio.push(o.url);
+                heard.get_or_insert_with(Instant::now);
+            } else if !u.silent() && !u.sound_only() && (u.master || o.dash || u.holds.is_some()) {
+                *hit = o;
+                return u;
+            }
+        }
+        // a moment more after the first: other languages
+        if heard.is_some_and(|h| h.elapsed() > Duration::from_millis(700)) {
+            return Tested { holds: Some(Tracks { video: true, audio: true }), ..t };
+        }
+        if began.elapsed() > SOUND_WAIT && heard.is_none() {
+            return t;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
 }
 
 /// The PC reaches the internet: without it every site fails alike, and switching would only use them up. Asks the

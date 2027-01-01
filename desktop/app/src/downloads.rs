@@ -91,7 +91,7 @@ fn hms(t: &str) -> Option<f64> {
 }
 
 #[tauri::command]
-pub async fn download_start(app: AppHandle, title: String, episode: String, image: String, url: String, headers: BTreeMap<String, String>) -> Result<String, String> {
+pub async fn download_start(app: AppHandle, title: String, episode: String, image: String, url: String, audio: Option<Vec<String>>, headers: BTreeMap<String, String>) -> Result<String, String> {
     let s = app.state::<AppState>();
     let name = safe_name(&if episode.is_empty() { title.clone() } else { format!("{title} {episode}") });
     let dir = folder(&s);
@@ -116,15 +116,24 @@ pub async fn download_start(app: AppHandle, title: String, episode: String, imag
             hdr.push_str(&format!("{k}: {v}\r\n"));
         }
     }
-    cmd.args(["-hide_banner", "-nostdin", "-y", "-loglevel", "info", "-progress", "pipe:1", "-nostats", "-user_agent", &ua]);
-    if !hdr.is_empty() {
-        cmd.args(["-headers", &hdr]);
-    }
+    cmd.args(["-hide_banner", "-nostdin", "-y", "-loglevel", "info", "-progress", "pipe:1", "-nostats"]);
     let port = s.warp();
-    if port > 0 {
-        cmd.args(["-http_proxy", &format!("http://127.0.0.1:{port}")]);
+    let audio = audio.unwrap_or_default();
+    for input in std::iter::once(&url).chain(&audio) {
+        cmd.args(["-user_agent", &ua]);
+        if !hdr.is_empty() {
+            cmd.args(["-headers", &hdr]);
+        }
+        if port > 0 {
+            cmd.args(["-http_proxy", &format!("http://127.0.0.1:{port}")]);
+        }
+        cmd.args(["-i", input]);
     }
-    cmd.args(["-i", &url, "-map", "0:v:0?", "-map", "0:a?", "-c", "copy", "-bsf:a", "aac_adtstoasc", "-movflags", "+faststart"]);
+    cmd.args(["-map", "0:v:0?", "-map", "0:a?"]);
+    for n in 1..=audio.len() {
+        cmd.args(["-map", &format!("{n}:a?")]);
+    }
+    cmd.args(["-c", "copy", "-bsf:a", "aac_adtstoasc", "-movflags", "+faststart"]);
     cmd.arg(&file);
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
     #[cfg(windows)]

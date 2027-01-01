@@ -35,6 +35,8 @@ pub struct Hit {
     pub url: String,
     pub dash: bool,
     pub master: bool,
+    /// The sound, when the stream is only the picture (found by `probe.rs`).
+    pub audio: Vec<String>,
     /// The request headers the page sent (Referer, Origin, User-Agent): many servers refuse the stream without them.
     pub headers: BTreeMap<String, String>,
 }
@@ -44,7 +46,7 @@ impl Hit {
         // by the file's name, not the whole address: a show called "MasterChef" in the folder made every quality a "master"
         let p = path(url);
         let file = &p[p.rfind('/').map(|i| i + 1).unwrap_or(0)..];
-        Hit { url: url.to_string(), dash, master: !dash && file.contains("master"), headers }
+        Hit { url: url.to_string(), dash, master: !dash && file.contains("master"), audio: Vec::new(), headers }
     }
 }
 
@@ -242,6 +244,12 @@ impl Sniffer {
             }
         }
         master.or(first).or(dash).cloned()
+    }
+
+    /// The streams that came with the one that [`Sniffer::best`] picks: a master playlist under another name, or its sound.
+    pub fn others(&self, than: &str) -> Vec<Hit> {
+        let start = if self.since < self.manifests.len() { self.since } else { 0 };
+        self.manifests[start..].iter().filter(|h| h.url != than).cloned().collect()
     }
 
     pub fn subtitles(&self) -> &[String] {

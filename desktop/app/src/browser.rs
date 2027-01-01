@@ -679,6 +679,19 @@ pub fn on_request(app: &AppHandle, url: &str, headers: BTreeMap<String, String>,
     }
 }
 
+/// An answer that is a playlist by its type. One whose address says so too was seen when it was asked for.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn on_playlist(app: &AppHandle, url: &str, dash: bool, headers: BTreeMap<String, String>, unseen: Option<u64>) {
+    let state = app.state::<AppState>();
+    let path = anant_core::sniffer::path(url);
+    if path.ends_with(".m3u8") || path.ends_with(".mpd") || !url.starts_with("http") {
+        return;
+    }
+    if with_sniffer(&state, unseen, |s| s.manifest(url, dash, headers, |h| state.blocked(h))) == Some(Seen::Armed) {
+        armed(app, unseen);
+    }
+}
+
 fn with_sniffer<T>(state: &AppState, unseen: Option<u64>, f: impl FnOnce(&mut anant_core::sniffer::Sniffer) -> T) -> Option<T> {
     match unseen {
         Some(id) => crate::finder::with(state, id, |p| f(&mut p.sniffer)),
@@ -702,12 +715,17 @@ fn schedule_handoff(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(HANDOFF_DELAY_MS)).await;
         let state = app.state::<AppState>();
-        let Some(hit) = ({ let h = state.sniffer.lock().found(); h }) else { return };
+        let Some(mut hit) = ({ let h = state.sniffer.lock().found(); h }) else { return };
         if !crate::race::on(&state) || state.site.lock().own_player {
             crate::ranking::found(&app);
             return;
         }
-        handoff(&app, hit);
+        // what the user browses to plays also when it is silent
+        let seen = hit.url.clone();
+        crate::probe::whole(&state, &mut hit, || state.sniffer.lock().others(&seen)).await;
+        if app.get_webview_window(LABEL).is_some() {
+            handoff(&app, hit);
+        }
     });
 }
 
@@ -751,6 +769,7 @@ pub fn request(state: &AppState, c: &SiteContext, hit: &Hit, subs: Vec<Sub>) -> 
     PlayRequest {
         url: hit.url.clone(),
         dash: hit.dash,
+        audio: hit.audio.clone(),
         headers: hit.headers.clone(),
         title,
         episode: if number > 0 { format!("S{season} E{number}") } else { String::new() },
@@ -827,7 +846,7 @@ mod hooks {
     //! each one here only reads strings WebView2 gives us or hands it a response object it made itself.
     use super::*;
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
-    use webview2_com::{take_pwstr, NavigationCompletedEventHandler, WebResourceRequestedEventHandler};
+    use webview2_com::{take_pwstr, NavigationCompletedEventHandler, WebResourceRequestedEventHandler, WebResourceResponseReceivedEventHandler};
     use windows::core::{Interface, HSTRING, PWSTR};
 
     pub fn install(app: AppHandle, pw: tauri::webview::PlatformWebview, unseen: Option<u64>) {
@@ -866,6 +885,12 @@ mod hooks {
         } else {
             Some(s)
         }
+    }
+
+    /// What the video's server wants to see again from the player.
+    unsafe fn page_headers(req: &ICoreWebView2WebResourceRequest) -> BTreeMap<String, String> {
+        let Ok(h) = (unsafe { req.Headers() }) else { return BTreeMap::new() };
+        ["Referer", "Origin", "User-Agent", "Cookie"].into_iter().filter_map(|name| Some((name.to_string(), unsafe { header(&h, name) }?))).collect()
     }
 
     unsafe fn install_inner(app: AppHandle, pw: tauri::webview::PlatformWebview, unseen: Option<u64>) -> windows::core::Result<()> {
@@ -911,6 +936,30 @@ mod hooks {
                 })),
                 &mut token,
             )?;
+            // a playlist whose address does not look like one is known by what its answer says it is
+            if let Ok(c2) = core.cast::<ICoreWebView2_2>() {
+                let app = app.clone();
+                c2.add_WebResourceResponseReceived(
+                    &WebResourceResponseReceivedEventHandler::create(Box::new(move |_, args| {
+                        let Some(args) = args else { return Ok(()) };
+                        let mut value = PWSTR::null();
+                        if args.Response()?.Headers()?.GetHeader(&HSTRING::from("Content-Type"), &mut value).is_err() {
+                            return Ok(());
+                        }
+                        let kind = take_pwstr(value).to_ascii_lowercase();
+                        let dash = kind.contains("dash+xml");
+                        if !dash && !kind.contains("mpegurl") {
+                            return Ok(());
+                        }
+                        let req = args.Request()?;
+                        let mut uri = PWSTR::null();
+                        req.Uri(&mut uri)?;
+                        on_playlist(&app, &take_pwstr(uri), dash, page_headers(&req), unseen);
+                        Ok(())
+                    })),
+                    &mut token,
+                )?;
+            }
             core.add_WebResourceRequested(
                 &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
                     let Some(args) = args else { return Ok(()) };
@@ -952,15 +1001,7 @@ mod hooks {
                         args.SetResponse(&resp)?;
                         return Ok(());
                     }
-                    let mut headers = BTreeMap::new();
-                    if let Ok(h) = req.Headers() {
-                        for name in ["Referer", "Origin", "User-Agent", "Cookie"] {
-                            if let Some(v) = header(&h, name) {
-                                headers.insert(name.to_string(), v);
-                            }
-                        }
-                    }
-                    on_request(&app, &uri, headers, unseen);
+                    on_request(&app, &uri, page_headers(&req), unseen);
                     Ok(())
                 })),
                 &mut token,

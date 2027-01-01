@@ -197,9 +197,14 @@ async fn look(app: &AppHandle, id: u64, entry: &Entry, testing: &AtomicBool, wan
                 testing.store(true, Ordering::Relaxed);
                 stage(Stage::Testing);
                 tokio::time::sleep(Duration::from_millis(HANDOFF_DELAY_MS)).await;
-                while let Some(hit) = with(&state, id, |p| p.sniffer.found()).flatten() {
-                    let t = crate::probe::test(&state, &hit.url, &hit.headers, hit.dash).await;
-                    if t.verdict != Verdict::Dead {
+                while let Some(mut hit) = with(&state, id, |p| p.sniffer.found()).flatten() {
+                    let asked_for = hit.url.clone();
+                    let t = crate::probe::whole(&state, &mut hit, || with(&state, id, |p| p.sniffer.others(&asked_for)).unwrap_or_default()).await;
+                    let half = t.silent() || t.sound_only();
+                    if half {
+                        log::info!("{}: a film without {}", entry.ctx.site, if t.silent() { "sound" } else { "a picture" });
+                    }
+                    if t.verdict != Verdict::Dead && !half {
                         if let Some(w) = &want {
                             // a stream that says nothing of itself is not taken for the wanted one
                             let speaks = if t.langs.is_empty() { w.trusted || pressed } else { t.langs.contains(&w.code) };
@@ -215,7 +220,7 @@ async fn look(app: &AppHandle, id: u64, entry: &Entry, testing: &AtomicBool, wan
                             .ok_or_else(|| "closed".into());
                     }
                     // the page may try another server by itself
-                    with(&state, id, |p| p.sniffer.drop_stream(&hit.url));
+                    with(&state, id, |p| p.sniffer.drop_stream(&asked_for));
                 }
                 testing.store(false, Ordering::Relaxed);
                 stage(Stage::Waiting);

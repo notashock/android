@@ -189,7 +189,7 @@ export async function castPicker(req, pos = 0) {
     class: 'item', onclick: async () => {
       closeModal();
       toast(`Casting to ${d.name}…`);
-      try { await invoke('cast_play', { device: d, url: req.url, headers: req.headers || {}, title: req.title, start: pos }); toast(`Playing on ${d.name}`); }
+      try { await invoke('cast_play', { device: d, url: req.url, audio: req.audio || [], headers: req.headers || {}, title: req.title, start: pos }); toast(`Playing on ${d.name}`); }
       catch (e) { toast(`Could not cast: ${e}`); }
     },
   }, h('div', { class: 'ico' }, d.kind === 'dlna' ? 'TV' : 'CC'), h('div', { class: 'grow' }, h('b', {}, d.name), h('small', {}, d.kind === 'dlna' ? 'DLNA' : 'Chromecast'))))));
@@ -197,7 +197,7 @@ export async function castPicker(req, pos = 0) {
 
 export async function download(req) {
   try {
-    await invoke('download_start', { title: req.title, episode: req.episode || '', image: req.image || '', url: req.url, headers: req.headers || {} });
+    await invoke('download_start', { title: req.title, episode: req.episode || '', image: req.image || '', url: req.url, audio: req.audio || [], headers: req.headers || {} });
     toast('Downloading: see Downloads');
   } catch (e) { toast(String(e)); }
 }
