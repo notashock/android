@@ -21,6 +21,7 @@ pub const LABEL: &str = "site";
 const CONTROL_HOST: &str = "anantplay.invalid";
 const AUTOSEARCH: &str = include_str!("autosearch.js");
 const PAGE_JS: &str = include_str!("page.js");
+const COVER_JS: &str = include_str!("cover.js");
 /// What every site window's browser runs with (windows that share a profile must agree on it): wry's own switches,
 /// videos that may start without a click, and no "nobody can see this window" for the one outside the screen.
 #[cfg(windows)]
@@ -207,7 +208,12 @@ pub fn open(app: &AppHandle, url: &str, ctx: SiteContext) -> Result<(), String> 
         let key = if c.key.is_empty() { anant_core::util::site_name(&anant_core::util::host_of(&c.site_url)) } else { c.key.clone() };
         (c.id.clone(), key, !c.search.is_empty())
     };
-    if title_id.is_empty() {
+    let under = covered(&state);
+    if under {
+        let mut c = state.site.lock();
+        c.line = format!("Opening {}", c.site);
+    }
+    if title_id.is_empty() || state.site.lock().own_player {
         crate::ranking::end_early(app);
         crate::race::stop(app);
     } else {
@@ -222,6 +228,7 @@ pub fn open(app: &AppHandle, url: &str, ctx: SiteContext) -> Result<(), String> 
         let made_with = state.site_warp.load(std::sync::atomic::Ordering::Relaxed);
         if made_with == warp {
             w.navigate(parsed).map_err(|e| e.to_string())?;
+            mute(app, under);
             show(&w);
             return Ok(());
         }
@@ -234,10 +241,16 @@ pub fn open(app: &AppHandle, url: &str, ctx: SiteContext) -> Result<(), String> 
     let b = window(app, LABEL, parsed)
         .maximized(true)
         .initialization_script(TOP_FRAME_JS)
+        .initialization_script(format!("window.__apFilm = {};\n{COVER_JS}", cover(&state)))
         .on_navigation(move |u| on_navigation(&nav_app, u))
         .on_document_title_changed(move |_, t| {
             let s = title_app.state::<AppState>();
             s.site.lock().page_title = t.clone();
+            if asks_for_a_person(&t) && covered(&s) {
+                let site = s.site.lock().site.clone();
+                say(&title_app, &format!("{site} wants to check that you are a person, trying other sites"));
+                crate::race::hurry(&title_app);
+            }
             if let Some(w) = title_app.get_webview_window(LABEL) {
                 let _ = w.set_title(&format!("{t} · AnantPlay"));
             }
@@ -247,6 +260,7 @@ pub fn open(app: &AppHandle, url: &str, ctx: SiteContext) -> Result<(), String> 
                 let s = load_app.state::<AppState>();
                 s.site.lock().page_url = p.url().to_string();
                 s.sniffer.lock().page(p.url().as_str());
+                let _ = w.eval(format!("window.__apCover && window.__apCover({})", cover(&s)));
             } else {
                 page_loaded(&load_app, &w);
             }
@@ -258,7 +272,10 @@ pub fn open(app: &AppHandle, url: &str, ctx: SiteContext) -> Result<(), String> 
     #[cfg(windows)]
     {
         let hook_app = app.clone();
-        let _ = w.with_webview(move |pw| hooks::install(hook_app, pw, None));
+        let _ = w.with_webview(move |pw| {
+            hooks::mute(&pw, under); // what plays under the cover is not to be heard
+            hooks::install(hook_app, pw, None);
+        });
     }
     #[cfg(not(windows))]
     let _ = &w;
@@ -333,6 +350,7 @@ pub fn open_unseen(app: &AppHandle, id: u64, url: &str) -> Result<(), String> {
             let search = crate::finder::with(&state, id, |page| {
                 page.ctx.loaded = true;
                 page.loads += 1;
+                page.loaded = Some(std::time::Instant::now());
                 page.tell(crate::finder::Event::Loaded);
                 (page.ctx.search.clone(), page.ctx.year.clone(), page.loads)
             });
@@ -401,9 +419,55 @@ pub fn asks_for_a_person(title: &str) -> bool {
     title.starts_with("Just a moment") || title.starts_with("Attention Required")
 }
 
-/// A line of text over the page.
+/// A title opened from the app plays in AnantPlayer, so its page works under a cover (cover.js), unless it was asked for.
+pub fn covered(state: &AppState) -> bool {
+    let c = state.site.lock();
+    !c.id.is_empty() && !c.own_player && !c.uncovered && crate::race::on(state)
+}
+
+/// What the cover shows, as cover.js takes it; `null` for none.
+fn cover(state: &AppState) -> String {
+    if !covered(state) {
+        return "null".into();
+    }
+    let c = state.site.lock();
+    let title = if c.episode > 0 { format!("{} · S{} E{}", c.title, c.season, c.episode) } else { c.title.clone() };
+    serde_json::json!({"title": title, "line": c.line}).to_string()
+}
+
+fn draw_cover(app: &AppHandle) {
+    let js = format!("window.__apCover && window.__apCover({})", cover(&app.state::<AppState>()));
+    eval(app, &js);
+}
+
+/// A line of text on the cover, or over the page.
 pub fn say(app: &AppHandle, text: &str) {
-    eval(app, &format!("window.__apSay && window.__apSay({})", serde_json::json!(text)));
+    let state = app.state::<AppState>();
+    if covered(&state) {
+        state.site.lock().line = text.to_string();
+        draw_cover(app);
+    } else {
+        eval(app, &format!("window.__apSay && window.__apSay({})", serde_json::json!(text)));
+    }
+}
+
+/// The site window's page cannot play, by its own word or because it did not load: another site joins in now.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn page_trouble(app: &AppHandle, what: &str) {
+    log::info!("trouble on the page: {what}");
+    crate::ranking::trouble(app);
+    crate::race::hurry(app);
+}
+
+/// No site could play the title: back in the app, which offers to try again or to open the site's page (`watch.js`).
+/// `req`: what the player had last; else the site window's title.
+pub fn nothing_worked(app: &AppHandle, req: Option<&PlayRequest>) {
+    let state = app.state::<AppState>();
+    let ctx = req.map_or_else(|| state.site.lock().clone(), |r| SiteContext { page_url: r.page_url.clone(), ..r.context() });
+    let tried = crate::race::tried(&state);
+    log::info!("none of {tried} sites could play {:?}", ctx.title);
+    close(app);
+    let _ = app.emit("nothing-worked", serde_json::json!({"ctx": ctx, "url": ctx.page_url, "tried": tried}));
 }
 
 fn show(w: &tauri::WebviewWindow) {
@@ -415,7 +479,8 @@ fn show(w: &tauri::WebviewWindow) {
 /// Back to the site page after the player closed.
 pub fn restore(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(LABEL) {
-        mute(app, false);
+        draw_cover(app);
+        mute(app, covered(&app.state::<AppState>()));
         let _ = w.eval("postMessage({ap: 'release'}, '*')");
         show(&w);
     } else {
@@ -443,6 +508,17 @@ pub fn open_page(app: &AppHandle, req: &PlayRequest, own_player: bool) -> Result
     }
     let ctx = SiteContext { own_player, ..req.context() };
     open(app, &req.page_url, ctx)
+}
+
+/// The site's page, asked for in the player (Servers): without the cover. A stream picked there plays in AnantPlayer again.
+pub fn show_page(app: &AppHandle, req: &PlayRequest) {
+    if app.get_webview_window(LABEL).is_some() {
+        app.state::<AppState>().site.lock().uncovered = true;
+        restore(app);
+    } else if let Err(e) = open_page(app, req, true) {
+        log::warn!("the page of {}: {e}", req.url);
+        player::focus_main(app);
+    }
 }
 
 pub fn click_episode(app: &AppHandle, next: bool) {
@@ -569,6 +645,8 @@ fn eval(app: &AppHandle, js: &str) {
 
 fn page_loaded(app: &AppHandle, w: &tauri::WebviewWindow) {
     let state = app.state::<AppState>();
+    crate::ranking::loaded(app);
+    draw_cover(app);
     let (titled, search, page_title) = {
         let mut c = state.site.lock();
         c.loaded = true;
@@ -577,7 +655,7 @@ fn page_loaded(app: &AppHandle, w: &tauri::WebviewWindow) {
     if titled && crate::race::on(&state) && !asks_for_a_person(&page_title) {
         press_play_soon(app, LABEL, &search);
     }
-    if titled {
+    if titled && !covered(&state) {
         let _ = w.eval("window.__apSwitch && window.__apSwitch(true)");
     }
     // a title with no link on this site: type its name into the site's search, then pick the result
@@ -784,6 +862,12 @@ pub async fn open_title(app: AppHandle, line: Vec<crate::finder::Entry>) -> Resu
     crate::race::start(&app, line)
 }
 
+/// The site's own page for a title AnantPlayer could not play, as the site shows it.
+#[tauri::command]
+pub async fn open_own(app: AppHandle, url: String, ctx: SiteContext) -> Result<(), String> {
+    open(&app, &url, SiteContext { own_player: true, search: String::new(), ..ctx })
+}
+
 #[tauri::command]
 pub async fn close_site(app: AppHandle) {
     close(&app);
@@ -803,7 +887,7 @@ mod hooks {
     //! each one here only reads strings WebView2 gives us or hands it a response object it made itself.
     use super::*;
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
-    use webview2_com::{take_pwstr, WebResourceRequestedEventHandler};
+    use webview2_com::{take_pwstr, NavigationCompletedEventHandler, WebResourceRequestedEventHandler};
     use windows::core::{Interface, HSTRING, PWSTR};
 
     pub fn install(app: AppHandle, pw: tauri::webview::PlatformWebview, unseen: Option<u64>) {
@@ -851,6 +935,34 @@ mod hooks {
                 Err(_) => core.AddWebResourceRequestedFilter(&filter, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?,
             }
             let mut token = 0i64;
+            // a page that does not load at all, or answers with an error page
+            let fail_app = app.clone();
+            core.add_NavigationCompleted(
+                &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+                    let Some(args) = args else { return Ok(()) };
+                    let mut error = COREWEBVIEW2_WEB_ERROR_STATUS::default();
+                    args.WebErrorStatus(&mut error)?;
+                    let mut status = 0i32;
+                    if let Ok(a2) = args.cast::<ICoreWebView2NavigationCompletedEventArgs2>() {
+                        a2.HttpStatusCode(&mut status)?;
+                    }
+                    // 503 and 403 are also what a human check answers with
+                    let broken = matches!(status, 404 | 410 | 500..=502 | 504..);
+                    // ours were refused or replaced by another page, those say nothing
+                    let stopped = [COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN, COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED, COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED].contains(&error);
+                    if !broken && (status != 0 || stopped) {
+                        return Ok(());
+                    }
+                    match unseen {
+                        Some(id) => {
+                            crate::finder::with(&fail_app.state::<AppState>(), id, |p| p.tell(crate::finder::Event::Trouble));
+                        }
+                        None => page_trouble(&fail_app, &format!("HTTP {status}, error {}", error.0)),
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
             core.add_WebResourceRequested(
                 &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
                     let Some(args) = args else { return Ok(()) };
@@ -866,16 +978,21 @@ mod hooks {
                     // the page's "the user is clicking here" ping (ALL_FRAMES_JS): answered locally, never sent out
                     if host == CONTROL_HOST {
                         if let Some(id) = unseen {
-                            // nobody clicks or watches there; the page only answers about a language
+                            // nobody clicks or watches there; the page only answers about a language, or says it cannot play
+                            if uri.contains("/trouble") {
+                                crate::finder::with(&state, id, |p| p.tell(crate::finder::Event::Trouble));
+                            }
                             if uri.contains("/lang") {
                                 crate::finder::with(&state, id, |p| p.tell(crate::finder::Event::Language { on: uri.contains("on=1") }));
                             }
                         } else if uri.contains("/playing") {
                             crate::ranking::proved(&app);
+                        } else if uri.contains("/trouble") {
+                            page_trouble(&app, uri.split_once('?').map_or("", |(_, what)| what));
                         } else if uri.contains("/switch") {
                             let app = app.clone();
                             tauri::async_runtime::spawn(async move { switch_site(&app) });
-                        } else {
+                        } else if !covered(&state) {
                             crate::ranking::interacted(&app);
                         }
                         let resp = env.CreateWebResourceResponse(None, 204, &HSTRING::from("No Content"), &HSTRING::new())?;

@@ -11,7 +11,13 @@ Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and An
 - **Video is kept on disk while it plays**, so seeking back does not download it again, and the player keeps its connections open (HTTP/2).
 - **Sites are ranked by what really played**: a site gets its point after 30 seconds of film, not when a stream is found.
 - **Back in the player returns to the app**, to the screen you came from, and no longer to the site. The same goes for a site's own player. Servers in the player still opens another server.
-- **New player layout**, in the style of the Windows 11 Media Player: one bar at the bottom with the seek bar across the top of it, the title on the left, play in the middle, everything else on the right. Upright, the same bar stacks into rows.
+- **The player does it all**: a film opened from the app no longer hands you over to the site's page. A plain opening screen stays until a stream plays. When no site has one, it says so and offers Try again and Open the site.
+- **Errors are noticed sooner**: a page that says it cannot play, an error page or a player that stands still makes the next site start at once. Up to 8 sites are tried, and the next one joins after 2.5 to 8 seconds.
+- **New player look**, like YouTube's: play in the middle, the title and settings at the top, the time and a thin seek bar at the bottom. Double-tap a side for 10 seconds.
+- **Lock**: hides the controls and ignores touches until you tap the unlock button.
+- **Picture size button**: Fit to screen, Fill, 16:9, 4:3, 18:9, 21:9 and Stretch. A pinch stops at fixed stages: Fit, Fill, 150%, 200% and the most there is.
+- **Swipes keep clear of Android's own**: a swipe that starts at the screen's edge is the system's, and one the system takes over is undone.
+- **Less memory and battery**: a smaller buffer in memory, and nothing is drawn for controls that are hidden.
 - **A Back arrow on every pop-up**, in the player and in the rest of the app. A list opened from another list goes back to that one.
 
 ### 🐞 Fixed

@@ -7,17 +7,56 @@ use std::time::Duration;
 // ---- the race ----
 
 /// How many sites are tried for one title before the app gives up.
-pub const MAX_SITES: usize = 5;
+pub const MAX_SITES: usize = 8;
 /// A stream counts as working for its site once it has really played this long.
 pub const PROVEN: Duration = Duration::from_secs(30);
 /// A spare stream's address is trusted this long; older ones are looked up again (signed addresses run out).
 pub const SPARE_FRESH: Duration = Duration::from_secs(600);
 
 /// How long the first site gets alone before the next best one is opened behind it: one and a half times what it
-/// usually takes, 8 s for a site with no history. ("Hedged requests": a spare is only paid for in the slow cases.)
+/// usually takes, 5 s for a site with no history. ("Hedged requests": a spare is only paid for in the slow cases.)
 pub fn race_delay(avg_ms: f64) -> Duration {
-    let ms = if avg_ms <= 0.0 { 8000.0 } else { (avg_ms * 1.5).clamp(4000.0, 15000.0) };
+    let ms = if avg_ms <= 0.0 { 5000.0 } else { (avg_ms * 1.5).clamp(2500.0, 8000.0) };
     Duration::from_millis(ms as u64)
+}
+
+/// A site without a video after this long has failed: 20 s (12 more when it has to search), up to 30 for one that is
+/// known to be slow.
+pub fn limit(avg_ms: f64, searches: bool) -> Duration {
+    Duration::from_millis((avg_ms * 2.0).clamp(20_000.0, 30_000.0) as u64 + if searches { 12_000 } else { 0 })
+}
+
+/// A page that is slow to load is no dead one: the time it still gets when its limit is up, if any. `loaded`: how long
+/// ago its page was there.
+pub fn more(since_start: Duration, loaded: Option<Duration>) -> Option<Duration> {
+    let ms = match loaded {
+        None if since_start.as_secs() < 40 => 5000,
+        Some(l) if since_start.as_secs() < 50 => 10_000u64.saturating_sub(l.as_millis() as u64),
+        _ => 0,
+    };
+    (ms > 0).then(|| Duration::from_millis(ms))
+}
+
+/// A page that says itself that it cannot play gets this much longer: some go on to another server by themselves.
+pub const TROUBLE: Duration = Duration::from_secs(6);
+/// In the player: an empty buffer for this long gets a spare ready.
+pub const SPARE_AFTER: Duration = Duration::from_secs(3);
+
+/// The player's buffer has been empty for `wait` and `bytes` came in since: this stream is given up. Sooner with a
+/// spare at hand, later on a slow line that still moves.
+pub fn dead(wait: Duration, bytes: u64, spare_ready: bool, started: bool) -> bool {
+    // the first picture: the player itself has to open too
+    let grace = match (started, spare_ready) {
+        (true, _) => 0,
+        (false, true) => 2,
+        (false, false) => 8,
+    };
+    let secs = match (bytes > 512 << 10, spare_ready) {
+        (true, true) | (false, false) => 12,
+        (true, false) => 30,
+        (false, true) => 6,
+    };
+    wait >= Duration::from_secs(secs + grace)
 }
 
 // ---- recovery ----
@@ -68,10 +107,14 @@ impl Recovery {
     /// This much smooth playback and the count starts over.
     pub const CALM: Duration = Duration::from_secs(120);
 
-    /// `can_refresh`: the page the stream came from is known; `can_spare`: another site is left for this title.
-    pub fn next(&mut self, t: Trouble, online: bool, can_refresh: bool, can_spare: bool) -> Step {
+    /// `can_refresh`: the page the stream came from is known; `can_spare`: another site is left for this title;
+    /// `ready`: its stream is found already.
+    pub fn next(&mut self, t: Trouble, online: bool, can_refresh: bool, can_spare: bool, ready: bool) -> Step {
         if !online {
             return Step::WaitForNetwork; // every address fails alike without a network: none of them is used up
+        }
+        if ready && (t != Trouble::Network || self.retries > 0) {
+            return Step::Spare; // a second's work, sooner than asking this site again
         }
         if (t == Trouble::Network && self.retries < 2) || (t == Trouble::Stalled && self.retries < 1) {
             self.retries += 1;
@@ -277,41 +320,69 @@ mod tests {
 
     #[test]
     fn the_second_site_waits_for_the_usual_time() {
-        assert_eq!(race_delay(0.0).as_millis(), 8000);
-        assert_eq!(race_delay(6000.0).as_millis(), 9000);
-        assert_eq!(race_delay(500.0).as_millis(), 4000);
-        assert_eq!(race_delay(60000.0).as_millis(), 15000);
+        assert_eq!(race_delay(0.0).as_millis(), 5000);
+        assert_eq!(race_delay(4000.0).as_millis(), 6000);
+        assert_eq!(race_delay(500.0).as_millis(), 2500);
+        assert_eq!(race_delay(60000.0).as_millis(), 8000);
+    }
+
+    #[test]
+    fn how_long_a_site_gets() {
+        let s = Duration::from_secs;
+        assert_eq!((limit(0.0, false), limit(12_000.0, true), limit(90_000.0, false)), (s(20), s(36), s(30)));
+        assert_eq!(more(s(20), None), Some(s(5)));
+        assert_eq!(more(s(40), None), None);
+        assert_eq!(more(s(20), Some(s(4))), Some(s(6)));
+        assert_eq!(more(s(20), Some(s(10))), None);
+    }
+
+    #[test]
+    fn when_an_empty_buffer_is_the_end() {
+        let s = Duration::from_secs;
+        assert!(!dead(s(5), 0, true, true) && dead(s(6), 0, true, true));
+        assert!(!dead(s(11), 0, false, true) && dead(s(12), 0, false, true));
+        assert!(!dead(s(11), 1 << 20, true, true) && dead(s(12), 1 << 20, true, true));
+        assert!(!dead(s(19), 0, false, false) && dead(s(20), 0, false, false) && dead(s(8), 0, true, false));
+        assert!(!dead(s(29), 1 << 20, false, true) && dead(s(30), 1 << 20, false, true));
+    }
+
+    #[test]
+    fn a_spare_at_hand_is_used_sooner() {
+        let mut r = Recovery::default();
+        assert_eq!(r.next(Trouble::Network, true, true, true, true), Step::Retry);
+        assert_eq!(r.next(Trouble::Network, true, true, true, true), Step::Spare);
+        assert_eq!(Recovery::default().next(Trouble::Refused, true, true, true, true), Step::Spare);
     }
 
     #[test]
     fn the_ladder_goes_from_cheap_to_dear() {
         let mut r = Recovery::default();
-        let steps: Vec<Step> = (0..5).map(|_| r.next(Trouble::Network, true, true, true)).collect();
+        let steps: Vec<Step> = (0..5).map(|_| r.next(Trouble::Network, true, true, true, false)).collect();
         assert_eq!(steps, [Step::Retry, Step::Retry, Step::Refresh, Step::Spare, Step::Spare]);
-        assert_eq!(r.next(Trouble::Network, true, true, false), Step::GiveUp);
+        assert_eq!(r.next(Trouble::Network, true, true, false, false), Step::GiveUp);
         r.calm(Duration::from_secs(60));
-        assert_eq!(r.next(Trouble::Network, true, true, true), Step::Spare);
+        assert_eq!(r.next(Trouble::Network, true, true, true, false), Step::Spare);
         r.calm(Recovery::CALM);
-        assert_eq!(r.next(Trouble::Network, true, true, true), Step::Retry);
+        assert_eq!(r.next(Trouble::Network, true, true, true, false), Step::Retry);
     }
 
     #[test]
     fn some_troubles_skip_steps() {
-        assert_eq!(Recovery::default().next(Trouble::Refused, true, true, true), Step::Refresh);
-        assert_eq!(Recovery::default().next(Trouble::Refused, true, false, true), Step::Spare);
-        assert_eq!(Recovery::default().next(Trouble::BadData, true, true, true), Step::Spare);
+        assert_eq!(Recovery::default().next(Trouble::Refused, true, true, true, false), Step::Refresh);
+        assert_eq!(Recovery::default().next(Trouble::Refused, true, false, true, false), Step::Spare);
+        assert_eq!(Recovery::default().next(Trouble::BadData, true, true, true, false), Step::Spare);
         let mut r = Recovery::default();
-        assert_eq!(r.next(Trouble::Stalled, true, true, true), Step::Retry);
-        assert_eq!(r.next(Trouble::Stalled, true, true, true), Step::Refresh);
+        assert_eq!(r.next(Trouble::Stalled, true, true, true, false), Step::Retry);
+        assert_eq!(r.next(Trouble::Stalled, true, true, true, false), Step::Refresh);
     }
 
     #[test]
     fn no_network_uses_nothing_up() {
         let mut r = Recovery::default();
         for _ in 0..50 {
-            assert_eq!(r.next(Trouble::Network, false, true, true), Step::WaitForNetwork);
+            assert_eq!(r.next(Trouble::Network, false, true, true, false), Step::WaitForNetwork);
         }
-        assert_eq!(r.next(Trouble::Network, true, true, true), Step::Retry);
+        assert_eq!(r.next(Trouble::Network, true, true, true, false), Step::Retry);
     }
 
     #[test]

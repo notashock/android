@@ -4,7 +4,7 @@
 //! (D3D11 decoding, HLS/DASH, every subtitle format) with years of fixes; running it as a child process keeps a
 //! crash in a decoder from taking the app down, and the IPC pipe (`\\.\pipe\…`, one JSON object per line) lets
 //! Rust read the position for "Continue watching" and send commands (subtitles, seeking) like the Android player.
-//! The on-screen controls are uosc, a modern mpv UI; its extra buttons (next episode, cast, download, servers)
+//! The on-screen controls are our own (`player/anantplayer.lua`); their extra buttons (next episode, cast, download, servers)
 //! send `script-message anantplay …`, which arrives here as a `client-message` event.
 //!
 //! mpv is kept open when a stream breaks: [`climb`] then goes up the ladder of `anant_core::engine::Recovery` (the same
@@ -14,7 +14,7 @@ use crate::finder::{self, Entry, Found};
 use crate::state::{AppState, SiteContext};
 use crate::store::{now, Store};
 use crate::{browser, race, ranking};
-use anant_core::engine::{Recovery, Step, Trouble, Verdict, PROVEN};
+use anant_core::engine::{dead, Recovery, Step, Trouble, Verdict, PROVEN, SPARE_AFTER};
 use anant_core::history;
 use anant_core::ranking::Outcome;
 use serde::{Deserialize, Serialize};
@@ -107,6 +107,9 @@ pub struct PlayerSession {
     played: u64,
     calm: u64,
     stuck: u64,
+    /// Bytes that came in since the picture stands still, and how many come in a second.
+    came: u64,
+    speed: u64,
     last_pos: f64,
     proven: bool,
     /// What happens to the site's page when the player closes.
@@ -147,13 +150,15 @@ enum After {
     Normal,
     /// The site's page was asked for.
     Page,
-    /// Nothing could play it: the page's own player may.
+    /// No site could play the title: the app says so and offers what is left.
+    Failed,
+    /// Nothing could play a stream of a page you opened yourself: that page's own player may.
     OwnPlayer,
     /// Something else opens already (the next episode).
     Nothing,
 }
 
-/// The mpv we ship (`resources/mpv/mpv.exe`, with our bar and uosc in `portable_config`), else one on PATH.
+/// The mpv we ship (`resources/mpv/mpv.exe`, with our bar in `portable_config`), else one on PATH.
 fn mpv_path(app: &AppHandle) -> PathBuf {
     if let Ok(dir) = app.path().resource_dir() {
         for p in [dir.join("mpv").join("mpv.exe"), dir.join("mpv").join("mpv")] {
@@ -261,7 +266,7 @@ fn cache_args(store: &Store) -> Vec<String> {
         // mpv's file only grows, so what was watched is still there for a jump back; it is deleted when the film closes
         vec!["--cache-on-disk=yes".into(), format!("--demuxer-cache-dir={}", dir.display()), "--demuxer-max-bytes=150MiB".into(), "--demuxer-max-back-bytes=150MiB".into()]
     } else {
-        vec!["--demuxer-max-bytes=300MiB".into(), "--demuxer-max-back-bytes=100MiB".into()]
+        vec!["--demuxer-max-bytes=150MiB".into(), "--demuxer-max-back-bytes=50MiB".into()]
     }
 }
 
@@ -344,6 +349,8 @@ pub fn play(app: &AppHandle, mut req: PlayRequest) -> Result<(), String> {
         played: 0,
         calm: 0,
         stuck: 0,
+        came: 0,
+        speed: 0,
         last_pos: start,
         proven: false,
         after: After::Normal,
@@ -407,7 +414,7 @@ async fn ipc_loop(app: AppHandle, pid: u32, pipe: String, mut rx: mpsc::Unbounde
         log::warn!("mpv IPC did not come up on {pipe}");
         return;
     };
-    for (i, p) in ["time-pos", "duration", "pause"].iter().enumerate() {
+    for (i, p) in ["time-pos", "duration", "pause", "cache-speed"].iter().enumerate() {
         let _ = w.write_all(format!("{}\n", json!({"command": ["observe_property", i + 1, p]})).as_bytes()).await;
     }
     introduce(&app.state::<AppState>(), pid);
@@ -443,6 +450,7 @@ async fn ipc_loop(app: AppHandle, pid: u32, pipe: String, mut rx: mpsc::Unbounde
                                     }
                                 },
                                 Some("pause") => p.paused = ev["data"].as_bool().unwrap_or(false),
+                                Some("cache-speed") => p.speed = ev["data"].as_u64().unwrap_or(0),
                                 Some("duration") => if let Some(d) = ev["data"].as_f64() { p.dur = d; },
                                 _ => {}
                             }
@@ -523,7 +531,7 @@ fn player_action(app: &AppHandle, action: &str) {
         }
         "download" => {
             let _ = app.emit("player-download", json!({"req": req}));
-            let _ = command(&state, json!(["show-text", "Download started: see Downloads in AnantPlay", 4000]));
+            let _ = command(&state, json!(["script-message", "ap-say", "Download started: see Downloads in AnantPlay", "4000"]));
         }
         "subtitles" => {
             let _ = app.emit("player-subtitles", json!({"req": req}));
@@ -599,6 +607,7 @@ pub struct LanguageEntry {
 pub fn player_language(app: AppHandle, code: String, name: String, anime: bool, line: Vec<LanguageEntry>) {
     let state = app.state::<AppState>();
     let Some(pid) = state.player.lock().as_ref().filter(|p| !p.recovering).map(|p| p.pid) else { return };
+    race::stop(&app); // one page at a time
     let (handle, wanted) = (app.clone(), code.clone());
     session(&state, pid, |p| {
         p.hunt.stop();
@@ -670,38 +679,42 @@ fn session<T>(state: &AppState, pid: u32, f: impl FnOnce(&mut PlayerSession) -> 
 
 /// A line of text in the player.
 pub fn say(state: &AppState, text: &str, ms: u32) {
-    command(state, json!(["show-text", text, ms]));
+    command(state, json!(["script-message", "ap-say", text, ms.to_string()]));
 }
-
-/// Without a new picture for this long, the stream counts as dead even though mpv is still waiting for it.
-const STUCK_SECS: u64 = 25;
 
 /// Every second: what has played counts for the site, and a picture that stands still is trouble as much as an error is.
 fn watch_health(app: &AppHandle, pid: u32) {
     let state = app.state::<AppState>();
-    let (proven, stalled) = session(&state, pid, |p| {
+    let Some(req) = session(&state, pid, |p| p.req.clone()) else { return };
+    let ready = race::ready(&state, &req);
+    let (proven, stalled, waits) = session(&state, pid, |p| {
         if p.recovering || p.paused {
-            p.stuck = 0;
-            return (None, false);
+            (p.stuck, p.came) = (0, 0);
+            return (None, false, false);
         }
         if p.pos != p.last_pos {
             p.last_pos = p.pos;
-            p.stuck = 0;
+            (p.stuck, p.came) = (0, 0);
             p.played += 1;
             p.calm += 1;
             p.ladder.calm(Duration::from_secs(p.calm));
             let now = !p.proven && p.played >= PROVEN.as_secs();
             p.proven |= now;
-            return (now.then(|| (p.req.key.clone(), p.req.found_ms)), false);
+            return (now.then(|| (p.req.key.clone(), p.req.found_ms)), false, false);
         }
         p.stuck += 1;
+        p.came += p.speed;
         p.calm = 0;
-        (None, p.stuck >= STUCK_SECS)
+        let wait = Duration::from_secs(p.stuck);
+        (None, dead(wait, p.came, ready, p.started), wait >= SPARE_AFTER)
     })
     .unwrap_or_default();
     if let Some((key, ms)) = proven.filter(|(key, _)| !key.is_empty()) {
         let ms = if ms > 0 { ms } else { state.ranker.lock().usual_ms(&key) as u64 };
         ranking::record(app, &key, Outcome::Worked(ms));
+    }
+    if waits {
+        race::get_ready(app, &req);
     }
     if stalled {
         trouble(app, pid, Some(Trouble::Stalled));
@@ -731,7 +744,7 @@ fn ended(app: &AppHandle, pid: u32, reason: &str, error: &str) {
 fn trouble(app: &AppHandle, pid: u32, known: Option<Trouble>) {
     let state = app.state::<AppState>();
     let first = session(&state, pid, |p| {
-        p.stuck = 0;
+        (p.stuck, p.came) = (0, 0);
         p.calm = 0;
         p.hunt.stop(); // first a film that plays at all
         !std::mem::replace(&mut p.recovering, true)
@@ -751,18 +764,19 @@ async fn climb(app: AppHandle, pid: u32, mut known: Option<Trouble>) {
         if req.iptv && !started {
             return stop(&state);
         }
+        let ready = race::ready(&state, &req);
         let t = match known.take() {
-            Some(t) if t != Trouble::Stalled => t,
+            Some(t) if t != Trouble::Stalled || ready => t,
             stalled => {
                 let r = crate::probe::test(&state, &req.url, &req.headers, req.dash).await;
                 if r.verdict == Verdict::Dead { r.trouble() } else { stalled.unwrap_or(Trouble::Network) }
             }
         };
-        let online = t != Trouble::Network || crate::probe::online(&state).await;
+        let online = !matches!(t, Trouble::Network | Trouble::Stalled) || crate::probe::online(&state).await;
         // a stream that never started was found on its page a moment ago: asking the page again brings the same one
         let can_refresh = started && !req.page_url.is_empty();
         let can_spare = race::has_spare(&state, &req);
-        let Some(step) = session(&state, pid, |p| p.ladder.next(t, online, can_refresh, can_spare)) else { return };
+        let Some(step) = session(&state, pid, |p| p.ladder.next(t, online, can_refresh, can_spare, ready)) else { return };
         log::info!("recovery: {t:?}, {step:?} at {pos:.0} s");
         match step {
             Step::WaitForNetwork => {
@@ -782,6 +796,7 @@ async fn climb(app: AppHandle, pid: u32, mut known: Option<Trouble>) {
             }
             Step::Refresh => {
                 say(&state, "Getting a fresh link", 30_000);
+                race::stop(&app); // one page at a time
                 let page = Entry { url: req.page_url.clone(), ctx: req.context() };
                 match finder::find(&app, &page).await {
                     Ok(f) => return load(&state, pid, Some(move_to(&state, &req, f))),
@@ -789,6 +804,14 @@ async fn climb(app: AppHandle, pid: u32, mut known: Option<Trouble>) {
                 }
             }
             Step::Spare => {
+                // a search that began when the film stood still goes on
+                while let Some(site) = race::looking(&state).filter(|_| !race::ready(&state, &req)) {
+                    say(&state, &format!("Trying {site}"), 2000);
+                    tokio::time::sleep(Duration::from_millis(400)).await;
+                    if session(&state, pid, |_| ()).is_none() {
+                        return;
+                    }
+                }
                 let warm = match race::take_warm(&state, &req) {
                     // found minutes ago: it may have died since
                     Some(f) if crate::probe::test(&state, &f.hit.url, &f.hit.headers, f.hit.dash).await.verdict != Verdict::Dead => Some(f),
@@ -835,7 +858,7 @@ fn load(state: &AppState, pid: u32, new: Option<PlayRequest>) {
             p.req = new;
         }
         p.recovering = false;
-        p.stuck = 0;
+        (p.stuck, p.came) = (0, 0);
         (p.req.clone(), p.pos)
     }) else {
         return;
@@ -859,13 +882,15 @@ fn score_failure(app: &AppHandle, pid: u32) {
     }
 }
 
-/// Nothing is left to try: the page's own player gets it.
+/// Nothing is left to try. A title goes back to the app; a page you opened yourself has its own player.
 fn give_up(app: &AppHandle, pid: u32) {
     let state = app.state::<AppState>();
     score_failure(app, pid);
-    let title = session(&state, pid, |p| p.req.title.clone()).unwrap_or_default();
-    let _ = app.emit("error", format!("AnantPlayer could not play {title}"));
-    leave(&state, After::OwnPlayer);
+    let Some(req) = session(&state, pid, |p| p.req.clone()) else { return };
+    if req.id.is_empty() {
+        let _ = app.emit("error", format!("AnantPlayer could not play {}", req.title));
+    }
+    leave(&state, if req.id.is_empty() { After::OwnPlayer } else { After::Failed });
 }
 
 pub fn focus_main(app: &AppHandle) {
@@ -908,11 +933,8 @@ fn closed(app: &AppHandle, pid: u32) {
     match s.after {
         After::Nothing => {}
         After::OwnPlayer if !s.req.page_url.is_empty() => browser::own_player(app, &s.req),
-        After::Page if app.get_webview_window(browser::LABEL).is_none() && !s.req.page_url.is_empty() => {
-            if let Err(e) = browser::open_page(app, &s.req, true) {
-                log::warn!("the page of {}: {e}", s.req.url);
-            }
-        }
+        After::Failed => browser::nothing_worked(app, Some(&s.req)),
+        After::Page if !s.req.page_url.is_empty() => browser::show_page(app, &s.req),
         // Back, or the film's end: to AnantPlay. The site's page was only the way to the stream
         After::Normal => browser::close(app),
         _ => browser::restore(app),

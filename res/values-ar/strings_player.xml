@@ -21,12 +21,12 @@
     <string name="player_subs_now">الترجمة · %1$s</string>
     <string name="player_speed">السرعة</string>
     <string name="player_speed_now">السرعة · %1$s</string>
-    <string name="player_zoom_fit">ملاءمة</string>
-    <string name="player_zoom_fill">قص</string>
+    <string name="player_zoom_fit">ملاءمة الشاشة</string>
+    <string name="player_zoom_fill">ملء الشاشة</string>
     <string name="player_zoom_stretch">تمديد</string>
-    <string name="player_zoom_now">التكبير · %1$s</string>
+    <string name="player_zoom_now">الصورة · %1$s</string>
     <string name="player_debug_now">طبقة التصحيح: %1$s</string>
-    <string name="player_zoom_say">التكبير: %1$s</string>
+    <string name="player_zoom_say">الصورة: %1$s</string>
     <string name="player_restart">التشغيل من البداية</string>
     <string name="player_portrait">عمودي</string>
     <string name="player_full_screen">ملء الشاشة</string>
@@ -34,7 +34,7 @@
     <string name="player_full_screen_failed">ملء الشاشة يحتاج أحدث مُثبّت لـ AnantPlay</string>
     <string name="player_subs_file">الترجمة %1$d (%2$s)</string>
     <string name="player_channel_offline">القناة غير متصلة (%1$s)</string>
-    <string name="player_cant_play">تعذّر على AnantPlayer تشغيل هذا (%1$s)، جارٍ الرجوع إلى الصفحة</string>
+    <string name="player_cant_play">تعذّر على AnantPlayer تشغيل هذا (%1$s)</string>
     <string name="player_resumed_at">تم الاستئناف من %1$s</string>
     <string name="player_live">مباشر</string>
     <string name="player_no_servers">لم يتم العثور على قائمة خوادم في هذه الصفحة</string>
@@ -151,4 +151,7 @@
     <string name="player_lang_stop">إيقاف البحث عن %1$s</string>
     <string name="player_lang_back">العودة إلى صوت %1$s</string>
     <string name="player_lang_other">لغات أخرى…</string>
+    <string name="player_lock">قفل الشاشة</string>
+    <string name="player_unlock">الشاشة مقفلة. المس هنا لفتحها</string>
+    <string name="player_tap_seek">%1$d ثانية</string>
 </resources>

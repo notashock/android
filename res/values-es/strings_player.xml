@@ -21,12 +21,12 @@
     <string name="player_subs_now">Subtítulos · %1$s</string>
     <string name="player_speed">Velocidad</string>
     <string name="player_speed_now">Velocidad · %1$s</string>
-    <string name="player_zoom_fit">Ajustar</string>
-    <string name="player_zoom_fill">Recortar</string>
+    <string name="player_zoom_fit">Ajustar a la pantalla</string>
+    <string name="player_zoom_fill">Llenar</string>
     <string name="player_zoom_stretch">Estirar</string>
-    <string name="player_zoom_now">Zoom · %1$s</string>
+    <string name="player_zoom_now">Imagen · %1$s</string>
     <string name="player_debug_now">Superposición de depuración: %1$s</string>
-    <string name="player_zoom_say">Zoom: %1$s</string>
+    <string name="player_zoom_say">Imagen: %1$s</string>
     <string name="player_restart">Reproducir desde el inicio</string>
     <string name="player_portrait">Vertical</string>
     <string name="player_full_screen">Pantalla completa</string>
@@ -34,7 +34,7 @@
     <string name="player_full_screen_failed">La pantalla completa necesita el instalador más reciente de AnantPlay</string>
     <string name="player_subs_file">Subtítulos %1$d (%2$s)</string>
     <string name="player_channel_offline">El canal está fuera de línea (%1$s)</string>
-    <string name="player_cant_play">AnantPlayer no pudo reproducir esto (%1$s), volviendo a la página</string>
+    <string name="player_cant_play">AnantPlayer no pudo reproducir esto (%1$s)</string>
     <string name="player_resumed_at">Reanudado en %1$s</string>
     <string name="player_live">EN VIVO</string>
     <string name="player_no_servers">No se encontró una lista de servidores en esta página</string>
@@ -151,4 +151,7 @@
     <string name="player_lang_stop">Dejar de buscar %1$s</string>
     <string name="player_lang_back">Volver al audio de %1$s</string>
     <string name="player_lang_other">Otros idiomas…</string>
+    <string name="player_lock">Bloquear la pantalla</string>
+    <string name="player_unlock">Bloqueada. Toca aquí para desbloquear</string>
+    <string name="player_tap_seek">%1$d segundos</string>
 </resources>

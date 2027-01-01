@@ -41,7 +41,7 @@ export function sitesFor(t) {
 
 /** The title being opened and the sites it was tried on, for "Next site" and for switching without AnantPlayer. */
 let chain = null;
-const MAX_SITES = 5;
+const MAX_SITES = 8;
 
 /** Title `t` (episode `ep` for a series) on site `s`: its own page when the title links know it, else the site's search. */
 async function entry(t, s, ep) {
@@ -231,6 +231,20 @@ export function init(go) {
     if (!next) { chain = null; return toast(`No site worked for ${c.t.name} (tried ${c.tried.length})`); }
     toast(`${name} did not work, trying ${next.name} (${c.tried.length + 1}/${MAX_SITES})`);
     watchOn(c.t, next, c.ep, true).catch(e => toast(String(e)));
+  });
+  // no site could play it: the app says so, and the site's own page opens only when you ask for it
+  listen('nothing-worked', ({ ctx, url, tried }) => {
+    chain = null;
+    const t = pref('titles', {})[ctx.id];
+    const ep = ctx.episode ? { season: ctx.season, episode: ctx.episode } : null;
+    const again = async () => {
+      const s = t && (sitesFor(t).find(x => x.key === ctx.key) || sitesFor(t)[0]);
+      await (s ? watchOn(t, s, ep) : invoke('open_site', { url, ctx })).catch(e => toast(String(e)));
+    };
+    modal(`${ctx.title} did not start`, h('p', { class: 'muted' }, tried > 1 ? `None of ${tried} sites could play this right now.` : `${ctx.site} could not play this right now.`), [
+      { label: `Open ${ctx.site}`, onclick: () => invoke('open_own', { url, ctx }).catch(e => toast(String(e))) },
+      { label: 'Try again', primary: true, onclick: again },
+    ]);
   });
   // the page's "Next site" button (or Alt+→): the next best site not tried yet for this title
   listen('site-switch', () => {

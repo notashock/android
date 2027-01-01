@@ -89,12 +89,12 @@
     <string name="title_episode">एपिसोड %1$d</string>
     <string name="title_no_site_toast">देखने के लिए कोई साइट नहीं</string>
     <string name="web_opening_episode">S%1$d E%2$d खोल रहे हैं…</string>
-    <string name="web_opening_hint">पेज देखने के लिए टैप करें या बैक दबाएँ</string>
+    <string name="web_opening_hint">रद्द करने के लिए बैक दबाएँ</string>
     <string name="web_step_loading">पेज लोड हो रहा है…</string>
     <string name="web_step_search">शीर्षक खोजा जा रहा है…</string>
     <string name="web_step_play">वीडियो शुरू हो रहा है…</string>
     <string name="web_step_done">मिल गया! प्लेयर शुरू हो रहा है…</string>
-    <string name="web_step_failed">शुरू नहीं हो सका। अब आप चुनें।</string>
+    <string name="web_step_failed">शुरू नहीं हो सका।</string>
     <string name="home_going">होम पर जा रहे हैं…</string>
     <string name="web_pick_episode">S%1$d E%2$d: पेज पर चुनें</string>
     <string name="category_hint_tv">पसंदीदा और मिरर के लिए किसी साइट पर OK दबाए रखें</string>
@@ -143,4 +143,10 @@
     <string name="title_move">जगह बदलें</string>
     <string name="title_move_tv">खिसकाने के लिए बाएँ / दाएँ, रखने के लिए OK</string>
     <string name="title_move_phone">जिस साइट से पहले रखना है उसे टैप करें</string>
+    <string name="web_try_again">फिर कोशिश करें</string>
+    <string name="web_open_site">साइट खोलें</string>
+    <string name="web_none_worked">%1$d साइटों में से कोई भी इसे अभी नहीं चला सकी</string>
+    <string name="web_none_hint">फिर कोशिश करें, या बैक दबाकर दूसरी साइट चुनें</string>
+    <string name="web_needs_person">%1$s जाँचना चाहती है कि आप इंसान हैं। इसके लिए साइट खोलें</string>
+    <string name="web_says">%1$s का संदेश: %2$s</string>
 </resources>

@@ -180,6 +180,7 @@ pub fn run() {
             sources::iptv_mark,
             sources::events,
             browser::open_site,
+            browser::open_own,
             browser::open_title,
             browser::close_site,
             browser::site_context,

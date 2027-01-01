@@ -76,7 +76,8 @@ public class PlayerActivity extends Activity {
     SurfaceView surface;
     android.view.TextureView texture;   // Crop and Stretch draw here (see fit)
     boolean onTexture;
-    TextView subtitle, title, time, timeTotal, notice;
+    TextView subtitle, title, time, notice;
+    boolean timeLeft;    // the time shows what is left
     View spinner;
     TextView speedLine;   // under the spinner while it buffers: how fast the video comes in
     final java.util.concurrent.atomic.AtomicLong netBytes = new java.util.concurrent.atomic.AtomicLong();   // every byte the player downloaded
@@ -90,9 +91,9 @@ public class PlayerActivity extends Activity {
     long pending = -1; // where the last seek key press is heading; the real seek happens once the key rests
     float videoRatio;
     long hideAt;
-    LinearLayout chipRow, centerRow, titles, deck;   // the bar at the bottom: the title, the transport buttons, the other buttons
+    LinearLayout topRow, timeRow, chipRow, centerRow, titles;   // at the top, over the seek bar, under it; play and its neighbours; the title
     final List<LinearLayout> chips = new ArrayList<>();
-    LinearLayout chipCast, chipRotate, chipEpisodes, chipPrev, chipNext, chipDub, chipServers, chipQuality, chipSubs, chipSpeed, chipDownload, chipMore, chipHome;
+    LinearLayout chipCast, chipRotate, chipEpisodes, chipPrev, chipNext, chipDub, chipServers, chipQuality, chipSubs, chipSpeed, chipDownload, chipMore, chipHome, chipLock, chipZoom;
     boolean downloadInMore;   // phone: the row is narrow, so Download (picked now and then) is in More; Quality stays in the row
     boolean audioFromPage;   // the language button lists the page's languages (Sub / Dub, English / Hindi), not the stream's audio tracks
     Catalog.Title seriesInfo;   // the series playing, with its episodes (for Episodes and Next)
@@ -121,7 +122,13 @@ public class PlayerActivity extends Activity {
     View gestureFill;                    // the filled part of the indicator's vertical bar
     TextView gestureText;
     int zoom = 0;   // Fit at the start of every playback (the choice is not remembered)
-    static final int[] ZOOMS = {R.string.player_zoom_fit, R.string.player_zoom_fill, R.string.player_zoom_stretch};
+    float pinch = 1;  // Fit only: how much two fingers made it bigger
+
+    String zoomName(int z) {
+        if (z == 0 && pinch > 1) return Math.round(pinch * 100) + "%";
+        return Picture.NAMES[z] != null ? Picture.NAMES[z] : App.t(Picture.MODES[z] == Picture.FIT ? R.string.player_zoom_fit : Picture.MODES[z] == Picture.FILL ? R.string.player_zoom_fill : R.string.player_zoom_stretch);
+    }
+
     android.media.audiofx.LoudnessEnhancer booster;   // Volume boost, on the player's audio session
     android.media.audiofx.Equalizer voices;           // Dialog boost, same session
     // Every video starts with the Settings defaults; the Audio button changes them for this video only
@@ -137,7 +144,7 @@ public class PlayerActivity extends Activity {
     int saveTicks;
     final Runnable tick = new Runnable() {
         @Override public void run() {
-            update();
+            if (controls.getVisibility() == View.VISIBLE) update();   // nothing to draw while only the picture shows
             checkSkip();
             watchHealth();
             if (++saveTicks >= 20) { saveTicks = 0; if (player != null && player.isPlaying()) savePosition(); }   // every 10 s: a killed app still has the place
@@ -526,11 +533,9 @@ public class PlayerActivity extends Activity {
 
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        int pad = dp(16);
-        top.setPadding(dp(4), dp(10), pad, dp(26));
+        top.setPadding(dp(4), dp(8), dp(8), dp(8));
         topBar = top;
-        top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xCC000000, 0x00000000}));
-        ImageView back = circle(R.drawable.ic_p_back, 48, this::finish);
+        View back = plain(R.drawable.ic_p_back, this::finish);
         top.addView(back);
         titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
@@ -560,33 +565,37 @@ public class PlayerActivity extends Activity {
         epLine.setPadding(0, dp(2), 0, 0);
         epLine.setVisibility(View.GONE);
         titles.addView(epLine);
-        top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-        if (!App.tv || App.mac) {   // a TV has More, Home; a PC's mouse needs the button
-            ImageView house = circle(R.drawable.ic_p_home, 40, () -> { if (getIntent().getBooleanExtra("adult", false)) Home.goMature(this); else Home.goHome(this); });
-            top.addView(house);
-        }
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1);
+        tlp.setMargins(dp(4), 0, dp(8), 0);
+        top.addView(titles, tlp);
+        topRow = new LinearLayout(this);   // Cast, audio, subtitles, settings (fitChips)
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(topRow);
         overlay.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
-        // Everything else sits in one bar along the bottom, the way the Windows media player has it: the seek bar over its whole
-        // width, then the title on the left, the transport buttons in the middle, how it plays on the right (layBar)
+        // The way YouTube has it: the picture dims, play stands in the middle of it, the time and the buttons sit over the seek bar at the
+        // bottom edge, the title and the settings are at the top (fitChips)
+        overlay.setBackgroundColor(0x73000000);
         centerRow = new LinearLayout(this);
         centerRow.setGravity(Gravity.CENTER);
         centerRow.setClipChildren(false);
         rew = plain(R.drawable.ic_p_replay, () -> seekBy(-10000));
         playPause = circle(R.drawable.ic_p_play, PLAY_DP, this::toggle);
-        ((GradientDrawable) playPause.getBackground()).setColor(Home.ACCENT);
+        ((GradientDrawable) playPause.getBackground()).setColor(0x66000000);
         fwd = plain(R.drawable.ic_p_forward, () -> seekBy(10000));
+        overlay.addView(centerRow, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.VERTICAL);
-        bar.setPadding(pad, dp(BAR_FADE_DP), pad, dp(10));
+        bar.setPadding(dp(8), 0, dp(8), dp(6));
         bottomBar = bar;
         barShade(false);
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
+        timeRow = new LinearLayout(this);
+        timeRow.setGravity(Gravity.CENTER_VERTICAL);
+        timeRow.setClipChildren(false);
         seek = new SeekBar(this);
         seek.setFocusable(false);
-        seek.setPadding(dp(10), dp(12), dp(10), dp(12));   // a finger-sized strip to grab
+        seek.setPadding(dp(8), dp(10), dp(8), dp(10));   // a finger-sized strip to grab
         seek.setProgressTintList(android.content.res.ColorStateList.valueOf(Home.ACCENT));
         seek.setThumbTintList(android.content.res.ColorStateList.valueOf(Home.ACCENT));
         seek.setSecondaryProgressTintList(android.content.res.ColorStateList.valueOf(0x80FFFFFF));   // what is buffered ahead: plain to see
@@ -603,17 +612,12 @@ public class PlayerActivity extends Activity {
         time = new TextView(this);
         time.setTextColor(Color.WHITE);
         time.setTextSize(13);
-        time.setPadding(0, 0, dp(4), 0);
-        row.addView(time);
-        row.addView(seek, new LinearLayout.LayoutParams(0, -2, 1));
-        timeTotal = new TextView(this);
-        timeTotal.setTextColor(Color.WHITE);
-        timeTotal.setTextSize(13);
-        timeTotal.setPadding(dp(4), 0, 0, 0);
-        row.addView(timeTotal);
-        bar.addView(row);
-        // Icon buttons: Previous / Next episode (they go either side of play), Quality, Audio or Sub / Dub, Episodes, Servers, Subtitles, Speed, More (
-        // boosts, zoom, from the start), Cast, Full screen. What each is set to shows under the title. Down puts the remote on them.
+        time.setPadding(dp(8), dp(8), dp(8), dp(8));
+        time.setOnClickListener(v -> { timeLeft = !timeLeft; showControls(); });   // how much is left, or how far it is
+        bar.addView(timeRow, new LinearLayout.LayoutParams(-1, -2));
+        bar.addView(seek, new LinearLayout.LayoutParams(-1, -2));
+        // Icon buttons: Previous / Next episode (they go either side of play), Quality, Audio or Sub / Dub, Episodes, Servers, Subtitles, Speed, Settings (
+        // boosts, from the start), Cast, Lock, Picture size, Full screen. What each is set to shows under the title. Down puts the remote on them.
         chipRow = new LinearLayout(this);
         chipRow.setGravity(Gravity.CENTER);
         chipRow.setClipChildren(false);
@@ -631,15 +635,14 @@ public class PlayerActivity extends Activity {
         chipSubs = chip(R.drawable.ic_p_subs, () -> pickTrack(player.getCurrentTracks(), C.TRACK_TYPE_TEXT, App.t(R.string.player_subtitles), true));
         chipSpeed = chip(R.drawable.ic_p_speed, this::pickSpeed);
         chipDownload = chip(R.drawable.ic_download, this::confirmDownload);
-        chipMore = chip(R.drawable.ic_p_tune, this::more);
+        chipMore = chip(R.drawable.ic_p_gear, this::more);
         chipCast = chip(R.drawable.ic_p_cast, () -> { if (casting != null) openRemote(); else pickTv(); });
+        chipLock = chip(R.drawable.ic_p_lock_open, () -> lock(true));
+        chipZoom = chip(R.drawable.ic_p_zoom, this::cycleZoom);
         chipRotate = chip(R.drawable.ic_p_fullscreen, () -> { if (App.mac) pcFullScreen(!pcFull); else setRequestedOrientation(landscape()
             ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE); });
         chipHome = chip(R.drawable.ic_p_home, () -> Home.goMature(this));   // a TV's way back to the 18+ tab: in the row the remote reaches
-        deck = new LinearLayout(this);
-        deck.setClipChildren(false);
-        deck.setPadding(0, dp(2), 0, dp(4));   // room for the focus ring, top and bottom
-        bar.addView(deck, new LinearLayout.LayoutParams(-1, -2));
+        bar.addView(chipRow, new LinearLayout.LayoutParams(-1, -2));   // a phone held upright: the buttons that find no room over the seek bar
         overlay.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         controls = overlay;
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
@@ -683,6 +686,13 @@ public class PlayerActivity extends Activity {
         skp.setMargins(0, 0, dp(24), dp(150));
         root.addView(skipBtn, skp);
 
+        tapMark = new TextView(this);
+        tapMark.setTextColor(Color.WHITE);
+        tapMark.setTextSize(14);
+        tapMark.setGravity(Gravity.CENTER);
+        tapMark.setVisibility(View.GONE);
+        root.addView(tapMark, 2);   // over the picture, under the controls
+
         if (getIntent().getBooleanExtra("adult", false) && (!App.tv || App.mac)) {   // touch and mouse; a TV has the Home chip in the row
             adultHome = circle(R.drawable.ic_p_home, 40, () -> Home.goMature(this));
             adultHome.setFocusable(true);
@@ -717,13 +727,13 @@ public class PlayerActivity extends Activity {
             cutRight = r;
             debug.setPadding(dp(8), dp(10) + t, dp(8) + r, dp(10) + bt);   // clear of a camera cutout and the bottom edge
             if (adultHome != null) ((FrameLayout.LayoutParams) adultHome.getLayoutParams()).setMargins(l, dp(14) + t, dp(16) + r, 0);
-            int pad2 = dp(16);
-            topBar.setPadding(dp(4) + l, dp(10) + t, pad2 + r, dp(26));
-            bottomBar.setPadding(pad2 + l, dp(BAR_FADE_DP), pad2 + r, dp(10) + bt);
+            topBar.setPadding(dp(4) + l, dp(8) + t, dp(8) + r, dp(8));
+            bottomBar.setPadding(dp(8) + l, 0, dp(8) + r, dp(6) + bt);
             return in;
         });
         root.setOnClickListener(v -> { if (panel != null) closePanel(); else if (controls.getVisibility() == View.VISIBLE) hideControls(); else showControls(); });
         root.setOnTouchListener(this::swipe);
+        root.addView(buildGuard(), new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
         root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
             | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
@@ -731,7 +741,7 @@ public class PlayerActivity extends Activity {
 
     // ---- swipe: up/down on the left half = brightness, on the right half = volume ----
 
-    float downX, downY, startLevel;
+    float downX, downY, startLevel, startScreen;
     int swipeKind;   // 0 undecided, 1 brightness, 2 volume, -1 not a vertical swipe
 
     /** Settings, Player: swiping up and down on the picture changes the brightness (left half) and the volume (right half). On unless turned off. */
@@ -791,7 +801,112 @@ public class PlayerActivity extends Activity {
         notice.setVisibility(View.GONE);
     }
 
+    TextView tapMark;
+    int tapSum;
+    final Runnable tapDone = () -> { tapSum = 0; tapMark.setVisibility(View.GONE); };
+
+    /** Two taps on a side: 10 s on that side's way, counted up with every further pair, and a mark there that says so. */
+    void tapSeek(View v, boolean forward) {
+        boolean shown = controls.getVisibility() == View.VISIBLE;
+        if (tapSum > 0 != forward) tapSum = 0;
+        tapSum += forward ? 10 : -10;
+        seekBy(forward ? 10000 : -10000);
+        notice.setVisibility(View.GONE);
+        if (!shown) hideControls();
+        tapMark.setText((forward ? "\u25B6\u25B6\u25B6" : "\u25C0\u25C0\u25C0") + "\n" + App.t(R.string.player_tap_seek, Math.abs(tapSum)));
+        GradientDrawable half = new GradientDrawable();
+        half.setColor(0x38FFFFFF);
+        float r = v.getHeight();
+        half.setCornerRadii(forward ? new float[]{r, r, 0, 0, 0, 0, r, r} : new float[]{0, 0, r, r, r, r, 0, 0});
+        tapMark.setBackground(half);
+        tapMark.setLayoutParams(new FrameLayout.LayoutParams(Math.round(v.getWidth() * 0.34f), -1, forward ? Gravity.RIGHT : Gravity.LEFT));
+        tapMark.setVisibility(View.VISIBLE);
+        App.main.removeCallbacks(tapDone);
+        App.main.postDelayed(tapDone, 750);
+    }
+
+    // ---- the lock: the controls go, and touches do nothing until it is opened ----
+
+    boolean locked;
+    FrameLayout guard;     // over everything while locked
+    View unlock;
+    final Runnable hideUnlock = () -> unlock.setVisibility(View.GONE);
+
+    void lock(boolean on) {
+        if (on == locked) return;
+        locked = on;
+        if (on) {
+            if (panel != null) closePanel();
+            hideControls();
+            guard.setVisibility(View.VISIBLE);
+            guard.bringToFront();
+            showUnlock();
+        } else {
+            guard.setVisibility(View.GONE);
+            App.main.removeCallbacks(hideUnlock);
+        }
+        // it stays the way it is held, too; then back to the way the phone is set
+        if (!App.mac) setRequestedOrientation(on ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
+        if (!on) showControls();
+    }
+
+    void showUnlock() {
+        unlock.setVisibility(View.VISIBLE);
+        App.main.removeCallbacks(hideUnlock);
+        App.main.postDelayed(hideUnlock, 3000);
+    }
+
+    View buildGuard() {
+        guard = new FrameLayout(this);
+        guard.setVisibility(View.GONE);
+        guard.setOnTouchListener((v, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_DOWN) showUnlock(); return true; });
+        LinearLayout pill = new LinearLayout(this);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setPadding(dp(18), dp(11), dp(22), dp(11));
+        pill.setBackground(Home.rounded(0xE6F5F5F7, dp(26)));
+        ImageView i = new ImageView(this);
+        i.setImageResource(R.drawable.ic_p_lock);
+        i.setColorFilter(Home.BG);
+        pill.addView(i, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        TextView t = new TextView(this);
+        t.setText(App.t(R.string.player_unlock));
+        t.setTextColor(Home.BG);
+        t.setTextSize(15);
+        t.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        t.setPadding(dp(10), 0, 0, 0);
+        pill.addView(t);
+        pill.setContentDescription(t.getText());
+        pill.setOnClickListener(v -> lock(false));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        lp.bottomMargin = dp(56);
+        guard.addView(pill, lp);
+        unlock = pill;
+        return guard;
+    }
+
+    @Override public void onBackPressed() {
+        if (locked) showUnlock(); else super.onBackPressed();   // in a pocket or a child's hands, Back is pressed as easily as anything
+    }
+
+    /**
+     * Where Android's own swipes begin: Back at the sides, notifications at the top, Home and the apps at the bottom. The phone says
+     * how wide those strips are (Android 10 and later); they are never taken to be narrower than a finger.
+     */
+    boolean systemSwipe(View v, float x, float y) {
+        int l = dp(36), t = dp(44), r = dp(36), b = dp(52);
+        android.view.WindowInsets in = v.getRootWindowInsets();
+        if (in != null && android.os.Build.VERSION.SDK_INT >= 29) {
+            android.graphics.Insets g = in.getSystemGestureInsets(), m = in.getMandatorySystemGestureInsets();
+            l = Math.max(l, g.left + dp(8));
+            r = Math.max(r, g.right + dp(8));
+            t = Math.max(t, Math.max(g.top, m.top) + dp(8));
+            b = Math.max(b, Math.max(g.bottom, m.bottom) + dp(8));
+        }
+        return x < l || x > v.getWidth() - r || y < t || y > v.getHeight() - b;
+    }
+
     boolean swipe(View v, MotionEvent ev) {
+        if (holding == 0 && pinched(v, ev)) return true;
         if (taps == null) taps = new android.view.GestureDetector(this, new android.view.GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { return true; }
 
@@ -807,9 +922,9 @@ public class PlayerActivity extends Activity {
 
             @Override public boolean onDoubleTap(MotionEvent e) {
                 float third = v.getWidth() / 3f;
-                if (e.getX() < third) seekBy(-10000);
-                else if (e.getX() > 2 * third) seekBy(10000);
-                else toggle();
+                if (player == null) return true;
+                if (player.isCurrentMediaItemLive() || e.getX() >= third && e.getX() <= 2 * third) toggle();
+                else tapSeek(v, e.getX() > 2 * third);
                 return true;
             }
         });
@@ -829,16 +944,19 @@ public class PlayerActivity extends Activity {
                 float dx = ev.getX() - downX, dy = ev.getY() - downY;
                 if (swipeKind == 0) {
                     float slop = dp(14);
-                    if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) { swipeKind = -1; return false; }
+                    if (Math.abs(dx) > slop && Math.abs(dx) * 1.5f > Math.abs(dy)) { swipeKind = -1; return false; }   // sideways or slanting: not meant for these
                     if (Math.abs(dy) < slop) return false;
-                    if (!swipeOn() || downX < dp(28) || downX > v.getWidth() - dp(28)) { swipeKind = -1; return false; }   // off in Settings, or the screen's edge (the system's back swipe)
+                    if (!swipeOn() || systemSwipe(v, downX, downY)) { swipeKind = -1; return false; }
                     swipeKind = downX < v.getWidth() / 2f ? 1 : 2;
                     startLevel = swipeKind == 1 ? brightnessNow() : volumeNow();
+                    startScreen = getWindow().getAttributes().screenBrightness;
+                    downY = ev.getY();   // from here: no jump by the distance it took to tell
                     MotionEvent c = MotionEvent.obtain(ev);   // the view saw a press: end it so it does not count as a tap
                     c.setAction(MotionEvent.ACTION_CANCEL);
                     v.onTouchEvent(c);
                     c.recycle();
                 }
+                dy = ev.getY() - downY;
                 float level = Math.max(swipeKind == 1 ? 0.02f : 0f, Math.min(1f, startLevel - dy / (v.getHeight() * 0.7f)));
                 if (swipeKind == 1) {
                     WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -862,6 +980,16 @@ public class PlayerActivity extends Activity {
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL: {
                 boolean was = swipeKind > 0;
+                if (was && ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {   // the system took the finger for a swipe of its own: as it was
+                    if (swipeKind == 1) {
+                        WindowManager.LayoutParams lp = getWindow().getAttributes();
+                        lp.screenBrightness = startScreen;
+                        getWindow().setAttributes(lp);
+                    } else {
+                        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+                        am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(startLevel * am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)), 0);
+                    }
+                }
                 swipeKind = 0;
                 if (was) App.main.postDelayed(() -> gesture.setVisibility(View.GONE), 600);
                 return was;
@@ -1108,70 +1236,57 @@ public class PlayerActivity extends Activity {
         boolean full = App.mac ? pcFull : landscape();
         ((ImageView) chipRotate.getChildAt(0)).setImageResource(full ? R.drawable.ic_p_fullscreen_exit : R.drawable.ic_p_fullscreen);
         show(chipRotate, !App.tv || PC_CAN_FULL, App.t(!full ? R.string.player_full_screen : App.mac ? R.string.player_exit_full_screen : R.string.player_portrait));
+        show(chipLock, !App.tv, App.t(R.string.player_lock));
+        show(chipZoom, true, App.t(R.string.player_zoom_now, zoomName(zoom)));
         show(chipHome, App.tv && !App.mac && getIntent().getBooleanExtra("adult", false), App.t(R.string.player_home));
         downloadInMore = !App.tv && chipDownload.getVisibility() == View.VISIBLE;
         if (downloadInMore) chipDownload.setVisibility(View.GONE);
         fitChips();
     }
 
-    static final int PLAY_DP = 52, BUTTON_DP = 44, BAR_FADE_DP = 34;
+    static final int PLAY_DP = 64, BUTTON_DP = 44;
 
-    /** The bar's shade over the picture: clear at its top edge. `shelf`: a strip of cards goes on below it, in the shade the bar ends with. */
+    /** `shelf`: a strip of cards goes on below the bar, in the shade the bar ends with. */
     void barShade(boolean shelf) {
-        bottomBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            shelf ? new int[]{0x00000000, 0x73000000} : new int[]{0x000B0B0E, 0xB30B0B0E, 0xE60B0B0E}));
+        bottomBar.setBackground(shelf ? new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x00000000, 0x73000000}) : null);
     }
 
     /**
-     * What goes where in the bar. Wide (a TV, a PC, a phone on its side): title, transport buttons and the rest in one line, with play in
-     * the exact middle. Upright: the title over the seek bar, then the transport buttons, then the rest spread over the width.
-     * Rebuilt only when what is shown changes, so the remote keeps its place.
+     * What goes where. Play in the middle of the picture, between the previous and next episode (a film: -10 s and +10 s). At the top, next
+     * to the title: Cast, audio, subtitles, settings. Over the seek bar: the time, and on the right the rest, with Lock, Picture size and
+     * Full screen last; a phone held upright has those three there and the others under the seek bar. A TV has all of them in the one row
+     * the remote walks along. Rebuilt only when what is shown changes, so the remote keeps its place.
      */
     void fitChips() {
-        boolean wide = landscape();
+        boolean wide = landscape(), remote = App.tv && !App.mac;
         StringBuilder key = new StringBuilder(wide ? "L" : "P");
         for (LinearLayout c : chips) key.append(c.getVisibility() == View.VISIBLE ? '1' : '0');
         if (key.toString().equals(chipLayoutKey)) return;
         chipLayoutKey = key.toString();
         View had = getCurrentFocus();
-        for (View v : new View[]{titles, centerRow, chipRow}) if (v.getParent() != null) ((android.view.ViewGroup) v.getParent()).removeView(v);
-        deck.removeAllViews();
-        chipRow.removeAllViews();
-        centerRow.removeAllViews();
+        for (LinearLayout l : new LinearLayout[]{topRow, timeRow, chipRow, centerRow}) l.removeAllViews();
 
-        boolean steps = chipPrev.getVisibility() == View.VISIBLE || chipNext.getVisibility() == View.VISIBLE;
-        if (steps) centerRow.addView(place(chipPrev), new LinearLayout.LayoutParams(dp(BUTTON_DP), dp(BUTTON_DP)));
-        centerRow.addView(rew);
+        boolean steps = !remote && (chipPrev.getVisibility() == View.VISIBLE || chipNext.getVisibility() == View.VISIBLE);
+        int side = dp(wide ? 52 : 48), gap = dp(wide ? 44 : 26);
+        centerRow.addView(steps ? place(chipPrev) : rew, new LinearLayout.LayoutParams(side, side));
         LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(dp(PLAY_DP), dp(PLAY_DP));
-        pl.setMargins(dp(wide ? 6 : 14), 0, dp(wide ? 6 : 14), 0);
+        pl.setMargins(gap, 0, gap, 0);
         centerRow.addView(playPause, pl);
-        centerRow.addView(fwd);
-        if (steps) centerRow.addView(place(chipNext), new LinearLayout.LayoutParams(dp(BUTTON_DP), dp(BUTTON_DP)));
+        centerRow.addView(steps ? place(chipNext) : fwd, new LinearLayout.LayoutParams(side, side));
 
-        List<LinearLayout> tools = new ArrayList<>();
-        for (LinearLayout c : chips) if (c != chipPrev && c != chipNext && c.getVisibility() == View.VISIBLE) tools.add(c);
-        int room = getResources().getDisplayMetrics().widthPixels - bottomBar.getPaddingLeft() - bottomBar.getPaddingRight();
-        if (wide) room = (room - dp(PLAY_DP + 12 + (steps ? 4 : 2) * BUTTON_DP)) / 2 - dp(8);
+        List<LinearLayout> top = remote ? new ArrayList<>() : java.util.Arrays.asList(chipCast, chipDub, chipSubs, chipMore), last = java.util.Arrays.asList(chipLock, chipZoom, chipRotate), tools = new ArrayList<>(), under = new ArrayList<>();
+        for (LinearLayout c : top) if (c.getVisibility() == View.VISIBLE) topRow.addView(c, new LinearLayout.LayoutParams(dp(BUTTON_DP), dp(BUTTON_DP)));
+        for (LinearLayout c : chips) {
+            if (c.getVisibility() != View.VISIBLE || top.contains(c) || steps && (c == chipPrev || c == chipNext)) continue;
+            (wide || last.contains(c) ? tools : under).add(c);
+        }
+        timeRow.addView(time);
+        timeRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        int room = getResources().getDisplayMetrics().widthPixels - bottomBar.getPaddingLeft() - bottomBar.getPaddingRight() - dp(140);
         int size = tools.isEmpty() ? dp(BUTTON_DP) : Math.min(dp(BUTTON_DP), room / tools.size());
-        for (LinearLayout c : tools) {
-            if (!wide && c != tools.get(0)) chipRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-            chipRow.addView(c, new LinearLayout.LayoutParams(size, dp(BUTTON_DP)));
-        }
-        deck.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        chipRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-        if (wide) {
-            titles.setPadding(0, 0, dp(12), 0);
-            deck.addView(titles, new LinearLayout.LayoutParams(0, -1, 1));
-            deck.addView(centerRow, new LinearLayout.LayoutParams(-2, -2));
-            deck.addView(chipRow, new LinearLayout.LayoutParams(0, -1, 1));
-        } else {
-            titles.setPadding(0, 0, 0, dp(4));
-            bottomBar.addView(titles, 0, new LinearLayout.LayoutParams(-1, -2));
-            deck.addView(centerRow, new LinearLayout.LayoutParams(-1, -2));
-            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
-            tp.topMargin = dp(8);
-            deck.addView(chipRow, tp);
-        }
+        for (LinearLayout c : tools) timeRow.addView(c, new LinearLayout.LayoutParams(size, dp(BUTTON_DP)));
+        for (LinearLayout c : under) chipRow.addView(c, new LinearLayout.LayoutParams(0, dp(BUTTON_DP), 1));
+        chipRow.setVisibility(under.isEmpty() ? View.GONE : View.VISIBLE);
         if (had != null && chips.contains(had)) had.requestFocus();
     }
 
@@ -1537,34 +1652,102 @@ public class PlayerActivity extends Activity {
     void fit() {
         View root = (View) surface.getParent();
         int w = root.getWidth(), h = root.getHeight();
-        if (w == 0 || h == 0 || (videoRatio <= 0 && zoom != 2)) return;
-        float r = videoRatio;
-        int vw = w, vh = h;
-        if (zoom == 1) {
-            float k = Math.max(w / (r * (1 - 2 * Math.max(0, barX))), h / (1 - 2 * Math.max(0, barY)));   // the picture without its own black bars covers the screen
-            vw = Math.round(r * k);
-            vh = Math.round(k);
-        } else if (zoom == 2) {   // the picture without its own black bars, pulled to the screen
-            vw = Math.round(w / (1 - 2 * Math.max(0, barX)));
-            vh = Math.round(h / (1 - 2 * Math.max(0, barY)));
-        } else {
-            vh = Math.round(w / r);
-            if (vh > h) { vh = h; vw = Math.round(h * r); }
-        }
-        if (zoom != 0) {
-            // A SurfaceView bigger than the screen is squeezed back into it by some TVs (on a TCL, Crop looked just like Stretch): what reaches
-            // past the edges is drawn on a TextureView, which is cut at the screen like any view, scaled about its middle
+        float mode = Picture.MODES[zoom];
+        if (w == 0 || h == 0 || (videoRatio <= 0 && mode != Picture.STRETCH)) return;
+        float[] at = Picture.place(w, h, videoRatio, mode, pinch, Math.max(0, barX), Math.max(0, barY));
+        int seenW = Math.round(at[0]), seenH = Math.round(at[1]);
+        // a phone lets the picture reach past the screen's edges by itself: the display chip does that for nothing, where a TextureView is
+        // drawn by the GPU frame by frame (and loses HDR). Only a picture cut inside the screen needs one there
+        boolean cut = App.tv ? mode != Picture.FIT || pinch > 1 : mode > 0;
+        if (cut) {
+            // A SurfaceView bigger than the screen is squeezed back into it by some TVs (on a TCL, Crop looked just like Stretch): a picture
+            // that is cut is drawn on a TextureView the size of the part that is seen, scaled about its middle
             useTexture(true);
+            FrameLayout.LayoutParams tp = (FrameLayout.LayoutParams) texture.getLayoutParams();
+            if (tp.width != seenW || tp.height != seenH) texture.setLayoutParams(new FrameLayout.LayoutParams(seenW, seenH, Gravity.CENTER));
             android.graphics.Matrix m = new android.graphics.Matrix();
-            m.setScale(vw / (float) w, vh / (float) h, w / 2f, h / 2f);
+            m.setScale(at[2] / seenW, at[3] / seenH, seenW / 2f, seenH / 2f);
             texture.setTransform(m);
             return;
         }
-        useTexture(false);   // Fit: the SurfaceView (the cheapest way to show video), never bigger than the screen
+        useTexture(false);   // the SurfaceView: the cheapest way to show video
+        int vw = Math.round(at[2]), vh = Math.round(at[3]);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) surface.getLayoutParams();
         if (lp.width == vw && lp.height == vh) return;
         surface.setLayoutParams(new FrameLayout.LayoutParams(vw, vh, Gravity.CENTER));
     }
+
+    // ---- pinch: two fingers make the picture bigger, and it stops at stages (Picture.stages) ----
+
+    boolean pinching;
+    float pinchRaw, pinchAt;   // where the fingers are, and the stage last felt
+    float[] pinchStages;
+    private android.view.ScaleGestureDetector pinches;
+
+    /** True while two fingers have the picture, and until the last one is up: none of it is a tap or a swipe. */
+    boolean pinched(View v, MotionEvent ev) {
+        if (pinches == null) {
+            pinches = new android.view.ScaleGestureDetector(this, new android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                @Override public boolean onScaleBegin(android.view.ScaleGestureDetector d) {
+                    if (videoRatio <= 0 || player == null || inPip) return false;
+                    View root = (View) surface.getParent();
+                    float fill = Picture.fill(root.getWidth(), root.getHeight(), videoRatio, Math.max(0, barX), Math.max(0, barY));
+                    pinchStages = Picture.stages(fill);
+                    pinchRaw = pinchAt = zoom == 0 ? pinch : Picture.MODES[zoom] == Picture.FILL ? Math.min(fill, Picture.MAX_PINCH) : 1;
+                    zoom = 0;
+                    pinching = true;
+                    return true;
+                }
+
+                @Override public boolean onScale(android.view.ScaleGestureDetector d) {
+                    pinchRaw = Math.max(0.9f, Math.min(Picture.MAX_PINCH * 1.1f, pinchRaw * d.getScaleFactor()));
+                    pinch = Math.max(1, Math.min(Picture.MAX_PINCH, Picture.held(pinchRaw, pinchStages)));
+                    float near = Picture.nearest(pinch, pinchStages);
+                    if (pinch == near && near != pinchAt) { pinchAt = near; v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); }
+                    fit();
+                    say(stageName(pinch), 900);
+                    return true;
+                }
+
+                @Override public void onScaleEnd(android.view.ScaleGestureDetector d) {
+                    pinching = false;
+                    pinch = Picture.nearest(Math.max(1, pinch), pinchStages);
+                    String name = stageName(pinch);
+                    if (pinch > 1 && name.equals(App.t(R.string.player_zoom_fill))) { zoom = 1; pinch = 1; watchBars(); }   // the same as the button's
+                    fit();
+                    say(name, 900);
+                    refreshChips();
+                }
+            });
+            pinches.setQuickScaleEnabled(false);   // a double tap is for +10 s
+        }
+        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) twoFingers = false;
+        pinches.onTouchEvent(ev);
+        if (ev.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN && !twoFingers) {
+            twoFingers = true;
+            MotionEvent c = MotionEvent.obtain(ev);   // the first finger was no tap, no hold and no swipe
+            c.setAction(MotionEvent.ACTION_CANCEL);
+            v.onTouchEvent(c);
+            if (taps != null) taps.onTouchEvent(c);
+            c.recycle();
+            gesture.setVisibility(View.GONE);
+            swipeKind = 0;
+        }
+        return twoFingers;
+    }
+
+    boolean twoFingers;
+
+    String stageName(float s) {
+        if (s <= 1) return App.t(R.string.player_zoom_fit);
+        for (float x : new float[]{1.5f, 2, Picture.MAX_PINCH}) if (s == x) return Math.round(s * 100) + "%";
+        for (float x : pinchStages) if (s == x) return App.t(R.string.player_zoom_fill);
+        return Math.round(s * 100) + "%";
+    }
+
+    int barLooks;
+
+    void watchBars() { barLooks = 0; App.main.removeCallbacks(barLoop); App.main.post(barLoop); }   // it stops by itself once Fit is back
 
     void useTexture(boolean on) {
         if (on == onTexture || player == null) return;
@@ -1580,6 +1763,8 @@ public class PlayerActivity extends Activity {
     final Runnable barLoop = new Runnable() {
         @Override public void run() {
             if (zoom == 0 || isFinishing()) return;
+            if (player != null && player.isPlaying()) barLooks++;
+            if (barLooks > 45) return;   // a minute and a half of film has shown what bars there are
             App.main.postDelayed(this, 2000);
             if (player == null || !player.isPlaying()) return;
             if (onTexture) {   // the frame as the decoder gave it (the view's scaling is not in it)
@@ -1620,10 +1805,11 @@ public class PlayerActivity extends Activity {
     }
 
     void cycleZoom() {
-        zoom = (zoom + 1) % ZOOMS.length;
-        if (zoom != 0) { App.main.removeCallbacks(barLoop); App.main.post(barLoop); }   // it stops by itself once Fit is back
+        zoom = pinch > 1 ? 0 : (zoom + 1) % Picture.MODES.length;   // from a pinch: first back to all of the picture
+        pinch = 1;
+        if (zoom != 0) watchBars();
         fit();
-        say(App.t(R.string.player_zoom_say, App.t(ZOOMS[zoom])));
+        say(App.t(R.string.player_zoom_say, zoomName(zoom)));
         refreshChips();
     }
 
@@ -1684,22 +1870,19 @@ public class PlayerActivity extends Activity {
             if (!proven && playedMs >= Race.PROVEN_MS) { proven = true; score(SiteRank.Outcome.WORKED); }
             return;
         }
-        if (recovering || readyAt == 0 || player.getPlaybackState() != Player.STATE_BUFFERING || !player.getPlayWhenReady()) { stuckMs = 0; return; }
+        if (recovering || player.getPlaybackState() != Player.STATE_BUFFERING || !player.getPlayWhenReady()) { stuckMs = 0; return; }
         if (stuckMs == 0) stuckBytes = netBytes.get();
         stuckMs += 500;
         calmMs = 0;
-        if (stuckMs == 8000 && pinnedQuality()) {   // too much for the line right now: Auto finds one that fits
+        if (stuckMs == 5000 && pinnedQuality()) {   // too much for the line right now: Auto finds one that fits
             player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO).build());
             say(App.t(R.string.player_quality_auto_slow), 3000);
         }
-        if (stuckMs == 10000) findSpare();
-        // a slow line still moves: only one that brings next to nothing is a dead stream
-        if (stuckMs >= 25000) {
-            boolean trickle = netBytes.get() - stuckBytes > 1 << 20;
-            if (trickle && stuckMs < 60000) return;
-            stuckMs = 0;
-            recover(Recovery.Trouble.STALLED);
-        }
+        if (stuckMs == Race.SPARE_AFTER_MS) findSpare();
+        if (!Race.dead(stuckMs, netBytes.get() - stuckBytes, warmSpare() != null, readyAt > 0) || !WebActivity.online() && stuckMs < Race.TRICKLE_MS) return;
+        Log.i(TAG, "nothing to play for " + stuckMs + " ms, " + (netBytes.get() - stuckBytes) + " bytes");
+        stuckMs = 0;
+        recover(readyAt == 0 ? Recovery.Trouble.GONE : Recovery.Trouble.STALLED);   // never started: the same again would not either
     }
 
     boolean pinnedQuality() {
@@ -1772,7 +1955,7 @@ public class PlayerActivity extends Activity {
         // a stream that never started was found on its page a moment ago: asking the page again brings the same one
         boolean canRefresh = readyAt > 0 && getIntent().getStringExtra("pageUrl") != null && getIntent().getStringExtra("siteUrl") != null;
         boolean canSpare = warmSpare() != null || finder != null || WebActivity.hasRunner(titleId());
-        Recovery.Step step = ladder.next(t, WebActivity.online(), canRefresh, canSpare);
+        Recovery.Step step = ladder.next(t, WebActivity.online(), canRefresh, canSpare, warmSpare() != null || finder != null && SystemClock.uptimeMillis() - finder.startedAt > 4000);
         Log.i(TAG, "recovery: " + t + " " + step + " at " + lastPos);
         spinner.setVisibility(View.VISIBLE);
         switch (step) {
@@ -1782,12 +1965,13 @@ public class PlayerActivity extends Activity {
                 return;
             case RETRY:
                 say(App.t(R.string.player_recovering), 4000);
+                findSpare();   // should this not help, the next site is on its way already
                 App.main.postDelayed(this::again, 1500);
                 return;
             case REFRESH:
                 say(App.t(R.string.player_fresh_link), 6000);
                 player.stop();
-                if (finder != null) finder.cancel();   // one page at a time: this one is likelier to be quick
+                if (finder != null) { finder.cancel(); WebActivity.backInLine(finder.from); finder = null; }   // one page at a time: this one is likelier to be quick
                 find(WebActivity.open(this, getIntent().getStringExtra("site"), getIntent().getStringExtra("siteUrl"), getIntent().getStringExtra("pageUrl")), true, false);
                 return;
             case SPARE:
@@ -1920,7 +2104,7 @@ public class PlayerActivity extends Activity {
     final Runnable hideNotice = () -> notice.setVisibility(View.GONE);
 
     void showControls() {
-        if (inPip) return;
+        if (inPip || locked) return;
         controls.setVisibility(View.VISIBLE);
         hideAt = System.currentTimeMillis() + (inRow() ? 8000 : 3500);
         refreshChips();
@@ -1951,8 +2135,12 @@ public class PlayerActivity extends Activity {
             android.text.SpannableString on = new android.text.SpannableString("\u25CF  " + App.t(R.string.player_live));
             on.setSpan(new android.text.style.ForegroundColorSpan(Home.ACCENT), 0, 1, 0);
             time.setText(on);
-        } else time.setText(clock(pos));
-        timeTotal.setText(live ? "" : clock(dur));
+        } else {   // "8:50 / 24:00", or what is left
+            android.text.SpannableString on = new android.text.SpannableString((timeLeft ? "-" + clock(dur - pos) : clock(pos)) + " / " + clock(dur));
+            on.setSpan(new android.text.style.ForegroundColorSpan(0xB3FFFFFF), on.toString().indexOf(" / "), on.length(), 0);
+            time.setText(on);
+        }
+        playPause.setAlpha(spinner.getVisibility() == View.VISIBLE ? 0f : 1f);   // the ring is in its place
         if (playing && controls.getVisibility() == View.VISIBLE && !dragging && hasWindowFocus() && System.currentTimeMillis() > hideAt) hideControls();
     }
 
@@ -1964,6 +2152,11 @@ public class PlayerActivity extends Activity {
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         if (Home.holdBack(this, e)) return true;
         if (player == null) return super.dispatchKeyEvent(e);
+        if (locked && !(e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP || e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN || e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_MUTE
+            || e.getKeyCode() >= KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && e.getKeyCode() <= KeyEvent.KEYCODE_MEDIA_FAST_FORWARD || e.getKeyCode() == KeyEvent.KEYCODE_HEADSETHOOK)) {
+            if (e.getAction() == KeyEvent.ACTION_UP) showUnlock();
+            return true;
+        }
         if (panel != null) {   // the Episodes list: normal focus keys, Back closes it
             if (shelfOpen && e.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP) {   // Up from the strip at the bottom closes it, the remote goes back to its button
                 if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
@@ -2431,7 +2624,7 @@ public class PlayerActivity extends Activity {
             labels.add(App.t(R.string.player_speed_now, speedLabel(player.getPlaybackParameters().speed)));
             acts.add(this::pickSpeed);
         }
-        labels.add(App.t(R.string.player_zoom_now, App.t(ZOOMS[zoom])));
+        labels.add(App.t(R.string.player_zoom_now, zoomName(zoom)));
         acts.add(this::cycleZoom);
         labels.add(App.t(R.string.player_sound_boost_now, boostLabel(boost), voice == 0 ? App.t(R.string.player_off) : String.valueOf(voice)));
         acts.add(() -> audioPanel(this, () -> boost, v -> { boost = v; applyBoost(true); refreshChips(); }, () -> voice, v -> { voice = v; applyBoost(true); }, () -> { }));
@@ -2682,7 +2875,7 @@ public class PlayerActivity extends Activity {
             acts.add(this::moreShelf);
             icons.add(R.drawable.ic_sparkle);
         }
-        labels.add(App.t(R.string.player_zoom_now, App.t(ZOOMS[zoom])));
+        labels.add(App.t(R.string.player_zoom_now, zoomName(zoom)));
         acts.add(this::cycleZoom);
         icons.add(R.drawable.ic_p_zoom);
         labels.add(App.t(R.string.player_debug_now, App.t(debugOn ? R.string.player_on : R.string.player_off)));

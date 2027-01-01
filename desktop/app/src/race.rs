@@ -94,8 +94,7 @@ async fn run(app: AppHandle, delay: Duration, nudge: Arc<Notify>, first: String)
     }
     // no other site is left: this one gets all the time it needs
     while !state.race.lock().gone { nudge.notified().await; }
-    state.race.lock().running = false;
-    browser::say(&app, "No site brought a video by itself. You can still use this page");
+    browser::nothing_worked(&app, None);
 }
 
 fn take_next(state: &AppState) -> Option<Entry> {
@@ -178,7 +177,50 @@ pub fn stop(app: &AppHandle) {
 /// Another site is left for what is playing.
 pub fn has_spare(state: &AppState, req: &PlayRequest) -> bool {
     let r = state.race.lock();
-    !req.id.is_empty() && r.what == what(req) && (r.warm.is_some() || (r.tried < MAX_SITES && !r.line.is_empty()))
+    !req.id.is_empty() && r.what == what(req) && (r.warm.is_some() || r.trying.is_some() || (r.tried < MAX_SITES && !r.line.is_empty()))
+}
+
+/// The film stands still: a stream on another site is looked for while this one may still come back.
+pub fn get_ready(app: &AppHandle, req: &PlayRequest) {
+    let state = app.state::<AppState>();
+    if !has_spare(&state, req) { return; }
+    let mut r = state.race.lock();
+    if r.warm.is_some() || r.trying.is_some() { return; }
+    let app = app.clone();
+    r.task = Some(tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        while let Some(next) = take_next(&state) {
+            let found = finder::find(&app, &next).await;
+            let mut r = state.race.lock();
+            r.trying = None;
+            match found {
+                Ok(f) => {
+                    r.warm = Some(f);
+                    return;
+                }
+                Err(_) => {
+                    drop(r);
+                    ranking::record(&app, &next.ctx.key, Outcome::Abandoned);
+                }
+            }
+        }
+    }));
+}
+
+/// A stream from another site is at hand.
+pub fn ready(state: &AppState, req: &PlayRequest) -> bool {
+    let r = state.race.lock();
+    r.what == what(req) && r.warm.as_ref().is_some_and(|f| f.at.elapsed() < SPARE_FRESH && f.ctx.key != req.key)
+}
+
+/// The site [`get_ready`] is trying right now, if any.
+pub fn looking(state: &AppState) -> Option<String> {
+    state.race.lock().trying.as_ref().map(|e| e.ctx.site.clone())
+}
+
+/// How many sites were tried for the title.
+pub fn tried(state: &AppState) -> usize {
+    state.race.lock().tried.max(1)
 }
 
 /// The stream the race found and did not need, when it is recent enough and from another site.

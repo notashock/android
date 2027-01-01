@@ -51,7 +51,6 @@ final class Resolver {
         void failed(String why);
     }
 
-    static final long LIMIT_MS = 30000, LIMIT_SEARCH_MS = 45000;
     static Resolver active;   // for a site's service worker, whose requests name no page
 
     final Activity screen;
@@ -64,7 +63,8 @@ final class Resolver {
     final String siteUrl;
     WebView web;
     Sniffer sniffer;
-    boolean over, waitEpisode, extended;
+    boolean over, waitEpisode, extended, troubled;
+    long loadedAt;
     int tests;   // running now
     volatile String query, pick;
     int[] press;
@@ -121,7 +121,7 @@ final class Resolver {
         root.addView(web, 0, new FrameLayout.LayoutParams(-1, -1));
         web.onResume();
         web.resumeTimers();
-        App.main.postDelayed(limit, query != null ? LIMIT_SEARCH_MS : LIMIT_MS);
+        App.main.postDelayed(limit, Race.limit(asIs ? 0 : WebActivity.siteRanks().usualMs(keyOf(from)), query != null));
         String url = from.getStringExtra("url");
         if (asIs || episode <= 0 || !from.getBooleanExtra("series", false)) { load(url); return; }
         Catalog.Title t = WebActivity.titleOf(from);
@@ -145,7 +145,9 @@ final class Resolver {
     // A stream that is being tested when the time is up gets to finish its test
     final Runnable limit = new Runnable() {
         @Override public void run() {
-            if (tests > 0 && !extended) { extended = true; App.main.postDelayed(this, Race.TEST_MS); }
+            long now = SystemClock.uptimeMillis(), more = troubled ? 0 : Race.more(now - startedAt, loadedAt == 0 ? -1 : now - loadedAt);
+            if (more > 0) App.main.postDelayed(this, more);
+            else if ((tests > 0 || sniffer.has()) && !extended) { extended = true; App.main.postDelayed(this, Race.TEST_MS); }
             else fail("no video in time");
         }
     };
@@ -268,6 +270,7 @@ final class Resolver {
 
         @Override public void onPageFinished(WebView v, String url) {
             if (over || loads++ > 8) return;
+            loadedAt = SystemClock.uptimeMillis();
             WebActivity.lateFrameScript(v);
             String title = String.valueOf(v.getTitle());
             if (title.startsWith("Just a moment") || title.startsWith("Attention Required")) { fail("asks for a person"); return; }
@@ -309,6 +312,16 @@ final class Resolver {
         }
         // the page itself has been looked through; a player in a frame of it answers a moment later
         @JavascriptInterface public void scanDone() { App.main.postDelayed(() -> { if (asked) noChoice(); }, 4000); }
+        // the page says it cannot play this: 6 s more, in case it goes on to another server by itself
+        @JavascriptInterface public void trouble(String what) {
+            App.main.post(() -> {
+                if (over || tests > 0 || sniffer.has() || asked || waitEpisode) return;
+                android.util.Log.i("resolver", from.getStringExtra("site") + ": trouble on the page: " + what);
+                troubled = true;
+                App.main.removeCallbacks(limit);
+                App.main.postDelayed(limit, Race.TROUBLE_MS);
+            });
+        }
         @JavascriptInterface public void videoPlaying() { }
         @JavascriptInterface public void clicked(String href) { }
         @JavascriptInterface public void poster(String src) { }

@@ -391,6 +391,7 @@ public class WebActivity extends Activity {
         pendingPick = pendingQuery;
         playAfterLoad = getIntent().getBooleanExtra("play", false);   // the title's own page, opened from the catalog
         show = titleOf(getIntent());
+        if (show != null && show.series() && getIntent().getIntExtra("episode", 0) <= 0) playAfterLoad = true;
         startAttempt();
 
         FrameLayout root = stage = new FrameLayout(this);
@@ -431,9 +432,8 @@ public class WebActivity extends Activity {
         LinearLayout wait = new LinearLayout(this);
         wait.setOrientation(LinearLayout.VERTICAL);
         wait.setGravity(Gravity.CENTER);
-        wait.setBackgroundColor((Home.BG & 0xFFFFFF) | 0xCC000000);   // translucent: the page is faintly there
-        wait.setClickable(true);   // a tap shows the page (and the touches don't reach it meanwhile)
-        wait.setOnClickListener(v -> hideOpening());
+        wait.setBackgroundColor(film() ? Home.BG : (Home.BG & 0xFFFFFF) | 0xCC000000);   // a film plays in the app's player: its page is not for watching
+        wait.setClickable(true);   // the touches don't reach the page meanwhile
         String name = getIntent().getStringExtra("name");
         TextView head = new TextView(this);
         head.setTextColor(Home.TEXT);
@@ -462,11 +462,20 @@ public class WebActivity extends Activity {
         hint.setText(App.t(R.string.web_opening_hint));
         hint.setGravity(Gravity.CENTER);
         wait.addView(hint);
+        openingHint = hint;
+        openingChoices = new LinearLayout(this);
+        openingChoices.setGravity(Gravity.CENTER);
+        openingChoices.setPadding(0, Home.dp(this, 20), 0, 0);
+        openingChoices.addView(choice(R.string.web_try_again, true, this::tryAgain));
+        openingChoices.addView(choice(R.string.web_open_site, false, this::showSite));
+        openingChoices.setVisibility(View.GONE);
+        wait.addView(openingChoices);
+        openingSpin = spin;
         wait.setVisibility(View.GONE);
         opening = wait;
         root.addView(wait, new FrameLayout.LayoutParams(-1, -1));
         // Anything the app drives from the start (the title's own page, a search for it, an episode) is behind the backdrop from the first frame
-        if (drives() && (playAfterLoad || pendingQuery != null || (show != null && show.series() && getIntent().getIntExtra("episode", 0) > 0)))
+        if (film() || drives() && (playAfterLoad || pendingQuery != null || (show != null && show.series() && getIntent().getIntExtra("episode", 0) > 0)))
             step(App.t(Warp.state == Warp.State.CONNECTING ? R.string.web_connecting_warp : R.string.web_step_loading), null);
         if (!App.tv || App.mac || adultSite) addHomeButton(root);   // top right, where the player has it too; a TV has Menu, Back to home (a PC's mouse needs the button)
         setContentView(root);
@@ -496,6 +505,7 @@ public class WebActivity extends Activity {
         }
 
         settings(web, adultSite);
+        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true);   // under the player its page is the first thing to go when memory is short (onRenderProcessGone)
         // Only in the emulator test build (it is marked debuggable): lets Chrome DevTools attach to the page
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
 
@@ -542,12 +552,13 @@ public class WebActivity extends Activity {
                 cloudflareCheck(v);
                 v.evaluateJavascript(DL_HOOK, null);
                 lateFrameScript(v);
+                loadedAt = SystemClock.uptimeMillis();
                 if (spatnav != null && !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) v.evaluateJavascript(spatnav, null);
                 if (pointer != null && pointer.on) v.evaluateJavascript("window.__fpClear&&__fpClear()", null);
                 String q = drives() ? pendingQuery : null;
                 if (q != null && searchTries++ < 4) { step(App.t(R.string.web_step_search), null); autosearch(v, q, false); }
                 else if (drives() && pendingPick != null && searchTries++ < 8) { step(App.t(R.string.web_step_search), null); autosearch(v, pendingPick, true); }   // a results page that loaded anew
-                if (playAfterLoad && drives()) {
+                if (playAfterLoad && drives() && !String.valueOf(v.getTitle()).startsWith("Just a moment")) {
                     playAfterLoad = false;
                     step(App.t(R.string.web_step_play), sorry());
                     // twice: single-page players set themselves up a few seconds after the load; never once a stream is found
@@ -563,17 +574,32 @@ public class WebActivity extends Activity {
 
             // The page the app is driving did not load (no network, timed out, no route): say so now, not after 40 seconds. An abort is not an error (a redirect).
             @Override public void onReceivedError(WebView v, WebResourceRequest r, android.webkit.WebResourceError e) {
-                if (!r.isForMainFrame() || String.valueOf(e.getDescription()).contains("ERR_ABORTED")) return;
+                if (String.valueOf(e.getDescription()).contains("ERR_ABORTED")) return;
+                if (frame(r)) pageTrouble(r.getUrl().getHost() + " " + e.getDescription(), false);
+                if (!r.isForMainFrame()) return;
                 pageError = true;   // the error page that follows is "finished" too: it is not the page to press play on
                 App.checkConnection();   // the internet itself may be out: then a toast says so
-                if (opening != null && opening.getVisibility() == View.VISIBLE) fail(sorry());
+                if (!film() && opening != null && opening.getVisibility() == View.VISIBLE) fail(sorry());
+                if (film() && !online()) nothingWorked(null);
                 siteDown();
+            }
+
+            // The page's process died (memory, a crash): without this the whole app goes with it
+            @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
+                android.util.Log.w("web", "the page's process is gone");
+                if (isFinishing()) return true;
+                pageGone = true;
+                if (PlayerActivity.current != null) return true;   // the film goes on; the page is loaded anew should it be needed (onActivityResult)
+                toast(App.t(R.string.web_site_no_video, site));
+                if (hasNextSite() && triedSites < MAX_SITES && resumed) nextSite(true); else finish();
+                return true;
             }
 
             // The site answered with an error page (502, 503, 521 from Cloudflare, 404 for a removed title): no use waiting 30 s for it
             @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse e) {
-                if (!r.isForMainFrame()) return;
                 int code = e.getStatusCode();
+                if (frame(r) && code >= 400) pageTrouble(r.getUrl().getHost() + " HTTP " + code, false);
+                if (!r.isForMainFrame()) return;
                 if (code == 404 || code == 410 || code >= 500) siteDown();
             }
 
@@ -702,6 +728,7 @@ public class WebActivity extends Activity {
             joinRace();
             return;
         }
+        if (hit != null && pageOnly(hit.url) && film()) { stuck(null); return; }   // not by itself: the last screen offers the site
         if (hit != null && pageOnly(hit.url) || String.valueOf(web.getUrl()).equals(backAt)) { attemptWorked(); hideOpening(); web.evaluateJavascript(CHIP, null); return; }
         if (holdForEpisode) return;   // picking the episode on the page: its stream comes next
         if (test(hit)) return;
@@ -904,6 +931,7 @@ public class WebActivity extends Activity {
         App.main.postDelayed(() -> {
             if (episodeFound || isFinishing()) return;
             fail(App.t(R.string.web_pick_episode, season, episode));
+            if (film()) return;   // what plays there is another episode
             holdForEpisode = false;
             if (sniffer.has()) onStream();   // hand over what plays now
         }, 30000);   // a player that first looks for a source (P-Stream) shows its Episodes button late
@@ -1102,6 +1130,11 @@ public class WebActivity extends Activity {
             }, 250);
         }
 
+        /** frame.js: the page's player shows an error, or the page says it has not got this video. */
+        @JavascriptInterface public void trouble(String what) {
+            App.main.post(() -> pageTrouble(what, true));
+        }
+
         @JavascriptInterface public void openNative() {
             runOnUiThread(WebActivity.this::playNative);
         }
@@ -1115,6 +1148,11 @@ public class WebActivity extends Activity {
             pendingPick = null;
             runOnUiThread(() -> {
                 int[] ep = episodeAfterLoad;
+                if (ep == null && film()) {
+                    step(App.t(R.string.web_step_play), sorry());
+                    App.main.postDelayed(() -> { if (!sniffer.has() && !isFinishing()) web.evaluateJavascript("postMessage({fp:'play'},'*')", null); }, 4000);
+                    return;
+                }
                 if (ep == null) { hideOpening(); return; }   // the title's page: the rest is yours
                 episodeAfterLoad = null;
                 step(App.t(R.string.web_opening_episode, ep[0], ep[1]), App.t(R.string.web_pick_episode, ep[0], ep[1]));
@@ -1200,14 +1238,20 @@ public class WebActivity extends Activity {
                 finish();
                 return;
             }
+            if (pageGone) {
+                if (pendingEpisode != null) getIntent().putExtra("season", pendingEpisode[0]).putExtra("episode", pendingEpisode[1]);
+                if (res == PlayerActivity.RESULT_FAILED && hasNextSite() && triedSites < MAX_SITES) nextSite(true); else recreate();
+                return;
+            }
             // The episode the catalog opened may not be the one picked on the site from here on
             // "Use the site's player": the page's player wakes and may load another stream, which must not open ours again. The next
             // page, or the AnantPlayer button, hands over as before
             backAt = res != PlayerActivity.RESULT_FAILED && pendingServer == null && pendingEpisode == null ? String.valueOf(web.getUrl()) : null;
-            if (pendingEpisode == null) {
+            if (pendingEpisode == null && res != PlayerActivity.RESULT_FAILED) {
                 getIntent().removeExtra("season");
                 getIntent().removeExtra("episode");
             }
+            if (!drives()) hideOpening();
             if (drives()) web.evaluateJavascript(CHIP, null);   // not after "Use the site's player" turned it off
             // The player has been through the other sites that load beside this one (PlayerActivity.recover). One that needs the
             // screen to itself may be left; without one, or with switching off, this page's own player carries on
@@ -1227,6 +1271,7 @@ public class WebActivity extends Activity {
                     String domain = domainOf(h.url);
                     if (failCounts.merge(domain, 1, Integer::sum) >= 2) pageOnly(h.url, true);
                 }
+                if (film()) { attemptDone = true; App.main.post(() -> stuck(null)); return; }
                 long at = res == PlayerActivity.RESULT_SITE && data != null ? data.getLongExtra("at", 0) / 1000 : 0;
                 web.evaluateJavascript("postMessage({fp:'play',at:" + at + "},'*')", null);
             } else {
@@ -1257,6 +1302,7 @@ public class WebActivity extends Activity {
         if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) {
             boolean up = e.getAction() == KeyEvent.ACTION_UP;
             if (opening != null && opening.getVisibility() == View.VISIBLE) {
+                if (film()) return gaveUp ? super.dispatchKeyEvent(e) : true;
                 if (!up && e.getRepeatCount() == 0) okOnScreen = true;
                 if (up && okOnScreen) hideOpening();
                 if (up) okOnScreen = false;
@@ -1268,6 +1314,7 @@ public class WebActivity extends Activity {
             if (e.getAction() == KeyEvent.ACTION_UP) playNative();
             return true;
         }
+        if (gaveUp) return super.dispatchKeyEvent(e);   // the buttons of our own screen, not the page's pointer
         return pointer != null ? pointer.dispatch(e) : super.dispatchKeyEvent(e);
     }
 
@@ -1324,7 +1371,7 @@ public class WebActivity extends Activity {
     static final List<Intent> nextSites = new ArrayList<>(), allSites = new ArrayList<>();
     static String chainFor;
     static int triedSites;
-    static final int MAX_SITES = 5;
+    static final int MAX_SITES = 8;
     /** A stream the race found on another site and did not need: the player goes there first when its own stops. */
     static Resolver.Found warm;
     /** What the line is for, and its best sites (more than the race uses): where the player looks for another audio language. */
@@ -1353,7 +1400,7 @@ public class WebActivity extends Activity {
         return out;
     }
 
-    long attemptStart, attemptDeadline;
+    long attemptStart, attemptDeadline, loadedAt;
     boolean attemptDone = true, switching;
     boolean raceOver = true;    // something plays, or the page is yours
     boolean gone;               // this site had its chance: the first other site with a stream plays
@@ -1391,13 +1438,14 @@ public class WebActivity extends Activity {
         return Sites.name(Sites.hostOf(siteUrl));
     }
 
-    /** A catalog title: this site runs alone for a while, then the next best one joins in; no video within 30 s (45 s when it has to search) and it failed. */
+    /** A catalog title: this site runs alone for a while, then the next best one joins in; no video within 20 s (Race.limit) and it failed. */
     void startAttempt() {
         stopRace();
         if (show == null) return;
         attemptStart = SystemClock.uptimeMillis();
-        attemptDeadline = attemptStart + (pendingQuery != null ? 45000 : 30000);
+        attemptDeadline = attemptStart + Race.limit(siteRanks().usualMs(rankKey()), pendingQuery != null);
         attemptDone = raceOver = gone = false;
+        loadedAt = 0;
         testing = tested = null;
         App.main.removeCallbacks(attemptCheck);
         App.main.postDelayed(attemptCheck, attemptDeadline - attemptStart);
@@ -1407,8 +1455,10 @@ public class WebActivity extends Activity {
     void checkAttempt() {
         if (attemptDone || isFinishing()) return;
         long now = SystemClock.uptimeMillis();
-        if (testing != null && now < attemptDeadline + Race.TEST_MS) { App.main.postDelayed(attemptCheck, 1000); return; }   // its stream is being tested
+        if ((testing != null || sniffer.has()) && now < attemptDeadline + Race.TEST_MS) { App.main.postDelayed(attemptCheck, 1000); return; }   // its stream is here, or being tested
         if (now < attemptDeadline) { App.main.postDelayed(attemptCheck, attemptDeadline - now); return; }
+        long more = trouble != null ? 0 : Race.more(now - attemptStart, loadedAt == 0 ? -1 : now - loadedAt);
+        if (more > 0) { App.main.postDelayed(attemptCheck, more); return; }
         siteFailed();
     }
 
@@ -1426,17 +1476,19 @@ public class WebActivity extends Activity {
     /** The site itself did not answer (no connection to it, or an error page): no use waiting for it. */
     void siteDown() {
         if (show == null || attemptDone || switching || isFinishing() || !online()) return;
-        App.main.postDelayed(() -> { if (!isFinishing() && !attemptDone) siteFailed(); }, spare == null && runner == null ? 1500 : 0);   // the toast about the error shows first
+        App.main.postDelayed(() -> { if (!isFinishing() && !attemptDone) siteFailed(); }, spare == null && runner == null && !film() ? 1500 : 0);   // the toast about the error shows first
     }
 
     /** This site had its chance. The race goes on without it; where there is no race, the next site opens in its place. */
     void siteFailed() {
+        android.util.Log.i("web", site + " failed after " + (SystemClock.uptimeMillis() - attemptStart) + " ms");
         attemptDone = true;
         App.main.removeCallbacks(attemptCheck);
         recordSite(rankKey(), SiteRank.Outcome.FAILED, 0);
         gone = true;
         if (spare != null) { playSpare(); return; }
         if (runner != null) { step(App.t(R.string.web_site_next, site, runner.from.getStringExtra("site")), null); return; }
+        if (film()) { stuck(null); return; }
         if (!racing() || !Resolver.roomForTwo()) { nextSite(true); return; }
         joinRace();
     }
@@ -1451,6 +1503,9 @@ public class WebActivity extends Activity {
         for (Intent i : nextSites) if (Resolver.canRun(i)) { nextSites.remove(i); triedSites++; return i; }
         return null;
     }
+
+    /** A site whose page was closed before it could show anything keeps its turn. */
+    static void backInLine(Intent i) { nextSites.add(0, i); triedSites--; }
 
     static boolean hasRunner(String id) {
         if (id == null || !id.equals(chainFor) || triedSites >= MAX_SITES || !App.prefs.getBoolean("autoSwitch", true)) return false;
@@ -1567,6 +1622,7 @@ public class WebActivity extends Activity {
                 if (sniffer.has()) { onStream(); return; }
                 if (r.refused() && runner == null && spare == null && !hasRunner(show.id)) {   // its server answers its own page only, and there is nowhere else to go
                     pageOnly(hit.url, true);
+                    if (film()) { stuck(null); return; }
                     attemptWorked();
                     hideOpening();
                     return;
@@ -1615,7 +1671,10 @@ public class WebActivity extends Activity {
             Warp.route(false, v::reload);
         } else if (title.startsWith("Just a moment")) {
             Sites.markCloudflare(siteUrl);   // listed last from now on
-            toast(App.t(App.tv ? R.string.web_cf_check_tv : R.string.web_cf_check));
+            if (film()) {   // often it lets the page through by itself; a box to tick is for you, and another site may need none
+                trouble = App.t(R.string.web_needs_person, site);
+                pageTrouble(title, false);
+            } else toast(App.t(App.tv ? R.string.web_cf_check_tv : R.string.web_cf_check));
         }
     }
 
@@ -1624,7 +1683,7 @@ public class WebActivity extends Activity {
             chrome.onHideCustomView();
             finish();
         }
-        else if (opening.getVisibility() == View.VISIBLE) hideOpening();   // see the page
+        else if (opening.getVisibility() == View.VISIBLE) { if (film()) finish(); else hideOpening(); }
         else closePopupOrGoBack();
     }
 
@@ -1638,7 +1697,13 @@ public class WebActivity extends Activity {
 
     /** `gif`: the cat for this moment, load | done (ignored without the cats). */
     void step(String gif, String text, String giveUp) {
-        if (dismissed || opening == null || !drives()) return;
+        if (dismissed && !film() || opening == null || !drives()) return;
+        if (gaveUp) {
+            gaveUp = false;
+            openingChoices.setVisibility(View.GONE);
+            openingHint.setText(App.t(R.string.web_opening_hint));
+            openingSpin.setVisibility(openingGif == null ? View.VISIBLE : View.GONE);
+        }
         if (openingGif != null && !gif.equals(openingGif.want)) openingGif.play(gif);
         openingText.setText(text);
         opening.setVisibility(View.VISIBLE);
@@ -1650,12 +1715,111 @@ public class WebActivity extends Activity {
     /** Stuck: the backdrop says so for a few seconds, then the page is yours (the note is also a toast when no backdrop is up). */
     void fail(String note) {
         if (isFinishing()) return;
+        if (film()) { stuck(note); return; }
         if (opening.getVisibility() != View.VISIBLE) { if (note != null) toast(note); return; }
         if (openingGif != null) openingGif.play("fail");
         openingText.setText(note != null ? note : App.t(R.string.web_step_failed));
         App.main.removeCallbacks(openingGiveUp);
         openingGiveUp = this::hideOpening;
         App.main.postDelayed(openingGiveUp, 4000);
+    }
+
+    boolean yours;              // "Open the site": the page is yours from then on
+    boolean pageGone;           // the system closed the page's process under the player
+    boolean gaveUp;             // the screen says that nothing worked, with its two buttons
+    TextView openingHint;
+    View openingSpin;
+    LinearLayout openingChoices;
+    String trouble;             // what this page said was wrong, for that screen
+
+    /** Something to watch, opened from the app: it plays in the app's player, and until it does this screen says what is going on, never the site. */
+    boolean film() {
+        return !yours && drives() && (show != null || getIntent().getBooleanExtra("live", false) && getIntent().getBooleanExtra("play", false));
+    }
+
+    View choice(int label, boolean main, Runnable run) {
+        TextView b = new TextView(this);
+        b.setText(App.t(label));
+        b.setTextSize(App.tv ? 17 : 15);
+        b.setTypeface(null, android.graphics.Typeface.BOLD);
+        b.setTextColor(main ? Home.BG : Home.TEXT);
+        b.setPadding(Home.dp(this, 20), Home.dp(this, 11), Home.dp(this, 20), Home.dp(this, 11));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setCornerRadius(Home.dp(this, 24));
+        bg.setColor(main ? Home.TEXT : Home.CARD);
+        b.setBackground(bg);
+        b.setFocusable(true);
+        b.setOnFocusChangeListener((v, on) -> { bg.setStroke(on ? Home.dp(this, 3) : 0, Home.ACCENT); v.setScaleX(on ? 1.05f : 1); v.setScaleY(on ? 1.05f : 1); });
+        b.setOnClickListener(v -> run.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.setMargins(Home.dp(this, 6), 0, Home.dp(this, 6), 0);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    /** This page brought nothing that plays in the app: the next site, as long as there is one, else the screen says so. */
+    void stuck(String note) {
+        if (isFinishing() || gaveUp) return;
+        if (!attemptDone) { siteFailed(); return; }
+        gone = true;
+        if (spare != null) { raceOver = false; playSpare(); return; }
+        if (runner != null) { step(App.t(R.string.web_site_next, site, runner.from.getStringExtra("site")), null); return; }
+        if (racing() && Resolver.roomForTwo() && hasRunner(show.id) && resumed && online()) { raceOver = false; joinRace(); return; }
+        if (hasNextSite() && App.prefs.getBoolean("autoSwitch", true) && triedSites < MAX_SITES && online()) { nextSite(true); return; }
+        nothingWorked(note);
+    }
+
+    void nothingWorked(String note) {
+        raceOver = gaveUp = true;
+        App.main.removeCallbacks(openingGiveUp);
+        hush();
+        openingText.setText(!online() ? App.t(R.string.player_no_network) : triedSites > 1 ? App.t(R.string.web_none_worked, triedSites) : App.t(R.string.web_site_no_video, site));
+        openingHint.setText(note != null ? note : trouble != null ? trouble : App.t(R.string.web_none_hint));
+        if (openingGif != null) openingGif.play("fail");
+        openingSpin.setVisibility(View.GONE);
+        openingChoices.setVisibility(View.VISIBLE);
+        opening.setVisibility(View.VISIBLE);
+        openingChoices.getChildAt(0).requestFocus();
+    }
+
+    /** From the beginning: this site and the ones after it once more. */
+    void tryAgain() {
+        if (show != null && show.id.equals(chainFor)) restartLine();
+        recreate();
+    }
+
+    /** Asked for in so many words: a check only a person can answer, or a stream that only its own page plays. */
+    void showSite() {
+        boolean refused = sniffer.lastSeen() != null;
+        yours = true;
+        gaveUp = false;
+        backAt = refused ? String.valueOf(web.getUrl()) : null;   // a stream it starts after a check still goes to the app's player
+        hideOpening();
+        web.requestFocus();
+        web.evaluateJavascript("postMessage({fp:'" + (refused ? "play" : "release") + "'},'*')", null);
+    }
+
+    /**
+     * The page itself says it cannot play this (its player's error, "video not found"; frame.js), or its player's frame did not load:
+     * the next site starts now. `sure`: and this one gets 6 s more, in case it goes on to another server by itself.
+     */
+    void pageTrouble(String what, boolean sure) {
+        android.util.Log.i("web", "trouble on the page: " + what);
+        if (!film() || attemptDone || isFinishing() || sniffer.has() || testing != null) return;
+        App.main.removeCallbacks(joinRace);
+        joinRace();
+        if (!sure) return;
+        if (trouble == null) trouble = App.t(R.string.web_says, site, what);
+        attemptDeadline = Math.min(attemptDeadline, SystemClock.uptimeMillis() + Race.TROUBLE_MS);
+        App.main.removeCallbacks(attemptCheck);
+        App.main.post(attemptCheck);
+    }
+
+    /** An <iframe>'s own page, not one of the files it loads. */
+    static boolean frame(WebResourceRequest r) {
+        if (r.isForMainFrame() || r.getRequestHeaders() == null) return false;
+        String accept = header(r.getRequestHeaders(), "Accept");
+        return accept != null && accept.startsWith("text/html") && !AdBlock.blocked(String.valueOf(r.getUrl().getHost()));
     }
 
     /** What to tell when playing never started: the episode to pick by hand, if one was asked for. */
@@ -1712,7 +1876,7 @@ public class WebActivity extends Activity {
     }
 
     @Override protected void onStop() {
-        hideOpening();   // the player is on screen now: the page is what is left if it cannot play
+        if (film()) App.main.removeCallbacks(openingGiveUp); else hideOpening();   // the player is on screen now
         super.onStop();
     }
 
@@ -1732,6 +1896,7 @@ public class WebActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        if (film() && !gaveUp && opening.getVisibility() == View.VISIBLE) { App.main.removeCallbacks(openingGiveUp); App.main.postDelayed(openingGiveUp, 40000); }
         if (!raceOver) App.main.postDelayed(joinRace, Math.max(0, attemptStart + Race.delay(siteRanks().usualMs(rankKey())) - SystemClock.uptimeMillis()));
         // the player asked for another server or episode: the page's own player may play again (it was held while the app's played)
         if (pendingEpisode != null || pendingServer != null) web.evaluateJavascript("postMessage({fp:'release'},'*')", null);

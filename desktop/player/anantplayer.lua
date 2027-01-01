@@ -1,7 +1,8 @@
--- The controls of AnantPlayer on Windows, laid out like the Windows media player: one bar along the bottom with the
--- seek bar over its whole width, then the title on the left, the transport buttons in the middle and everything else on
--- the right. (The Android player has the same bar: PlayerActivity.fitChips.) Its buttons open small lists above them.
--- uosc still brings the icons; its own timeline and controls are off in uosc.conf.
+-- The controls of AnantPlayer on Windows, laid out like YouTube's player: a thin seek bar over the whole width, under it
+-- play, next, the volume and the time on the left, and the subtitles, settings, lock, picture size and full screen on
+-- the right; the title is at the top left. (The Android player has the same: PlayerActivity.fitChips.) Its buttons open
+-- small lists above them.
+-- The icons are the Material ones in the font that the uosc player skin ships.
 --
 -- The app (desktop/app/src/player.rs) talks to it with script messages:
 --   ap-info <title> <line>     what plays, and the smaller line under it (episode, site)
@@ -19,7 +20,7 @@ local HIDE_AFTER = 2.5
 local FONT = mp.get_property('platform') == 'windows' and 'Segoe UI' or 'sans-serif'
 
 local overlay = mp.create_osd_overlay('ass-events')
-local state = { title = '', line = '', skip = nil, can = {}, shown = false, until_ = 0, mx = -1, my = -1, over = nil, drag = nil, menu = false, list = nil }
+local state = { title = '', line = '', skip = nil, can = {}, shown = false, until_ = 0, mx = -1, my = -1, over = nil, drag = nil, list = nil }
 local prop = {}       -- mpv properties the bar shows, by name
 local spots = {}      -- what can be clicked right now: {id, x0, y0, x1, y1, tip, act}
 local W, H, S = 0, 0, 1
@@ -74,6 +75,23 @@ local function tracks(kind)
 	local out = {}
 	for _, t in ipairs(prop['track-list'] or {}) do if t.type == kind and not t.albumart then out[#out + 1] = t end end
 	return out
+end
+
+-- a few words in the middle at the top: mpv's own message would stand on the title
+local redraw, note_timer
+local function say(words, seconds)
+	state.note = words
+	if note_timer then note_timer:kill() end
+	note_timer = mp.add_timeout(seconds, function() state.note = nil; redraw() end)
+	redraw()
+end
+mp.register_script_message('ap-say', function(words, ms) say(words, (tonumber(ms) or 2000) / 1000) end)
+
+local function draw_note()
+	if not state.note then return end
+	local w = (36 + 8.6 * #state.note) * S
+	rect(W / 2 - w / 2, 92 * S, W / 2 + w / 2, 130 * S, '1C1717', 0.92, 19 * S)
+	text(W / 2, 111 * S, state.note, { size = 16.5 * S, an = 5, bold = true })
 end
 
 -- ---- the small lists: {name, note, on, act} per row ----
@@ -162,7 +180,7 @@ local function want_language(code)
 	state.language = code
 	if t then
 		mp.set_property_number('aid', t.id)
-		mp.osd_message(language_name(code) .. ' audio is on', 2.5)
+		say(language_name(code) .. ' audio is on', 2.5)
 	end
 	language(t and 'here' or 'want', code)
 end
@@ -190,18 +208,68 @@ end
 
 lists.settings = function()
 	return {
-		{ 'Picture shape', '', false, 'shape' },
+		{ 'Picture size', '', false, 'shape' },
 		{ 'Subtitle size', string.format('%d%%', (prop['sub-scale'] or 1) * 100 + 0.5), false, 'subsize' },
 		{ 'Subtitle timing', string.format('%+.1f s', prop['sub-delay'] or 0), false, 'subdelay' },
 		{ 'Sound goes to', '', false, 'device' },
 		{ 'Take a picture', '', false, function() mp.command('screenshot') end },
 	}
 end
-lists.shape = function()
-	local out, now = {}, prop['video-aspect-override'] or -1
-	for _, v in ipairs({ { 'As it is', -1 }, { '16:9', 16 / 9 }, { '4:3', 4 / 3 }, { '21:9', 21 / 9 } }) do
-		out[#out + 1] = { v[1], '', math.abs(now - v[2]) < 0.02 or v[2] < 0 and now <= 0, function() mp.set_property_number('video-aspect-override', v[2]) end }
+
+-- ---- the picture's size: all of it, the screen filled, cut to a shape (Picture.java on Android) ----
+
+local SHAPES = { { 'Fit to screen' }, { 'Fill' }, { '16:9', 16 / 9 }, { '4:3', 4 / 3 }, { '18:9', 2 }, { '21:9', 2.39 }, { 'Stretch' } }
+local shape, zoom = 1, 1
+
+local function picture()
+	local v = mp.get_property_native('video-params') or {}
+	local cut = SHAPES[shape][2]
+	mp.set_property_bool('keepaspect', shape ~= 7)
+	mp.set_property_number('panscan', shape == 2 and 1 or 0)
+	mp.set_property_number('video-zoom', math.log(zoom) / math.log(2))
+	local crop = ''
+	if cut and v.w and v.h and v.w > 0 and v.h > 0 then
+		local r = v.w * (v.par or 1) / v.h
+		local w, h = r > cut and v.w * cut / r or v.w, r > cut and v.h or v.h * r / cut
+		w, h = math.floor(w / 2) * 2, math.floor(h / 2) * 2
+		crop = string.format('%dx%d+%d+%d', w, h, math.floor((v.w - w) / 2), math.floor((v.h - h) / 2))
 	end
+	mp.set_property('video-crop', crop)
+end
+
+local function set_shape(i)
+	shape, zoom = i, 1
+	picture()
+	say(SHAPES[i][1], 1.5)
+end
+
+-- from a zoom (Ctrl and the wheel, or two fingers on a touchpad): first back to all of the picture
+local function next_shape() set_shape(zoom > 1 and 1 or shape % #SHAPES + 1) end
+
+-- it stops at stages: all of the picture, the screen filled, 150 %, 200 %, 300 %
+local function zoom_step(dir)
+	local v, fill = mp.get_property_native('video-params') or {}, 1
+	if (v.aspect or 0) > 0 and W > 0 and H > 0 then fill = math.max(W / H / v.aspect, v.aspect / (W / H)) end
+	local stages = { 1 }
+	if fill >= 1.04 and fill < 3 then stages[2] = fill end
+	for _, z in ipairs({ 1.5, 2, 3 }) do if math.abs(z / fill - 1) > 0.08 then stages[#stages + 1] = z end end
+	table.sort(stages)
+	local now = shape == 2 and fill or zoom
+	local to = now
+	for _, z in ipairs(stages) do
+		if dir > 0 and z > now * 1.01 then to = z break end
+		if dir < 0 and z < now * 0.99 then to = z end
+	end
+	shape, zoom = 1, to
+	picture()
+	say(to == 1 and SHAPES[1][1] or to == fill and SHAPES[2][1] or string.format('%d%%', to * 100 + 0.5), 1)
+end
+mp.add_key_binding('Ctrl+WHEEL_UP', 'zoom-in', function() zoom_step(1) end)
+mp.add_key_binding('Ctrl+WHEEL_DOWN', 'zoom-out', function() zoom_step(-1) end)
+
+lists.shape = function()
+	local out = {}
+	for i, v in ipairs(SHAPES) do out[i] = { v[1], '', zoom == 1 and shape == i, function() set_shape(i) end } end
 	return out
 end
 lists.subsize = function()
@@ -226,7 +294,7 @@ lists.device = function()
 end
 
 -- a list opened from another one goes back to it
-local TITLES = { subs = 'Subtitles', audio = 'Audio language', languages = 'Other languages', quality = 'Quality', speed = 'Speed', menu = 'More', settings = 'More settings', shape = 'Picture shape',
+local TITLES = { subs = 'Subtitles', audio = 'Audio language', languages = 'Other languages', quality = 'Quality', speed = 'Speed', menu = 'More', settings = 'More settings', shape = 'Picture size',
 	subsize = 'Subtitle size', subdelay = 'Subtitle timing', device = 'Sound goes to' }
 local function list_back()
 	state.list, state.first = state.parents and table.remove(state.parents) or nil, 1
@@ -270,101 +338,126 @@ local function quality()
 	return h >= 2000 and '4K' or (math.floor(h + 0.5) .. 'p')
 end
 
-local BAR = 104   -- height of the bar without its fade
+local BAR = 74   -- height of the bar without its fade
+
+local function is_live() return not prop['duration'] or prop['duration'] <= 0 or prop['seekable'] == false end
 
 local function seek_bar(y)
+	if is_live() then return end
 	local dur, pos = prop['duration'], state.drag or prop['time-pos'] or 0
-	local pad, tw = 24 * S, 58 * S
-	if not dur or dur <= 0 or prop['seekable'] == false then   -- live
-		rect(pad, y - 4 * S, pad + 8 * S, y + 4 * S, ACCENT, 1, 4 * S)
-		text(pad + 16 * S, y, 'LIVE', { size = 15 * S, bold = true })
-		return
-	end
-	if dur >= 3600 then tw = 74 * S end
-	local x0, x1 = pad + tw, W - pad - tw
+	local x0, x1 = 14 * S, W - 14 * S
 	local at = function(t) return x0 + (x1 - x0) * math.max(0, math.min(1, t / dur)) end
 	local hot = state.over == 'seek' or state.drag
-	local th = (hot and 3 or 2) * S
-	text(pad, y, clock(pos), { size = 15 * S })
-	text(W - pad, y, clock(dur), { size = 15 * S, an = 6, colour = MUTED })
-	rect(x0, y - th, x1, y + th, 'FFFFFF', 0.24, th)
+	local th = (hot and 2.5 or 1.5) * S
+	rect(x0, y - th, x1, y + th, 'FFFFFF', 0.24)
 	for _, r in ipairs((prop['demuxer-cache-state'] or {})['seekable-ranges'] or {}) do   -- what is already here
-		if r['end'] > r['start'] then rect(at(r['start']), y - th, at(r['end']), y + th, 'FFFFFF', 0.3, th) end
+		if r['end'] > r['start'] then rect(at(r['start']), y - th, at(r['end']), y + th, 'FFFFFF', 0.32) end
 	end
-	if at(pos) > x0 + 1 then rect(x0, y - th, at(pos), y + th, ACCENT, 1, th) end
-	local k = (hot and 8 or 6) * S
-	rect(at(pos) - k, y - k, at(pos) + k, y + k, hot and TEXT or ACCENT, 1, k)
-	spot('seek', x0 - 6 * S, y - 13 * S, x1 + 6 * S, y + 13 * S)
+	if at(pos) > x0 + 1 then rect(x0, y - th, at(pos), y + th, ACCENT, 1) end
+	local k = (hot and 7.5 or 5.5) * S
+	rect(at(pos) - k, y - k, at(pos) + k, y + k, ACCENT, 1, k)
+	spot('seek', x0 - 6 * S, y - 11 * S, x1 + 6 * S, y + 9 * S)
 	state.seek = { x0 = x0, x1 = x1, dur = dur }
 	if hot then
-		local t = dur * math.max(0, math.min(1, (state.mx - x0) / (x1 - x0)))
 		local x = math.max(x0, math.min(x1, state.mx))
-		rect(x - 34 * S, y - 46 * S, x + 34 * S, y - 20 * S, '1C1717', 0.96, 6 * S)
-		text(x, y - 33 * S, clock(t), { size = 15 * S, an = 5 })
+		local tx = math.max(x0 + 30 * S, math.min(x1 - 30 * S, x))
+		rect(tx - 32 * S, y - 42 * S, tx + 32 * S, y - 16 * S, '1C1717', 0.94, 5 * S)
+		text(tx, y - 29 * S, clock(dur * (x - x0) / (x1 - x0)), { size = 15 * S, an = 5, bold = true })
 	end
 end
 
+-- the slider slides out while the mouse is there; returns where the next thing goes
 local function volume(x, y)
 	local v, muted = prop['volume'] or 100, prop['mute']
-	button('mute', (muted or v == 0) and 'volume_off' or v < 50 and 'volume_down' or 'volume_up', x, y, muted and 'Unmute (M)' or 'Mute (M)', function() mp.command('cycle mute') end)
-	local x0, x1 = x + 24 * S, x + 104 * S
+	local wide = state.over == 'mute' or state.over == 'volume' or state.drag_what == 'volume'
+	button('mute', (muted or v == 0) and 'volume_off' or v < 50 and 'volume_down' or 'volume_up', x, y, not wide and 'Volume' or nil, function() mp.command('cycle mute') end)
+	if not wide then return x + 30 * S end
+	local x0, x1 = x + 26 * S, x + 92 * S
 	local at = x0 + (x1 - x0) * math.min(1, (muted and 0 or v) / 100)
-	rect(x0, y - 2 * S, x1, y + 2 * S, 'FFFFFF', 0.24, 2 * S)
-	if at > x0 + 1 then rect(x0, y - 2 * S, at, y + 2 * S, TEXT, 1, 2 * S) end
-	rect(at - 5 * S, y - 5 * S, at + 5 * S, y + 5 * S, TEXT, 1, 5 * S)
-	spot('volume', x0 - 6 * S, y - 14 * S, x1 + 6 * S, y + 14 * S, string.format('Volume %d%%', v))
+	rect(x0, y - 1.5 * S, x1, y + 1.5 * S, 'FFFFFF', 0.3)
+	if at > x0 + 1 then rect(x0, y - 1.5 * S, at, y + 1.5 * S, TEXT, 1) end
+	rect(at - 6 * S, y - 6 * S, at + 6 * S, y + 6 * S, TEXT, 1, 6 * S)
+	spot('volume', x0 - 8 * S, y - 18 * S, x1 + 8 * S, y + 18 * S, string.format('Volume %d%%', v))
 	state.vol = { x0 = x0, x1 = x1 }
+	return x1 + 20 * S
 end
 
-local function buttons(y)
-	local mid, live = W / 2, not prop['duration'] or prop['duration'] <= 0
-	local gap = 46 * S
-	-- the middle: previous, -10 s, play, +10 s, next; play stays where it is whatever the others do
-	local r = 23 * S
-	rect(mid - r, y - r, mid + r, y + r, ACCENT, 1, r)
-	if state.over == 'play' then rect(mid - r, y - r, mid + r, y + r, 'FFFFFF', 0.14, r) end
-	icon(prop['pause'] and 'play_arrow' or 'pause', mid, y, 30 * S)
-	spot('play', mid - r, y - r, mid + r, y + r, prop['pause'] and 'Play (Space)' or 'Pause (Space)', function() mp.command('cycle pause') end)
-	local edge = mid + 50 * S
-	if not live then
-		button('back', 'replay_10', mid - 50 * S, y, 'Back 10 s', function() mp.command('seek -10') end)
-		button('forward', 'forward_10', mid + 50 * S, y, 'Forward 10 s', function() mp.command('seek 10') end)
-	end
-	if state.can.prev then button('prev', 'skip_previous', mid - 50 * S - gap, y, 'Previous episode (B)', app('prev')) end
-	if state.can.next then button('next', 'skip_next', mid + 50 * S + gap, y, 'Next episode (N)', app('next')) end
-	if state.can.prev or state.can.next then edge = edge + gap end
+local lock
 
-	-- the right: how it plays. On a narrow window the least used ones go, they are in the menu too
-	local list = { { 'full', prop['fullscreen'] and 'fullscreen_exit' or 'fullscreen', prop['fullscreen'] and 'Exit full screen (F)' or 'Full screen (F)', function() mp.command('cycle fullscreen') end },
-		{ 'menu', 'more_horiz', 'More', open('menu') } }
+local function buttons(y)
+	-- the left: previous, play, next, the volume, the time
+	local x, step = 36 * S, 46 * S
+	if state.can.prev then button('prev', 'skip_previous', x, y, 'Previous episode (B)', app('prev'), 28); x = x + step end
+	button('play', prop['pause'] and 'play_arrow' or 'pause', x, y, prop['pause'] and 'Play (Space)' or 'Pause (Space)', function() mp.command('cycle pause') end, 34)
+	x = x + step
+	if state.can.next then button('next', 'skip_next', x, y, 'Next episode (N)', app('next'), 28); x = x + step end
+	x = volume(x, y)
+	if is_live() then
+		rect(x, y - 4 * S, x + 8 * S, y + 4 * S, ACCENT, 1, 4 * S)
+		text(x + 15 * S, y, 'LIVE', { size = 15 * S, bold = true })
+		x = x + 70 * S
+	else
+		local now = state.drag or prop['time-pos'] or 0
+		local t = (state.left and '-' .. clock(prop['duration'] - now) or clock(now)) .. ' / ' .. clock(prop['duration'])
+		local w = 8 * #t * S
+		text(x, y, t, { size = 15.5 * S })
+		spot('time', x - 4 * S, y - 16 * S, x + w, y + 16 * S, nil, function() state.left = not state.left end)   -- how much is left, or how far it is
+		x = x + w + 10 * S
+	end
+
+	-- the right: on a narrow window the least used ones go, they are in the settings too
+	local list = { { 'full', prop['fullscreen'] and 'fullscreen_exit' or 'fullscreen', prop['fullscreen'] and 'Exit full screen (F)' or 'Full screen (F)', function() mp.command('cycle fullscreen') end, 30 },
+		{ 'size', 'fit_screen', 'Picture size: ' .. (zoom > 1 and string.format('%d%%', zoom * 100 + 0.5) or SHAPES[shape][1]), next_shape },
+		{ 'lock', 'lock_open', 'Lock the controls', function() lock(true) end, 22 },
+		{ 'menu', 'settings', 'Settings', open('menu') } }
 	local add = function(when, ...) if when then list[#list + 1] = { ... } end end
 	add(true, 'subs', 'closed_caption', 'Subtitles', open('subs'))
-	add(#tracks('video') > 1, 'quality', 'high_quality', 'Quality', open('quality'))
 	add(#tracks('audio') > 1 or state.can.language, 'audio', 'language', 'Audio language', open('audio'))
-	add(state.can.servers, 'servers', 'dns', 'Servers: back to the site page', app('servers'))
 	add(state.can.cast, 'cast', 'cast', 'Cast to a TV (C)', app('cast'))
+	add(state.can.servers, 'servers', 'dns', 'Servers: back to the site page', app('servers'))
 	add(state.can.download, 'download', 'download', 'Download (D)', app('download'))
-	local x = W - 24 * S - 16 * S
-	local vol = 150 * S
-	local room = W / 2 - 24 * S - (edge - mid) - 34 * S - vol
-	local fit = math.max(2, math.floor(room / (42 * S)))
+	local rx = W - 36 * S
+	local fit = math.max(4, math.floor((rx - x) / (44 * S)) + 1)
 	for i = 1, math.min(#list, fit) do
-		button(list[i][1], list[i][2], x, y, list[i][3], list[i][4])
-		if list[i][1] == state.list then state.list_x = x end
-		x = x - 42 * S
+		button(list[i][1], list[i][2], rx, y, list[i][3], list[i][4], list[i][5])
+		if list[i][1] == state.list then state.list_x = rx end
+		if list[i][1] == 'menu' and quality() == '4K' then   -- YouTube's small mark on the gear
+			rect(rx + 4 * S, y - 15 * S, rx + 22 * S, y - 4 * S, ACCENT, 1, 2 * S)
+			text(rx + 13 * S, y - 9.5 * S, '4K', { size = 10 * S, an = 5, bold = true })
+		end
+		rx = rx - 44 * S
 	end
-	volume(x - 92 * S, y)
+end
 
-	-- the left: what plays
-	local x0, x1 = 24 * S, mid - (edge - mid) - 34 * S
-	if x1 - x0 < 60 * S then return end
-	local clip = { x0, y - 30 * S, x1, y + 30 * S }
+-- the top left: Back, and what plays
+local function heading()
+	button('leave', 'arrow_back', 40 * S, 38 * S, 'Back to AnantPlay', function() mp.command('quit') end, 26)
 	local line = {}
 	for _, s in ipairs({ state.line, quality() }) do if s ~= '' then line[#line + 1] = s end end
 	if prop['speed'] and prop['speed'] ~= 1 then line[#line + 1] = string.format('%g×', prop['speed']) end
-	local two = #line > 0
-	text(x0, two and y - 10 * S or y, state.title ~= '' and state.title or prop['media-title'] or '', { size = 19 * S, bold = true, clip = clip })
-	if two then text(x0, y + 12 * S, table.concat(line, '  ·  '), { size = 14.5 * S, colour = MUTED, clip = clip }) end
+	local clip, x = { 0, 0, W - 24 * S, 90 * S }, 72 * S
+	text(x, (#line > 0 and 28 or 38) * S, state.title ~= '' and state.title or prop['media-title'] or '', { size = 21 * S, bold = true, clip = clip })
+	if #line > 0 then text(x, 50 * S, table.concat(line, '  ·  '), { size = 15 * S, colour = 'DDD8D8', clip = clip }) end
+end
+
+-- the sign YouTube shows for a moment in the middle when the film is paused or goes on
+local function bezel()
+	if not state.bezel then return end
+	rect(W / 2 - 36 * S, H / 2 - 36 * S, W / 2 + 36 * S, H / 2 + 36 * S, '000000', 0.5, 36 * S)
+	icon(state.bezel, W / 2, H / 2, 46 * S)
+end
+
+-- ---- the lock: no controls, and no key or click does anything until it is opened ----
+
+local function unlock_pill()
+	if not state.pill then return end
+	local label = 'Locked. Click here to unlock'
+	local w, h = 272 * S, 46 * S
+	local x0, y0 = W / 2 - w / 2, H - 110 * S
+	rect(x0, y0, x0 + w, y0 + h, TEXT, 0.95, h / 2)
+	icon('lock', x0 + 28 * S, y0 + h / 2, 22 * S, DARK)
+	text(x0 + 48 * S, y0 + h / 2, label, { size = 16 * S, bold = true, colour = DARK })
+	spot('unlock', x0, y0, x0 + w, y0 + h)
 end
 
 local function skip_offer(bottom)
@@ -381,23 +474,31 @@ end
 local function render()
 	spots = {}
 	ass = assdraw.ass_new()
-	if W <= 0 or H <= 0 or state.menu then
+	if W <= 0 or H <= 0 then
 		overlay:remove()
 		mp.disable_key_bindings('ap_bar')
 		return
 	end
-	if state.shown then
-		local fade = 70
-		for i = 0, 34 do   -- ASS has no gradients: thin strips, each a little darker
-			local y = H - (BAR + fade) * S + i * fade / 35 * S
-			rect(0, y, W, y + fade / 35 * S, DARK, 0.86 * ((i + 1) / 36) ^ 1.4)
-		end
-		rect(0, H - BAR * S, W, H, DARK, 0.86)
-		seek_bar(H - 82 * S)
-		buttons(H - 38 * S)
-		button('leave', 'arrow_back', 40 * S, 36 * S, 'Back to AnantPlay', function() mp.command('quit') end, 26)
+	if state.locked then
+		unlock_pill()
+		overlay.res_x, overlay.res_y, overlay.data = W, H, ass.text
+		overlay:update()
+		mp.disable_key_bindings('ap_bar')
+		return
 	end
-	if state.shown and state.list then draw_list(H - (BAR + 2) * S) else skip_offer(state.shown and H - (BAR - 4) * S or H) end
+	bezel()
+	draw_note()
+	if state.shown then
+		for i = 0, 23 do   -- ASS has no gradients: thin strips, each a little darker
+			local y, h = H - (BAR + 90) * S + i * (BAR + 90) / 24 * S, (BAR + 90) / 24 * S
+			rect(0, y, W, y + h, '000000', 0.72 * ((i + 1) / 24) ^ 1.3)
+			rect(0, i * 110 / 24 * S, W, (i + 1) * 110 / 24 * S, '000000', 0.62 * (1 - i / 24) ^ 1.3)
+		end
+		seek_bar(H - 58 * S)
+		buttons(H - 29 * S)
+		heading()
+	end
+	if state.shown and state.list then draw_list(H - BAR * S) else skip_offer(state.shown and H - (BAR - 4) * S or H) end
 	for _, s in ipairs(spots) do
 		if s.id == state.over and s.tip and not state.list then
 			local w = (18 + 7.6 * #s.tip) * S
@@ -409,7 +510,7 @@ local function render()
 	end
 	overlay.res_x, overlay.res_y, overlay.data = W, H, ass.text
 	overlay:update()
-	-- clicks belong to the bar only where it is; everywhere else they stay mpv's (and uosc's, while a menu is open)
+	-- clicks belong to the bar only where it is; everywhere else they stay mpv's
 	local x0, y0, x1, y1 = W, H, 0, 0
 	for _, s in ipairs(spots) do if s.id ~= 'leave' then x0, y0, x1, y1 = math.min(x0, s.x0), math.min(y0, s.y0), math.max(x1, s.x1), math.max(y1, s.y1) end end
 	local over_leave = state.over == 'leave'
@@ -424,7 +525,7 @@ end
 
 -- drawn at most 30 times a second, and only when something changed
 local due = false
-local function redraw()
+redraw = function()
 	if due then return end
 	due = true
 	mp.add_timeout(0.033, function() due = false; render() end)
@@ -434,6 +535,7 @@ end
 
 local hider
 local function show(seconds)
+	if state.locked then return end
 	state.shown = true
 	state.until_ = mp.get_time() + (seconds or HIDE_AFTER)
 	if not hider then
@@ -446,6 +548,23 @@ local function show(seconds)
 			redraw()
 		end)
 	end
+	redraw()
+end
+
+local pill_timer
+local function show_pill()
+	state.pill = true
+	if pill_timer then pill_timer:kill() end
+	pill_timer = mp.add_timeout(3, function() state.pill = false; redraw() end)
+	redraw()
+end
+
+-- an exclusive section: mpv looks at no other key while it is on. The window's own close button still works, and so does the sound
+mp.commandv('define-section', 'ap_lock', table.concat({ 'MBTN_LEFT script-message ap-locked click', 'ESC script-message ap-locked', 'SPACE script-message ap-locked', 'MBTN_BACK script-message ap-locked', 'BS script-message ap-locked',
+	'CLOSE_WIN quit', 'VOLUME_UP add volume 5', 'VOLUME_DOWN add volume -5', 'MUTE cycle mute', 'PLAYPAUSE cycle pause', 'PLAY set pause no', 'PAUSE set pause yes' }, '\n'), 'force')
+lock = function(on)
+	state.locked, state.list, state.shown, state.pill = on, nil, false, false
+	if on then mp.commandv('enable-section', 'ap_lock', 'exclusive'); show_pill() else mp.commandv('disable-section', 'ap_lock') end
 	redraw()
 end
 
@@ -467,8 +586,17 @@ local function slide()
 	end
 end
 
+mp.register_script_message('ap-locked', function(click)
+	local s = click and state.pill and find()
+	if s and s.id == 'unlock' then state.over = nil; lock(false); show() else show_pill() end
+end)
+
 mp.observe_property('mouse-pos', 'native', function(_, m)
 	if not m then return end
+	if state.locked then
+		if m.x ~= state.mx or m.y ~= state.my then state.mx, state.my = m.x, m.y; show_pill() end
+		return
+	end
 	if not m.hover then
 		state.over = nil
 		state.until_ = math.min(state.until_, mp.get_time() + 0.4)
@@ -509,7 +637,7 @@ end }, { 'mbtn_left_dbl', 'ignore' },
 -- a click on the picture pauses, two make it full screen
 local click
 mp.add_key_binding('MBTN_LEFT', 'click', function(e)
-	if e.event ~= 'up' or e.canceled or state.menu then return end
+	if e.event ~= 'up' or e.canceled or state.locked then return end
 	if state.list then
 		state.list = nil
 		return redraw()
@@ -529,7 +657,10 @@ for name, kind in pairs({ ['time-pos'] = 'number', duration = 'number', pause = 
 	mp.observe_property(name, kind, function(_, v)
 		local old = prop[name]
 		prop[name] = v
-		if name == 'pause' and old ~= nil then show()
+		if name == 'pause' and old ~= nil and old ~= v and not state.locked then
+			state.bezel = v and 'pause' or 'play_arrow'
+			mp.add_timeout(0.5, function() state.bezel = nil; redraw() end)
+			show()
 		elseif name == 'volume' and old ~= nil and old ~= v then show()
 		end
 		if name == 'track-list' then start_language() end
@@ -544,15 +675,13 @@ mp.observe_property('osd-dimensions', 'native', function(_, d)
 	redraw()
 end)
 
--- uosc's menus take the whole window while they are open
-mp.observe_property('user-data/uosc/menu/type', 'native', function(_, v)
-	state.menu = v ~= nil and v ~= ''
-	redraw()
-end)
-
 mp.register_event('seek', function() show(1.5) end)
 mp.register_event('start-file', function() state.fresh = true end)
-mp.register_event('file-loaded', function() show(4); start_language() end)
+mp.register_event('file-loaded', function()
+	show(4)
+	start_language()
+	if shape ~= 1 or zoom ~= 1 then picture() end   -- another stream may have another size
+end)
 
 mp.register_script_message('ap-info', function(title, line)
 	state.title, state.line = title or '', line or ''

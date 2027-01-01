@@ -89,12 +89,12 @@
     <string name="title_episode">Episodio %1$d</string>
     <string name="title_no_site_toast">No hay ningún sitio para verlo</string>
     <string name="web_opening_episode">Abriendo S%1$d E%2$d…</string>
-    <string name="web_opening_hint">Toca o pulsa Atrás para ver la página</string>
+    <string name="web_opening_hint">Pulsa Atrás para cancelar</string>
     <string name="web_step_loading">Cargando la página…</string>
     <string name="web_step_search">Buscando el título…</string>
     <string name="web_step_play">Iniciando el vídeo…</string>
     <string name="web_step_done">¡Listo! Abriendo el reproductor…</string>
-    <string name="web_step_failed">No arrancó. Ahora te toca a ti.</string>
+    <string name="web_step_failed">No arrancó.</string>
     <string name="home_going">Yendo a Inicio…</string>
     <string name="web_pick_episode">T%1$d E%2$d: elígelo en la página</string>
     <string name="category_hint_tv">Mantén OK sobre un sitio para favoritos y espejos</string>
@@ -143,4 +143,10 @@
     <string name="title_move">Mover</string>
     <string name="title_move_tv">Izquierda / Derecha para moverlo, OK para dejarlo</string>
     <string name="title_move_phone">Toca el sitio delante del que va</string>
+    <string name="web_try_again">Reintentar</string>
+    <string name="web_open_site">Abrir el sitio</string>
+    <string name="web_none_worked">Ninguno de %1$d sitios pudo reproducir esto ahora</string>
+    <string name="web_none_hint">Reinténtalo, o pulsa Atrás y elige otro sitio</string>
+    <string name="web_needs_person">%1$s quiere comprobar que eres una persona. Abre el sitio para hacerlo</string>
+    <string name="web_says">%1$s dice: %2$s</string>
 </resources>

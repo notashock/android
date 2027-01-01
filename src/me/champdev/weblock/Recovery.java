@@ -27,9 +27,10 @@ final class Recovery {
         return badData ? Trouble.BAD_DATA : Trouble.NETWORK;
     }
 
-    /** @param canRefresh the page the stream came from is known; @param canSpare another site is left for this title */
-    Step next(Trouble t, boolean online, boolean canRefresh, boolean canSpare) {
+    /** @param canRefresh the page the stream came from is known; @param canSpare another site is left for this title; @param ready its stream is found already */
+    Step next(Trouble t, boolean online, boolean canRefresh, boolean canSpare, boolean ready) {
         if (!online) return Step.WAIT_FOR_NETWORK;   // every address fails alike without a network: none of them is used up
+        if (ready && (t != Trouble.NETWORK || retries > 0)) return Step.SPARE;   // a second's work, sooner than asking this site again
         if (t == Trouble.NETWORK && retries < RETRIES || t == Trouble.STALLED && retries < 1) { retries++; return Step.RETRY; }
         // another address of the same file would hold the same bytes
         if (t != Trouble.BAD_DATA && canRefresh && refreshes < REFRESHES) { refreshes++; return Step.REFRESH; }

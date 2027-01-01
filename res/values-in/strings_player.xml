@@ -21,12 +21,12 @@
     <string name="player_subs_now">Subtitle · %1$s</string>
     <string name="player_speed">Kecepatan</string>
     <string name="player_speed_now">Kecepatan · %1$s</string>
-    <string name="player_zoom_fit">Pas</string>
-    <string name="player_zoom_fill">Pangkas</string>
+    <string name="player_zoom_fit">Pas di layar</string>
+    <string name="player_zoom_fill">Penuhi layar</string>
     <string name="player_zoom_stretch">Regang</string>
-    <string name="player_zoom_now">Zoom · %1$s</string>
+    <string name="player_zoom_now">Gambar · %1$s</string>
     <string name="player_debug_now">Overlay debug: %1$s</string>
-    <string name="player_zoom_say">Zoom: %1$s</string>
+    <string name="player_zoom_say">Gambar: %1$s</string>
     <string name="player_restart">Mulai dari awal</string>
     <string name="player_portrait">Potret</string>
     <string name="player_full_screen">Layar penuh</string>
@@ -34,7 +34,7 @@
     <string name="player_full_screen_failed">Layar penuh butuh penginstal AnantPlay terbaru</string>
     <string name="player_subs_file">Subtitle %1$d (%2$s)</string>
     <string name="player_channel_offline">Saluran sedang offline (%1$s)</string>
-    <string name="player_cant_play">AnantPlayer tidak bisa memutar ini (%1$s), kembali ke halaman</string>
+    <string name="player_cant_play">AnantPlayer tidak bisa memutar ini (%1$s)</string>
     <string name="player_resumed_at">Dilanjutkan dari %1$s</string>
     <string name="player_live">LIVE</string>
     <string name="player_no_servers">Tidak ada daftar server di halaman ini</string>
@@ -151,4 +151,7 @@
     <string name="player_lang_stop">Berhenti mencari %1$s</string>
     <string name="player_lang_back">Kembali ke audio dari %1$s</string>
     <string name="player_lang_other">Bahasa lain…</string>
+    <string name="player_lock">Kunci layar</string>
+    <string name="player_unlock">Terkunci. Ketuk di sini untuk membuka</string>
+    <string name="player_tap_seek">%1$d detik</string>
 </resources>

@@ -1,6 +1,6 @@
 <#
   Puts the programs AnantPlay runs next to it into desktop/app/resources/, where the installer picks them up:
-    mpv/        the player (shinchiro's Windows build) + uosc controls + our config in mpv/portable_config
+    mpv/        the player (shinchiro's Windows build) + uosc's icon font + our config in mpv/portable_config
     ffmpeg/     ffmpeg.exe for downloads (BtbN's static build)
     warp/       warp.exe, the Cloudflare WARP helper built from ../warp with Go (skipped if Go is missing)
   Run from anywhere:  powershell -ExecutionPolicy Bypass -File desktop\scripts\fetch-tools.ps1
@@ -53,10 +53,10 @@ $conf = Join-Path $mpvDir 'portable_config'
 New-Item -ItemType Directory -Force $conf, (Join-Path $conf 'script-opts') | Out-Null
 $zip = Get-File (Latest-Asset 'tomasklaen/uosc' '^uosc\.zip$') 'uosc.zip'
 Expand-Archive -Force $zip $conf            # scripts/uosc, fonts/
+Remove-Item -Recurse -Force (Join-Path $conf 'scripts\uosc')   # only its icon font is used: the script kept a processor core busy
 Copy-Item (Join-Path $root 'player\mpv.conf') $conf -Force
 Copy-Item (Join-Path $root 'player\input.conf') $conf -Force
 Copy-Item (Join-Path $root 'player\anantplayer.lua') (Join-Path $conf 'scripts') -Force
-Copy-Item (Join-Path $root 'player\uosc.conf') (Join-Path $conf 'script-opts') -Force
 
 Write-Host 'ffmpeg'
 $ffDir = Join-Path $res 'ffmpeg'

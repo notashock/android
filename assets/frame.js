@@ -1039,3 +1039,46 @@ if (!window.__fpDeep) window.__fpDeep = (sel, root) => {
     if (next) next.click();
   }, true);
 })();
+
+// A page that cannot play says so, and the app listens: its player's error, or a line such as "video not found" where the film
+// should be. The next site starts at once then, instead of after the time a site gets (WebActivity.pageTrouble, Resolver).
+(() => {
+  if (window.__fpTrouble || !(window.AnantPlay && AnantPlay.trouble)) return;
+  window.__fpTrouble = 1;
+  const SAYS = /\b(video|file|source|stream|media|movie|film|episode|content|title|page)s?\b[^.!?]{0,40}\b(not (be )?(found|available|exist|loaded|played)|(is |are |currently )*unavailable|(been |was )?(removed|deleted)|no longer (available|exists?)|(can('|no)?t|could ?n.t|could not|failed to) (be )?(found|load(ed)?|play(ed)?))\b|\b(no|0) (video |working |available )?(sources?|streams?|servers?|links?)\b( (were |was )?(found|available|left))?|\bfailed to (load|fetch|play) (the )?(video|source|stream|media|movie|episode)|^\s*(error )?(404|410|5\d\d)\b|\b(bad gateway|service unavailable|web server is down|media (could not|error)|playback error)\b/i;
+  const told = {};
+  const tell = what => { if (told[what]) return; told[what] = 1; AnantPlay.trouble(what.slice(0, 160)); };
+  const playing = () => [...document.querySelectorAll('video')].some(v => !v.paused && v.readyState > 2);
+  const big = () => innerWidth >= 280 && innerHeight >= 150;   // not a small ad frame
+  document.addEventListener('error', e => {
+    const v = e.target instanceof HTMLMediaElement ? e.target : e.target instanceof HTMLSourceElement && e.target.parentElement instanceof HTMLMediaElement ? e.target.parentElement : null;
+    if (!v || !big()) return;
+    // a player tries its next source by itself: only an error that is still there counts
+    setTimeout(() => { if (v.isConnected && v.error && (v.currentSrc || v.src) && !playing()) tell('player error ' + v.error.code); }, 1500);
+  }, true);
+  const line = () => {
+    if (!document.body || !big() || playing()) return '';
+    const all = (document.body.innerText || '').trim();
+    if (all.length < 400) { const m = SAYS.exec(all); return m ? m[0] : ''; }   // a page that says little else
+    // a full page: only words that stand over its player count, a comment or a list further down does not
+    for (const p of document.querySelectorAll('video,[class*=player i],[id*=player i],[class*=error i]')) {
+      const r = p.getBoundingClientRect();
+      if (r.width < 200 || r.height < 20 || r.top > innerHeight) continue;
+      const text = (p.innerText || '').trim();
+      const m = text.length < 200 && SAYS.exec(text);
+      if (m) return m[0];
+    }
+    return '';
+  };
+  // its error came before this script did
+  const dead = () => { const v = big() && !playing() && [...document.querySelectorAll('video')].find(x => x.error && (x.currentSrc || x.src) && x.getBoundingClientRect().width > 200); return v ? 'player error ' + v.error.code : ''; };
+  // twice the same, 1.5 s apart: a player that is loading may flash such a line
+  let before = '', looks = 0;
+  const t = setInterval(() => {
+    let now = '';
+    try { now = dead() || line(); } catch (e) { }
+    if (now && now === before) tell(now.replace(/\s+/g, ' '));
+    before = now;
+    if (++looks > 40) clearInterval(t);
+  }, 1500);
+})();

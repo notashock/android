@@ -14,7 +14,7 @@ const MOCK = `(() => {
   window.__calls = [];
   window.__TAURI__ = {
     core: { invoke: async (c, a) => { __calls.push(c); if (c === 'http') { const u = a.req.url; if (window.__fail) throw 'offline'; const q = (u.match(/search=(\\w+)/) || [])[1]; if (window.__slow) await new Promise(r => setTimeout(r, 1200)); const m = metas(30); if (q) m.metas.forEach((x, i) => { x.name = 'Movie ' + q + ' ' + i; }); return { status: 200, text: JSON.stringify(u.includes('/meta/') ? series : m) }; } return c in R ? R[c] : null; } },
-    event: { listen: async () => () => {} }, opener: {}, dialog: {},
+    event: { listen: async (name, f) => { (window.__on ||= {})[name] = f; return () => {}; } }, opener: {}, dialog: {},
     window: { getCurrentWindow: () => ({ minimize(){}, toggleMaximize(){}, close(){}, isMaximized: async () => true, onResized: async () => {}, startDragging(){}, onFocusChanged: async () => {}, onResized: async () => {}, isFocused: async () => true, outerPosition: async()=>({}), innerSize: async()=>({}) }), PhysicalPosition: function(){} },
   };
 })();`;
@@ -99,6 +99,10 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
   await p.click('.btn >> text=Other sites'); await p.waitForTimeout(250); await p.screenshot({ path: path.join(require('os').tmpdir(), 'anantplay-dialog.png') });
   await p.click('#modal .back'); await p.waitForTimeout(100);
   ok(!(await p.$eval('#modal', m => m.classList.contains('on'))) && await p.$('.title-page') !== null, 'a dialog has a Back button, which closes only the dialog');
+  // no site could play a title: the app says so and leaves the next step to you
+  await p.evaluate(() => window.__on['nothing-worked']({ payload: { ctx: { id: 'tt1', title: 'Show', site: 'Site One', key: 's3' }, url: 'https://s3.test/x', tried: 4 } })); await p.waitForTimeout(150);
+  ok(await p.$eval('#modal', m => m.classList.contains('on') && /None of 4 sites/.test(m.textContent) && /Open Site One/.test(m.textContent) && /Try again/.test(m.textContent)), 'nothing worked: Try again, or the site itself');
+  await p.click('#modal .back'); await p.waitForTimeout(100);
   // another audio language, asked for in the player: the sites to look on, the one it plays from first
   const line = await p.evaluate(async () => { const w = await import('./js/watch.js'); return w.languageLine({ id: 'tt1', name: 'Show', type: 'movie', year: '2019' }, { key: 's3' }, 'hi'); });
   ok(line[0].ctx.key === 's3' && !line[0].trusted && line[1].ctx.key === 'h1' && line[1].trusted && line.length === 10, 'language search: this site, then sites in Hindi, then the best ones');

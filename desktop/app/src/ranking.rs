@@ -7,14 +7,12 @@
 
 use crate::state::AppState;
 use crate::store::{self, now};
+use anant_core::engine::{limit, more, TROUBLE};
 use anant_core::ranking::{Outcome, Ranker, Score};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-/// No video after this long: the site failed. A page that has to search for the title gets longer.
-const LIMIT: Duration = Duration::from_secs(30);
-const LIMIT_SEARCH: Duration = Duration::from_secs(45);
 /// Leaving the page sooner than this says nothing about the site (a mis-click, a change of mind).
 const ABANDON_AFTER: Duration = Duration::from_secs(8);
 /// While the user clicks or types on the page (choosing a server, pressing play), the limit moves to this long after
@@ -28,7 +26,11 @@ pub struct Attempt {
     pub site: String,
     pub started: Option<Instant>,
     pub deadline: Option<Instant>,
+    /// When its page was there.
+    pub loaded: Option<Instant>,
     pub done: bool,
+    /// The page says that it cannot play.
+    pub trouble: bool,
     /// How long the site took to its stream, until that has played long enough to count.
     pub found: Option<u64>,
 }
@@ -57,14 +59,17 @@ pub fn record(app: &AppHandle, site: &str, outcome: Outcome) {
 pub fn begin(app: &AppHandle, site: String, searching: bool) {
     end_early(app);
     let s = app.state::<AppState>();
+    let usual = s.ranker.lock().usual_ms(&site);
     let gen = {
         let mut a = s.attempt.lock();
         a.gen += 1;
         a.site = site;
         let t = Instant::now();
         a.started = Some(t);
-        a.deadline = Some(t + if searching { LIMIT_SEARCH } else { LIMIT });
+        a.deadline = Some(t + limit(usual, searching));
+        a.loaded = None;
         a.done = false;
+        a.trouble = false;
         a.found = None;
         a.gen
     };
@@ -73,16 +78,24 @@ pub fn begin(app: &AppHandle, site: String, searching: bool) {
         loop {
             let wait = {
                 let s = app.state::<AppState>();
-                let a = s.attempt.lock();
+                let mut a = s.attempt.lock();
                 if a.gen != gen || a.done {
                     return;
                 }
-                a.deadline.map(|d| d.saturating_duration_since(Instant::now())).unwrap_or_default()
+                let left = a.deadline.map(|d| d.saturating_duration_since(Instant::now())).unwrap_or_default();
+                match a.started.filter(|_| left.is_zero()).and_then(|t| more(t.elapsed(), a.loaded.map(|l| l.elapsed()))) {
+                    Some(extra) if !a.trouble => {
+                        a.deadline = Some(Instant::now() + extra); // slow to load is not dead
+                        extra
+                    }
+                    _ => left,
+                }
             };
             if wait.is_zero() {
                 break;
             }
-            tokio::time::sleep(wait).await;
+            // the time can get shorter meanwhile ([`trouble`])
+            tokio::time::sleep(wait.min(Duration::from_millis(500))).await;
         }
         let s = app.state::<AppState>();
         let site = {
@@ -95,9 +108,30 @@ pub fn begin(app: &AppHandle, site: String, searching: bool) {
         };
         record(&app, &site, Outcome::Failed);
         if !crate::race::first_gone(&app) {
-            let _ = app.emit("site-failed", serde_json::json!({ "site": site }));
+            if crate::browser::covered(&s) {
+                crate::browser::nothing_worked(&app, None);
+            } else {
+                let _ = app.emit("site-failed", serde_json::json!({ "site": site }));
+            }
         }
     });
+}
+
+/// The site window's page is there.
+pub fn loaded(app: &AppHandle) {
+    app.state::<AppState>().attempt.lock().loaded = Some(Instant::now());
+}
+
+/// The page says that it cannot play: a few seconds more, some go on to another server by themselves.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn trouble(app: &AppHandle) {
+    let s = app.state::<AppState>();
+    let mut a = s.attempt.lock();
+    if !a.done && !a.trouble {
+        a.trouble = true;
+        let end = Instant::now() + TROUBLE;
+        a.deadline = Some(a.deadline.map_or(end, |d| d.min(end)));
+    }
 }
 
 /// The user clicked or typed on the page: give the attempt more time (see [`AFTER_INPUT`]).

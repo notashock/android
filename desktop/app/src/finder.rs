@@ -8,7 +8,7 @@
 use crate::browser;
 use crate::player::Sub;
 use crate::state::{AppState, SiteContext};
-use anant_core::engine::Verdict;
+use anant_core::engine::{limit, more, Verdict, TROUBLE};
 use anant_core::sniffer::{Hit, Sniffer, HANDOFF_DELAY_MS};
 use serde::Deserialize;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -16,8 +16,6 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use tokio::sync::mpsc;
 
-const LIMIT: Duration = Duration::from_secs(30);
-const LIMIT_SEARCH: Duration = Duration::from_secs(45);
 /// A site whose stream is being tested when its time is up gets this much longer.
 const TEST_EXTRA: Duration = Duration::from_secs(15);
 /// A page shows its language buttons within this time, or has none; and a pressed one brings its stream within that.
@@ -48,12 +46,15 @@ pub struct Page {
     pub ctx: SiteContext,
     pub sniffer: Sniffer,
     pub loads: u32,
+    pub loaded: Option<Instant>,
     tell: mpsc::UnboundedSender<Event>,
 }
 
 pub enum Event {
     Loaded,
     Stream,
+    /// The page says that it cannot play.
+    Trouble,
     /// The page has a button that names the wanted language: it is on already, or is about to be pressed.
     Language { on: bool },
 }
@@ -113,11 +114,19 @@ pub async fn find(app: &AppHandle, entry: &Entry) -> Result<Found, String> {
 }
 
 pub async fn search(app: &AppHandle, entry: &Entry, want: Option<Want>) -> Result<Found, String> {
-    let limit = if entry.ctx.search.is_empty() { LIMIT } else { LIMIT_SEARCH } + if want.is_some() { ASK } else { Duration::ZERO };
+    let started = Instant::now();
+    let usual = app.state::<AppState>().ranker.lock().usual_ms(&entry.ctx.key);
+    let limit = limit(usual, !entry.ctx.search.is_empty()) + if want.is_some() { ASK } else { Duration::ZERO };
     let testing = AtomicBool::new(false);
     let r = {
         let mut search = std::pin::pin!(look(app, entry, &testing, want));
         let mut r = tokio::time::timeout(limit, &mut search).await;
+        // slow to load is not dead
+        while r.is_err() && !testing.load(Ordering::Relaxed) {
+            let loaded = app.state::<AppState>().finder.lock().as_ref().and_then(|p| p.loaded);
+            let Some(extra) = more(started.elapsed(), loaded.map(|t| t.elapsed())) else { break };
+            r = tokio::time::timeout(extra, &mut search).await;
+        }
         if r.is_err() && testing.load(Ordering::Relaxed) {
             r = tokio::time::timeout(TEST_EXTRA, &mut search).await;
         }
@@ -137,13 +146,17 @@ async fn look(app: &AppHandle, entry: &Entry, testing: &AtomicBool, want: Option
     let (tell, mut events) = mpsc::unbounded_channel();
     let mut ctx = entry.ctx.clone();
     ctx.page_url = entry.url.clone();
-    *state.finder.lock() = Some(Page { id, ctx, sniffer: Sniffer::new(), loads: 0, tell });
+    *state.finder.lock() = Some(Page { id, ctx, sniffer: Sniffer::new(), loads: 0, loaded: None, tell });
     let _close = Close(app.clone(), id);
     browser::open_unseen(app, id, &entry.url)?;
     let (mut asked, mut pressed) = (false, false);
+    let mut trouble: Option<Instant> = None;
     loop {
         let next = if asked {
             tokio::time::timeout(if pressed { PRESSED } else { ASK }, events.recv()).await.map_err(|_| "not in that language".to_string())?
+        } else if let Some(since) = trouble {
+            // some pages go on to another server by themselves
+            tokio::time::timeout(TROUBLE.saturating_sub(since.elapsed()), events.recv()).await.map_err(|_| "the page says it cannot play".to_string())?
         } else {
             events.recv().await
         };
@@ -161,7 +174,11 @@ async fn look(app: &AppHandle, entry: &Entry, testing: &AtomicBool, want: Option
             event = Event::Stream; // it plays already: the stream seen before is the one
         }
         match event {
+            Event::Trouble => {
+                trouble.get_or_insert_with(Instant::now);
+            }
             Event::Loaded => {
+                trouble = None; // it went on to another page
                 let title = with(&state, id, |p| p.ctx.page_title.clone()).unwrap_or_default();
                 if browser::asks_for_a_person(&title) {
                     return Err("asks for a person".into());
@@ -170,11 +187,10 @@ async fn look(app: &AppHandle, entry: &Entry, testing: &AtomicBool, want: Option
             }
             Event::Language { .. } => {}
             Event::Stream => {
+                testing.store(true, Ordering::Relaxed);
                 tokio::time::sleep(Duration::from_millis(HANDOFF_DELAY_MS)).await;
                 while let Some(hit) = with(&state, id, |p| p.sniffer.found()).flatten() {
-                    testing.store(true, Ordering::Relaxed);
                     let t = crate::probe::test(&state, &hit.url, &hit.headers, hit.dash).await;
-                    testing.store(false, Ordering::Relaxed);
                     if t.verdict != Verdict::Dead {
                         if let Some(w) = &want {
                             // a stream that says nothing of itself is not taken for the wanted one
@@ -193,6 +209,7 @@ async fn look(app: &AppHandle, entry: &Entry, testing: &AtomicBool, want: Option
                     // the page may try another server by itself
                     with(&state, id, |p| p.sniffer.drop_stream(&hit.url));
                 }
+                testing.store(false, Ordering::Relaxed);
             }
         }
     }

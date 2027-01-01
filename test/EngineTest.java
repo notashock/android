@@ -1,4 +1,4 @@
-// javac -d /tmp/engine -cp test/stubs -sourcepath test/stubs:src src/me/champdev/weblock/{Race,Recovery,Probe,Lang}.java test/EngineTest.java && java -cp /tmp/engine me.champdev.weblock.EngineTest
+// javac -d /tmp/engine -cp test/stubs -sourcepath test/stubs:src src/me/champdev/weblock/{Race,Recovery,Probe,Lang,Picture}.java test/EngineTest.java && java -cp /tmp/engine me.champdev.weblock.EngineTest
 package me.champdev.weblock;
 
 import java.util.Arrays;
@@ -26,31 +26,64 @@ public class EngineTest {
     }
 
     public static void main(String[] a) {
-        check("new site", Race.delay(0), 8000);
-        check("quick site", Race.delay(1000), 4000);
-        check("usual site", Race.delay(6000), 9000);
-        check("slow site", Race.delay(60000), 15000);
+        check("new site", Race.delay(0), 5000);
+        check("quick site", Race.delay(1000), 2500);
+        check("usual site", Race.delay(4000), 6000);
+        check("slow site", Race.delay(60000), 8000);
 
         Recovery r = new Recovery();
-        check("offline waits", r.next(Recovery.Trouble.NETWORK, false, true, true), "WAIT_FOR_NETWORK");
-        check("1", r.next(Recovery.Trouble.NETWORK, true, true, true), "RETRY");
-        check("2", r.next(Recovery.Trouble.NETWORK, true, true, true), "RETRY");
-        check("3", r.next(Recovery.Trouble.NETWORK, true, true, true), "REFRESH");
-        check("4", r.next(Recovery.Trouble.NETWORK, true, true, true), "SPARE");
-        check("5", r.next(Recovery.Trouble.NETWORK, true, true, false), "GIVE_UP");
+        check("offline waits", r.next(Recovery.Trouble.NETWORK, false, true, true, false), "WAIT_FOR_NETWORK");
+        check("1", r.next(Recovery.Trouble.NETWORK, true, true, true, false), "RETRY");
+        check("2", r.next(Recovery.Trouble.NETWORK, true, true, true, false), "RETRY");
+        check("3", r.next(Recovery.Trouble.NETWORK, true, true, true, false), "REFRESH");
+        check("4", r.next(Recovery.Trouble.NETWORK, true, true, true, false), "SPARE");
+        check("5", r.next(Recovery.Trouble.NETWORK, true, true, false, false), "GIVE_UP");
         r.calm(1000);
-        check("not calm yet", r.next(Recovery.Trouble.NETWORK, true, true, true), "SPARE");
+        check("not calm yet", r.next(Recovery.Trouble.NETWORK, true, true, true, false), "SPARE");
         r.calm(120000);
-        check("calm", r.next(Recovery.Trouble.NETWORK, true, true, true), "RETRY");
+        check("calm", r.next(Recovery.Trouble.NETWORK, true, true, true, false), "RETRY");
         r = new Recovery();
-        check("expired address is not asked again", r.next(Recovery.of(403, false), true, true, true), "REFRESH");
-        check("expired twice", r.next(Recovery.of(410, false), true, true, true), "SPARE");
+        check("expired address is not asked again", r.next(Recovery.of(403, false), true, true, true, false), "REFRESH");
+        check("expired twice", r.next(Recovery.of(410, false), true, true, true, false), "SPARE");
         r = new Recovery();
-        check("stalled", r.next(Recovery.Trouble.STALLED, true, true, true), "RETRY");
-        check("stalled again: no second wait", r.next(Recovery.Trouble.STALLED, true, true, true), "REFRESH");
+        check("stalled", r.next(Recovery.Trouble.STALLED, true, true, true, false), "RETRY");
+        check("stalled again: no second wait", r.next(Recovery.Trouble.STALLED, true, true, true, false), "REFRESH");
         r = new Recovery();
-        check("no page to ask", r.next(Recovery.of(503, false), true, false, true), "SPARE");
-        check("bad data", r.next(Recovery.of(0, true), true, true, true), "SPARE");
+        check("no page to ask", r.next(Recovery.of(503, false), true, false, true, false), "SPARE");
+        check("bad data", r.next(Recovery.of(0, true), true, true, true, false), "SPARE");
+        r = new Recovery();
+        check("a spare is ready: one quick retry first", r.next(Recovery.Trouble.NETWORK, true, true, true, true), "RETRY");
+        check("then the spare", r.next(Recovery.Trouble.NETWORK, true, true, true, true), "SPARE");
+        check("stalled with a spare ready", new Recovery().next(Recovery.Trouble.STALLED, true, true, true, true), "SPARE");
+        check("gone with a spare ready", new Recovery().next(Recovery.Trouble.GONE, true, true, true, true), "SPARE");
+        check("offline keeps the spare", new Recovery().next(Recovery.Trouble.GONE, false, true, true, true), "WAIT_FOR_NETWORK");
+        // a 16:9 film on a 20:9 phone (2000 x 900)
+        check("fit", java.util.Arrays.toString(Picture.place(2000, 900, 16 / 9f, Picture.FIT, 1, 0, 0)), "[1600.0, 900.0, 1600.0, 900.0]");
+        check("fill", java.util.Arrays.toString(Picture.place(2000, 900, 16 / 9f, Picture.FILL, 1, 0, 0)), "[2000.0, 900.0, 2000.0, 1125.0]");
+        check("4:3 cuts the sides", java.util.Arrays.toString(Picture.place(2000, 900, 16 / 9f, 4 / 3f, 1, 0, 0)), "[1200.0, 900.0, 1600.0, 900.0]");
+        check("18:9 cuts top and bottom", java.util.Arrays.toString(Picture.place(2000, 900, 16 / 9f, 2, 1, 0, 0)), "[1800.0, 900.0, 1800.0, 1012.5]");
+        check("stretch", java.util.Arrays.toString(Picture.place(2000, 900, 16 / 9f, Picture.STRETCH, 1, 0, 0)), "[2000.0, 900.0, 2000.0, 900.0]");
+        check("twice", java.util.Arrays.toString(Picture.place(2000, 900, 16 / 9f, Picture.FIT, 2, 0, 0)), "[2000.0, 900.0, 3200.0, 1800.0]");
+        check("stages", java.util.Arrays.toString(Picture.stages(1.25f)), "[1.0, 1.25, 1.5, 2.0, 3.0]");
+        check("stages, same shape", java.util.Arrays.toString(Picture.stages(1)), "[1.0, 1.5, 2.0, 3.0]");
+        check("stages, close to one", java.util.Arrays.toString(Picture.stages(1.95f)), "[1.0, 1.5, 1.95, 3.0]");
+        check("stages, upright phone", java.util.Arrays.toString(Picture.stages(3.95f)), "[1.0, 1.5, 2.0, 3.0]");
+        check("holds near a stage", Picture.held(1.3f, Picture.stages(1.25f)), 1.25f);
+        check("follows between", Picture.held(1.75f, Picture.stages(1.25f)), 1.75f);
+        check("ends on a stage", Picture.nearest(1.75f, Picture.stages(1.25f)), 2f);
+        check("limit", Race.limit(0, false), 20000);
+        check("limit, slow site that searches", Race.limit(60000, true), 42000);
+        check("still loading", Race.more(20000, -1), 5000);
+        check("loaded just now", Race.more(20000, 2000), 8000);
+        check("loaded long ago", Race.more(20000, 15000), 0);
+        check("never loads", Race.more(40000, -1), 0);
+        check("empty buffer", Race.dead(11500, 0, false, true), false);
+        check("dead stream", Race.dead(12000, 0, false, true), true);
+        check("dead stream, spare ready", Race.dead(6000, 0, true, true), true);
+        check("first picture", Race.dead(19500, 0, false, false), false);
+        check("no first picture", Race.dead(20000, 0, false, false), true);
+        check("slow line", Race.dead(20000, 2 << 20, false, true), false);
+        check("slow line for long", Race.dead(30000, 2 << 20, false, true), true);
 
         String master = "#EXTM3U\n#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=1,BANDWIDTH=5000000,RESOLUTION=1920x1080\nhi/x.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=800000\n/lo/x.m3u8?t=1\n";
         String media = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nseg0.ts\n#EXTINF:6,\nseg1.ts\n#EXT-X-ENDLIST\n";

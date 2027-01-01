@@ -29,6 +29,12 @@ pub struct SiteContext {
     /// The page plays it itself: AnantPlayer could not, so it does not take this page's stream again.
     #[serde(skip_deserializing)]
     pub own_player: bool,
+    /// The page itself was asked for: it is shown, without the app's cover (cover.js).
+    #[serde(skip)]
+    pub uncovered: bool,
+    /// What the cover says.
+    #[serde(skip)]
+    pub line: String,
     /// The page's own title, updated as it navigates.
     #[serde(skip_deserializing)]
     pub page_title: String,
