@@ -2,7 +2,7 @@
 
 Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes. The Windows app's releases (`desktop-vX.Y.Z` tags) take theirs from a section named `## Windows X.Y.Z`.
 
-## Windows, next version
+## Windows 0.5.2
 
 ### ✨ New
 - **Your audio language, from the start**: with an audio language set, several sites are searched for it at once. A film found in another language waits a few seconds for yours (Play it now skips that), then it starts as it is and the search goes on behind it.
@@ -14,7 +14,7 @@ Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and An
 - Gujarati, Punjabi and Urdu are in the list of audio languages.
 - Lighter: fewer sites are opened at once when memory is short, and none while the film itself is waiting for data.
 
-## Unreleased
+## 2.36.2
 
 ### ✨ New
 - **Your audio language, from the start**: with an audio language set, every film and episode that starts without it is looked for on other sites behind the picture, and it moves over at the same second. On mobile data only the six likeliest sites are asked.
