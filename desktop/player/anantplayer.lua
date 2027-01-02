@@ -7,6 +7,7 @@
 -- The app (desktop/app/src/player.rs) talks to it with script messages:
 --   ap-info <title> <line>     what plays, and the smaller line under it (episode, site)
 --   ap-skip <kind> <seconds>   offer to skip an intro; without arguments the offer goes
+--   ap-search <json>           the sites being asked for the language: {name, at, of, sites: [[site, how far]]}, or empty
 --   ap-language <set> <looking> <from>   the audio language set, the one looked for, the site the film came from
 --   ap-subs <json>             the site's own subtitle files by name, and the subtitle language set
 --   ap-online <json>           the subtitles found online: [{name, urls}] with your language first
@@ -23,7 +24,7 @@ local HIDE_AFTER = 2.5
 local FONT = mp.get_property('platform') == 'windows' and 'Segoe UI' or 'sans-serif'
 
 local overlay = mp.create_osd_overlay('ass-events')
-local state = { title = '', line = '', skip = nil, can = {}, shown = false, until_ = 0, mx = -1, my = -1, over = nil, drag = nil, list = nil }
+local state = { title = '', line = '', skip = nil, can = {}, shown = false, until_ = 0, mx = -1, my = -1, over = nil, drag = nil, list = nil, starting = true }
 local prop = {}       -- mpv properties the bar shows, by name
 local spots = {}      -- what can be clicked right now: {id, x0, y0, x1, y1, tip, act}
 local W, H, S = 0, 0, 1
@@ -90,11 +91,70 @@ local function say(words, seconds)
 end
 mp.register_script_message('ap-say', function(words, ms) say(words, (tonumber(ms) or 2000) / 1000) end)
 
+-- a turning ring, as dots with a tail. It has a picture of its own, so that only the ring is drawn again and again
+local ring_overlay, ring_timer = mp.create_osd_overlay('ass-events'), nil
+ring_overlay.z = 10
+local function ring(x, y, r, dot)
+	local turn = mp.get_time() * 1.1 % 1
+	for i = 0, 35 do
+		local a = (turn + i / 48) * 2 * math.pi
+		rect(x + math.cos(a) * r - dot, y + math.sin(a) * r - dot, x + math.cos(a) * r + dot, y + math.sin(a) * r + dot, TEXT, ((i + 1) / 36) ^ 1.5, dot)
+	end
+end
+
+-- from the press of Play until the picture is there, and whenever the film waits for more
+local function waiting() return state.starting or prop['paused-for-cache'] end
+
+local function draw_rings()
+	local big, small = waiting(), state.search
+	if W <= 0 or not (big or small) then
+		if ring_timer then ring_timer:kill(); ring_timer = nil; ring_overlay:remove() end
+		return
+	end
+	local bar = ass
+	ass = assdraw.ass_new()
+	if big then
+		ring(W / 2, H / 2, 27 * S, 2.6 * S)
+		if state.starting then text(W / 2, H / 2 + 54 * S, 'Starting the video', { size = 17 * S, an = 5, bold = true }) end
+	end
+	if small and state.search.x then ring(state.search.x, state.search.y, 9 * S, 1.3 * S) end
+	ring_overlay.res_x, ring_overlay.res_y, ring_overlay.data = W, H, ass.text
+	ring_overlay:update()
+	ass = bar
+	if not ring_timer then ring_timer = mp.add_periodic_timer(0.05, draw_rings) end
+end
+
+-- the pill while other sites are asked for your audio language: which ones, and how far each is
+local function search_top() return (state.shown and 92 or 24) * S end
+local function search_pill()
+	local s = state.search
+	if not s or state.locked then
+		if s then s.x = nil end
+		return
+	end
+	local head = 'Finding ' .. s.name .. ' audio' .. (s.at > 0 and '  ·  ' .. s.at .. ' of ' .. s.of .. ' sites' or '')
+	local parts = {}
+	for _, v in ipairs(s.sites) do parts[#parts + 1] = v[1] .. ': ' .. v[2] end
+	local below = #parts > 0 and table.concat(parts, '   ·   ') or 'Choosing the sites'
+	local w = math.min(W - 32 * S, math.max((110 + 8.6 * #head) * S, (110 + 7.4 * #below) * S))
+	local x0, y0, h = W / 2 - w / 2, search_top(), 54 * S
+	rect(x0, y0, x0 + w, y0 + h, '1C1717', 0.92, h / 2)
+	s.x, s.y = x0 + 30 * S, y0 + h / 2
+	local clip = { x0, y0, x0 + w - 48 * S, y0 + h }
+	text(x0 + 54 * S, y0 + 18 * S, head, { size = 16 * S, bold = true, clip = clip })
+	text(x0 + 54 * S, y0 + 37 * S, below, { size = 14 * S, colour = 'DDD8D8', clip = clip })
+	local cx, cy = x0 + w - 27 * S, y0 + h / 2
+	if state.over == 'stop' then rect(cx - 16 * S, cy - 16 * S, cx + 16 * S, cy + 16 * S, 'FFFFFF', 0.13, 16 * S) end
+	icon('close', cx, cy, 20 * S)
+	spot('stop', cx - 18 * S, cy - 18 * S, cx + 18 * S, cy + 18 * S, 'Stop looking', function() mp.commandv('script-message', 'anantplay', 'language', 'stop') end)
+end
+
 local function draw_note()
 	if not state.note then return end
 	local w = (36 + 8.6 * #state.note) * S
-	rect(W / 2 - w / 2, 92 * S, W / 2 + w / 2, 130 * S, '1C1717', 0.92, 19 * S)
-	text(W / 2, 111 * S, state.note, { size = 16.5 * S, an = 5, bold = true })
+	local y = state.search and search_top() + 62 * S or 92 * S
+	rect(W / 2 - w / 2, y, W / 2 + w / 2, y + 38 * S, '1C1717', 0.92, 19 * S)
+	text(W / 2, y + 19 * S, state.note, { size = 16.5 * S, an = 5, bold = true })
 end
 
 -- ---- the small lists: {name, note, on, act} per row ----
@@ -307,7 +367,7 @@ end)
 
 -- ---- the audio language ----
 
-local LANGUAGES = { { 'en', 'English' }, { 'hi', 'Hindi' }, { 'ta', 'Tamil' }, { 'te', 'Telugu' }, { 'ml', 'Malayalam' }, { 'kn', 'Kannada' }, { 'bn', 'Bengali' }, { 'mr', 'Marathi' },
+local LANGUAGES = { { 'en', 'English' }, { 'hi', 'Hindi' }, { 'ta', 'Tamil' }, { 'te', 'Telugu' }, { 'ml', 'Malayalam' }, { 'kn', 'Kannada' }, { 'bn', 'Bengali' }, { 'mr', 'Marathi' }, { 'gu', 'Gujarati' }, { 'pa', 'Punjabi' }, { 'ur', 'Urdu' },
 	{ 'es', 'Spanish' }, { 'pt', 'Portuguese' }, { 'fr', 'French' }, { 'de', 'German' }, { 'it', 'Italian' }, { 'ru', 'Russian' }, { 'tr', 'Turkish' }, { 'ar', 'Arabic' },
 	{ 'id', 'Indonesian' }, { 'ja', 'Japanese' }, { 'ko', 'Korean' }, { 'zh', 'Chinese' } }
 
@@ -645,13 +705,17 @@ local function render()
 	end
 	if state.locked then
 		unlock_pill()
+		search_pill()
+		draw_rings()
 		overlay.res_x, overlay.res_y, overlay.data = W, H, ass.text
 		overlay:update()
 		mp.disable_key_bindings('ap_bar')
 		return
 	end
 	bezel()
+	search_pill()
 	draw_note()
+	draw_rings()
 	if state.shown then
 		for i = 0, 23 do   -- ASS has no gradients: thin strips, each a little darker
 			local y, h = H - (BAR + 90) * S + i * (BAR + 90) / 24 * S, (BAR + 90) / 24 * S
@@ -676,9 +740,9 @@ local function render()
 	overlay:update()
 	-- clicks belong to the bar only where it is; everywhere else they stay mpv's
 	local x0, y0, x1, y1 = W, H, 0, 0
-	for _, s in ipairs(spots) do if s.id ~= 'leave' then x0, y0, x1, y1 = math.min(x0, s.x0), math.min(y0, s.y0), math.max(x1, s.x1), math.max(y1, s.y1) end end
-	local over_leave = state.over == 'leave'
-	if over_leave then for _, s in ipairs(spots) do if s.id == 'leave' then x0, y0, x1, y1 = s.x0, s.y0, s.x1, s.y1 end end end
+	local apart = { leave = true, stop = true }   -- far from the bar: the film between them stays mpv's
+	for _, s in ipairs(spots) do if not apart[s.id] then x0, y0, x1, y1 = math.min(x0, s.x0), math.min(y0, s.y0), math.max(x1, s.x1), math.max(y1, s.y1) end end
+	if apart[state.over] then for _, s in ipairs(spots) do if s.id == state.over then x0, y0, x1, y1 = s.x0, s.y0, s.x1, s.y1 end end end
 	if x1 > x0 then
 		mp.set_mouse_area(math.floor(x0), math.floor(y0), math.ceil(x1), math.ceil(y1), 'ap_bar')
 		mp.enable_key_bindings('ap_bar', 'allow-hide-cursor')
@@ -704,7 +768,7 @@ local function show(seconds)
 	state.until_ = mp.get_time() + (seconds or HIDE_AFTER)
 	if not hider then
 		hider = mp.add_periodic_timer(0.25, function()
-			local on_bar = state.over and state.over ~= 'skip'
+			local on_bar = state.over and state.over ~= 'skip' and state.over ~= 'stop'
 			if mp.get_time() < state.until_ or prop['pause'] or state.drag or on_bar or state.list then return end
 			hider:kill()
 			hider = nil
@@ -817,7 +881,7 @@ end, { complex = true })
 -- ---- what it shows ----
 
 for name, kind in pairs({ ['time-pos'] = 'number', duration = 'number', pause = 'bool', fullscreen = 'bool', volume = 'number', mute = 'bool', speed = 'number', height = 'number',
-	seekable = 'bool', ['media-title'] = 'string', ['sub-scale'] = 'number', ['sub-delay'] = 'number', ['sub-pos'] = 'number', ['video-aspect-override'] = 'number', ['audio-device'] = 'string', ['track-list'] = 'native', ['demuxer-cache-state'] = 'native' }) do
+	seekable = 'bool', ['paused-for-cache'] = 'bool', ['media-title'] = 'string', ['sub-scale'] = 'number', ['sub-delay'] = 'number', ['sub-pos'] = 'number', ['video-aspect-override'] = 'number', ['audio-device'] = 'string', ['track-list'] = 'native', ['demuxer-cache-state'] = 'native' }) do
 	mp.observe_property(name, kind, function(_, v)
 		local old = prop[name]
 		prop[name] = v
@@ -828,6 +892,7 @@ for name, kind in pairs({ ['time-pos'] = 'number', duration = 'number', pause = 
 		elseif name == 'volume' and old ~= nil and old ~= v then show()
 		end
 		if name == 'track-list' then start_language() end
+		if name == 'paused-for-cache' and old ~= v then draw_rings() end
 		if state.shown and (name ~= 'time-pos' or math.floor(old or -1) ~= math.floor(v or -1)) then redraw() end
 	end)
 end
@@ -836,11 +901,15 @@ mp.observe_property('osd-dimensions', 'native', function(_, d)
 	if not d then return end
 	W, H = d.w, d.h
 	S = math.max(0.7, math.min(2.5, (mp.get_property_number('display-hidpi-scale', 1) or 1) * (H > 1300 and 1.25 or 1)))
+	draw_rings()
 	redraw()
 end)
 
 mp.register_event('seek', function() show(1.5) end)
-mp.register_event('start-file', function() state.fresh, subs.began = true, false end)
+mp.register_event('start-file', function() state.fresh, subs.began, state.starting = true, false, true; draw_rings() end)
+mp.register_event('end-file', function() state.starting = true; draw_rings() end)   -- another stream is looked for
+-- the first picture is on the screen, or the one after a jump
+mp.register_event('playback-restart', function() state.starting = false; draw_rings() end)
 mp.register_event('file-loaded', function()
 	show(4)
 	start_language()
@@ -862,6 +931,12 @@ mp.register_script_message('ap-language', function(set, hunting, before)
 	local some = function(s) return s and s ~= '' and s or nil end
 	state.language, state.hunting, state.before = some(set), some(hunting), some(before)
 	start_language()
+	redraw()
+end)
+mp.register_script_message('ap-search', function(json)
+	local old, new = state.search, utils.parse_json(json or '')
+	state.search = type(new) == 'table' and new or nil
+	if old and state.search then state.search.x, state.search.y = old.x, old.y end
 	redraw()
 end)
 mp.register_script_message('ap-skip', function(kind, to)

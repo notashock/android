@@ -185,7 +185,7 @@ public class WebActivity extends Activity {
 
     /** assets/frame.js: pauses the page's players and finds its server list, in every frame. */
     static String frameScript(Context c) throws IOException {
-        return "window.__apLate=" + Sites.lateHosts() + ";" + Sites.readAll(c.getAssets().open("frame.js"));
+        return "window.__apLate=" + Sites.lateHosts() + ";" + Sites.readAll(c.getAssets().open("frame.js")) + "\n" + Sites.readAll(c.getAssets().open("language.js"));
     }
 
     /** A web engine older than 2021 cannot put it into every frame before the page's own scripts: then at least into the page, once it has loaded. */
@@ -685,8 +685,8 @@ public class WebActivity extends Activity {
             android.webkit.ServiceWorkerController.getInstance().setServiceWorkerClient(new android.webkit.ServiceWorkerClient() {
                 @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest r) {
                     WebActivity a = active;
-                    Resolver spare = Resolver.active;
-                    if (spare != null && spare.mine(r)) { spare.sniffer.request(r.getUrl().toString(), r.getRequestHeaders()); return null; }
+                    Resolver spare = Resolver.of(r);
+                    if (spare != null) { spare.sniffer.request(r.getUrl().toString(), r.getRequestHeaders()); return null; }
                     if (a != null) a.sniffer.request(r.getUrl().toString(), r.getRequestHeaders());
                     String host = r.getUrl().getHost();
                     if (a != null && host != null && AdBlock.enabled() && AdBlock.blocked(host) && !a.sameSite("https://" + host, a.siteUrl))
@@ -903,7 +903,7 @@ public class WebActivity extends Activity {
         step(App.t(R.string.web_opening_episode, season, episode), App.t(R.string.web_pick_episode, season, episode));
         Catalog.Title t = show;
         String here = web.getUrl(), hereTitle = String.valueOf(web.getTitle());   // read here: the lookup below runs off the main thread
-        String audio = App.prefs.getString("siteAudio:" + siteKey(), "").toLowerCase(java.util.Locale.ROOT).contains("dub") ? "dub" : "sub";
+        String audio = subOrDub(siteKey());
         App.io.execute(() -> {
             String link = episodeLink(t, siteUrl, season, episode, audio);
             // No address from the catalog (a resumed title, or one it does not know as anime): the page's own address with the episode swapped
@@ -1378,23 +1378,50 @@ public class WebActivity extends Activity {
     static Catalog.Title lineTitle;
     static int[] lineEpisode = {0, 0};
     static List<Sites.Site> lineSites = new ArrayList<>();
-    static final int LANGUAGE_SITES = 10;
+    static final int LANGUAGE_SITES = 24;
+    private static final java.util.List<String> INDIAN = java.util.Arrays.asList("hi", "ta", "te", "ml", "kn", "bn", "mr", "gu", "pa", "ur");
 
-    /** The title on the sites to try for an audio language: first those listed under that language (marked "trusted"), then its usual ones. */
+    /**
+     * The title on the sites to try for an audio language: first those that had it before, then those listed under that language (marked
+     * "trusted": sure to have it), then all the others, also those you skipped and those that failed. Sites that often ask for a person
+     * come last: out of sight nobody can answer, but it may pass by itself.
+     */
     static List<Intent> languageLine(Context c, String id, String lang, String except) {
         List<Intent> out = new ArrayList<>();
         Catalog.Title t = lineTitle;
         if (t == null || id == null || !id.equals(chainFor) || !id.equals(t.id)) return out;
         java.util.Set<String> seen = new java.util.HashSet<>(Collections.singleton(except == null ? "" : except));
-        List<Sites.Site> own = new ArrayList<>();
-        for (Map.Entry<String, List<Sites.Site>> e : Sites.languages().entrySet()) if (Lang.names(e.getKey(), lang, false)) own.addAll(e.getValue());
-        own.removeIf(s -> s.adult);
-        own.sort((a, b) -> Boolean.compare(Sites.deeplink(b.url, t) != null, Sites.deeplink(a.url, t) != null));
-        if (own.size() > 4) own = own.subList(0, 4);
-        for (boolean trusted : new boolean[]{true, false}) for (Sites.Site s : trusted ? own : lineSites) {
+        SiteRank ranks = siteRanks();
+        ranks.language = lang;
+        List<Sites.Site> own = new ArrayList<>(), known = new ArrayList<>(), all = new ArrayList<>(), last = new ArrayList<>();
+        java.util.Set<String> sure = new java.util.HashSet<>();
+        for (Map.Entry<String, List<Sites.Site>> e : Sites.languages().entrySet()) {
+            boolean named = Lang.names(e.getKey(), lang, false);
+            if (!named && !(e.getKey().contains("Indian") && INDIAN.contains(lang))) continue;   // one list for all languages of India
+            for (Sites.Site s : e.getValue()) {
+                if (s.adult) continue;
+                own.add(s);
+                if (named || Lang.names(s.name, lang, false) || Lang.names(String.join(" ", s.tagList), lang, false)) sure.add(s.key());
+            }
+        }
+        Map<Sites.Site, Double> worth = new java.util.IdentityHashMap<>();
+        for (Sites.Site s : own) {
+            double has = ranks.has(s.key());
+            worth.put(s, (has >= 0 ? has : sure.contains(s.key()) ? 0.7 : 0.3) + (Sites.deeplink(s.url, t) != null ? 1 : 0));
+        }
+        own.sort((a, b) -> Double.compare(worth.get(b), worth.get(a)));
+        for (Sites.Site s : lineSites) if (ranks.has(s.key()) >= 0.5) known.add(s);
+        all.addAll(known);
+        all.addAll(own.subList(0, Math.min(6, own.size())));
+        all.addAll(lineSites);
+        all.addAll(own);
+        for (Sites.Site s : all) if (Sites.cloudflare(s.url)) last.add(s);
+        all.removeAll(last);
+        all.addAll(last);
+        for (Sites.Site s : all) {
             if (out.size() >= LANGUAGE_SITES || !seen.add(s.key())) continue;
             Intent in = TitleActivity.withTitle(t, TitleActivity.titleIntent(c, t, s, s.url))
-                .putExtra("season", lineEpisode[0]).putExtra("episode", lineEpisode[1]).putExtra("trusted", trusted);
+                .putExtra("season", lineEpisode[0]).putExtra("episode", lineEpisode[1]).putExtra("trusted", sure.contains(s.key()));
             if (Resolver.canRun(in)) out.add(in);
         }
         return out;
@@ -1437,8 +1464,31 @@ public class WebActivity extends Activity {
         App.prefs.edit().putString("siteStats", r.toText()).apply();
     }
 
+    /** A film of this site was heard in these languages. */
+    static synchronized void siteHeard(String key, java.util.Collection<String> languages) {
+        SiteRank r = siteRanks();
+        r.heard(key, languages);
+        App.prefs.edit().putString("siteStats", r.toText()).apply();
+    }
+
+    /** The site has the film, and not in this language. */
+    static synchronized void siteLacks(String key, String language) {
+        SiteRank r = siteRanks();
+        r.lacks(key, language);
+        App.prefs.edit().putString("siteStats", r.toText()).apply();
+    }
+
     static synchronized SiteRank siteRanks() {
-        return SiteRank.fromText(App.prefs.getString("siteStats", ""));
+        SiteRank r = SiteRank.fromText(App.prefs.getString("siteStats", ""));
+        r.language = PlayerActivity.setLanguage();
+        return r;
+    }
+
+    /** What an anime site's episode pages are opened in: the language you set says it, else what you picked on the site before. */
+    static String subOrDub(String site) {
+        String set = PlayerActivity.setLanguage();
+        if (set.equals("en") || set.equals("ja")) return set.equals("en") ? "dub" : "sub";
+        return App.prefs.getString("siteAudio:" + site, "").toLowerCase(java.util.Locale.ROOT).contains("dub") ? "dub" : "sub";
     }
 
     String rankKey() {

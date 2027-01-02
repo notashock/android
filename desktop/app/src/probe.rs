@@ -57,9 +57,18 @@ pub async fn test(state: &AppState, url: &str, headers: &BTreeMap<String, String
     let shown = url.clone();
     let t = tokio::task::spawn_blocking(move || engine::probe(&mut http, &url, dash, progressive))
         .await
-        .unwrap_or_else(|e| Tested { verdict: engine::Verdict::Good, status: 0, mbps: 0.0, no_answer: false, langs: Vec::new(), holds: None, master: false, why: e.to_string() });
+        .unwrap_or_else(|e| Tested { verdict: engine::Verdict::Good, status: 0, mbps: 0.0, no_answer: false, langs: Vec::new(), spoken: Vec::new(), holds: None, master: false, why: e.to_string() });
     log::info!("stream test {:?} {} HTTP {} {:.1} Mbit/s: {shown}", t.verdict, t.why, t.status, t.mbps);
     t
+}
+
+/// The sound in this language really comes, for a stream whose playlist names it.
+pub async fn voice(state: &AppState, hit: &Hit, code: &str) -> bool {
+    let mut http = Client { client: state.http(), headers: hit.headers.clone(), runtime: tokio::runtime::Handle::current() };
+    let (url, language, dash) = (hit.url.clone(), code.to_string(), hit.dash);
+    let comes = dash || tokio::task::spawn_blocking(move || engine::voice(&mut http, &url, &language)).await.unwrap_or(true);
+    log::info!("the {code} sound {}: {}", if comes { "comes" } else { "does not come" }, hit.url);
+    comes
 }
 
 /// A page's sound shows up this long after its picture, or never.

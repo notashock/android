@@ -354,5 +354,9 @@ input.text:focus, select.text:focus { outline: 2px solid #fff; outline-offset: 0
 #loading .ep-name { margin: 0; }
 #loading .tried { min-height: 84px; margin-top: 22px; }
 #loading .tried p { margin: 0 0 6px; }
+#loading .pill { display: inline-flex; align-items: center; gap: 10px; max-width: 100%; margin: 10px 0 4px; padding: 8px 16px; border-radius: 999px; background: #ffffff14; font-size: 13.5px; text-align: left; }
+#loading .pill[hidden] { display: none; }
+#loading .pill .btn { margin-right: -8px; border-radius: 999px; white-space: nowrap; }
+.dot-spin { flex: none; width: 14px; height: 14px; border: 2px solid #ffffff33; border-top-color: var(--text); border-radius: 50%; animation: spin .8s linear infinite; }
 #loading .out { min-height: 20px; margin: 6px 0 20px; font-size: 13px; }
 #loading .actions { display: flex; gap: 10px; justify-content: center; }

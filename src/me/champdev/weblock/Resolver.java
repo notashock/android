@@ -51,7 +51,15 @@ final class Resolver {
         void failed(String why);
     }
 
-    static Resolver active;   // for a site's service worker, whose requests name no page
+    /** The pages open now: a site's service worker names no page with its requests. */
+    private static final List<Resolver> open = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /** The page this service worker's request belongs to, or null. Any thread. */
+    static Resolver of(WebResourceRequest r) {
+        for (Resolver x : open) if (!x.over && x.mine(r)) return x;
+        return null;
+    }
+
 
     final Activity screen;
     final ViewGroup root;
@@ -63,7 +71,8 @@ final class Resolver {
     final String siteUrl;
     WebView web;
     Sniffer sniffer;
-    boolean over, waitEpisode, extended, troubled;
+    static final String PERSON = "asks for a person";
+    boolean over, waitEpisode, extended, troubled, person;
     long loadedAt;
     int tests;   // running now
     volatile String query, pick;
@@ -73,6 +82,12 @@ final class Resolver {
     String want;              // two letters; null: any stream will do
     boolean anime, trusted;   // trusted: a site from the list of sites in that language
     boolean asked, pressed;   // the page was asked for its language and server buttons; the one that names the language was pressed
+    boolean several;          // a button that only says it has several was pressed: the stream itself has to name the language
+    int others;               // playlists looked at beside the first
+    Sniffer.Hit here;         // what the page plays, in another language or without a word of it
+    Probe.Result hereTest;
+    String stage = "opening";   // how far it is, for the pill over the film (PlayerActivity.searchPill)
+    Runnable news;            // called when that changes
     final Map<String, String[]> choices = new java.util.LinkedHashMap<>();   // key -> {label, on, kind}
 
     Resolver(Activity screen, ViewGroup root, Intent from, int season, int episode, boolean asIs, Done done) {
@@ -97,13 +112,47 @@ final class Resolver {
         return !am.isLowRamDevice() && !m.lowMemory && m.totalMem > 1800L << 20;
     }
 
+    /** How many pages may be looked at behind a playing film: a second one only where memory is plentiful. */
+    static int roomBehind() {
+        ActivityManager am = App.app.getSystemService(ActivityManager.class);
+        ActivityManager.MemoryInfo m = new ActivityManager.MemoryInfo();
+        am.getMemoryInfo(m);
+        return !am.isLowRamDevice() && !m.lowMemory && m.totalMem > 5000L << 20 && m.availMem > 1500L << 20 ? 2 : 1;
+    }
+
+    // ---- sites that have a film without a language: not asked again for an hour. Main thread ----
+
+    private static final Map<String, Long> without = new HashMap<>();
+
+    private static String film(Intent site, int season, int episode, String code) { return site.getStringExtra("imdb") + " " + season + " " + episode + " " + code + " " + keyOf(site); }
+
+    static boolean lacks(Intent site, int season, int episode, String code) {
+        Long at = without.get(film(site, season, episode, code));
+        return at != null && SystemClock.uptimeMillis() - at < 3600000;
+    }
+
+    static void remember(Intent site, int season, int episode, String code) {
+        if (without.size() > 500) without.clear();
+        without.put(film(site, season, episode, code), SystemClock.uptimeMillis());
+        WebActivity.siteLacks(keyOf(site), code);
+    }
+
+    /** You asked by hand: every site is asked again. */
+    static void forget() { without.clear(); }
+
+    private void stage(String now) {
+        if (over || now.equals(stage)) return;
+        stage = now;
+        if (news != null) news.run();
+    }
+
     /** WARP is on or off for the whole web engine: a site that needs it the other way cannot load beside this one. */
     static boolean canRun(Intent site) {
         return Warp.state != Warp.State.ON || Warp.bypassed(WebActivity.siteOf(String.valueOf(Uri.parse(site.getStringExtra("siteUrl")).getHost()))) == Warp.direct;
     }
 
     void start() {
-        active = this;
+        open.add(this);
         sniffer = new Sniffer(() -> { }, this::stream);
         web = new WebView(new android.view.ContextThemeWrapper(App.app, R.style.AppTheme));
         WebActivity.settings(web, false);
@@ -125,7 +174,7 @@ final class Resolver {
         String url = from.getStringExtra("url");
         if (asIs || episode <= 0 || !from.getBooleanExtra("series", false)) { load(url); return; }
         Catalog.Title t = WebActivity.titleOf(from);
-        String audio = App.prefs.getString("siteAudio:" + WebActivity.siteOf(String.valueOf(Uri.parse(siteUrl).getHost())), "").toLowerCase(java.util.Locale.ROOT).contains("dub") ? "dub" : "sub";
+        String audio = "en".equals(want) ? "dub" : "ja".equals(want) ? "sub" : WebActivity.subOrDub(WebActivity.siteOf(String.valueOf(Uri.parse(siteUrl).getHost())));
         App.io.execute(() -> {
             String link = WebActivity.episodeLink(t, siteUrl, Math.max(1, season), episode, audio);
             App.main.post(() -> {
@@ -148,7 +197,8 @@ final class Resolver {
             long now = SystemClock.uptimeMillis(), more = troubled ? 0 : Race.more(now - startedAt, loadedAt == 0 ? -1 : now - loadedAt);
             if (more > 0) App.main.postDelayed(this, more);
             else if ((tests > 0 || sniffer.has()) && !extended) { extended = true; App.main.postDelayed(this, Race.TEST_MS); }
-            else fail("no video in time");
+            else if (here != null) missing();
+            else fail(person ? PERSON : "no video in time");
         }
     };
 
@@ -163,7 +213,7 @@ final class Resolver {
     void cancel() {
         if (over) return;
         over = true;
-        if (active == this) active = null;
+        open.remove(this);
         App.main.removeCallbacks(limit);
         if (web == null) return;
         web.stopLoading();
@@ -187,8 +237,11 @@ final class Resolver {
         f.pageTitle = String.valueOf(web.getTitle());
         f.headers = WebActivity.streamHeaders(hit, web.getSettings().getUserAgentString(), web.getUrl());
         tests++;
+        stage("testing");
         App.io.execute(() -> {
             Probe.Result r = Probe.test(Net.probe(f.headers), hit.url, hit.dash, hit.progressive);
+            // that the playlist names the language is not enough: its sound has to come
+            boolean silent = want != null && !hit.dash && r.verdict != Probe.Verdict.DEAD && r.langs.contains(want) && !Probe.voice(Net.probe(f.headers), hit.url, want);
             android.util.Log.i("resolver", from.getStringExtra("site") + " " + r + " " + hit.url);
             App.main.post(() -> {
                 tests--;
@@ -198,49 +251,78 @@ final class Resolver {
                     if (sniffer.has()) stream(); else sniffer.fresh();
                     return;
                 }
-                if (want != null && !speaks(r)) {
-                    if (pressed) { sniffer.drop(hit.url); sniffer.fresh(); } else if (!asked) ask(hit);
-                    return;
-                }
-                f.test = r;
-                f.subs = new ArrayList<>(sniffer.subtitles());
-                f.subLabels = new JSONObject(sniffer.subLabels).toString();
-                f.at = SystemClock.uptimeMillis();
-                f.ms = f.at - startedAt;
-                cancel();
-                done.found(f);
+                if (want != null && (silent || !r.speaks(want, pressed, trusted))) { notInIt(hit, r); return; }
+                finish(f, r);
             });
         });
     }
 
-    /** What is known says this stream is in the language looked for. A stream that says nothing of itself is not taken for it. */
-    private boolean speaks(Probe.Result r) {
-        return r.langs.isEmpty() ? trusted || pressed : r.langs.contains(want);
+    private void finish(Found f, Probe.Result r) {
+        f.test = r;
+        f.subs = new ArrayList<>(sniffer.subtitles());
+        f.subLabels = new JSONObject(sniffer.subLabels).toString();
+        f.at = SystemClock.uptimeMillis();
+        f.ms = f.at - startedAt;
+        cancel();
+        done.found(f);
     }
 
-    /** The stream is in another language, or does not say: the page may have a button for the one wanted. */
-    private void ask(Sniffer.Hit hit) {
+    /** A good stream, in another language or without a word of it. */
+    private void notInIt(Sniffer.Hit hit, Probe.Result r) {
+        if (here == null) { here = hit; hereTest = r; }
+        sniffer.drop(hit.url);
+        // one quality says nothing of the languages: the playlist that does may have been asked for too
+        if (r.langs.isEmpty() && others++ < 3 && sniffer.has()) { stream(); return; }
+        if (asked) { sniffer.fresh(); return; }
+        // the page may have a button for the one wanted (assets/language.js)
         asked = true;
+        stage("asking");
         App.main.removeCallbacks(limit);   // the page has shown that it works: its own time from here
-        web.evaluateJavascript("postMessage({fp:'servers',gen:1},'*')", null);
-        App.main.postDelayed(this::noChoice, 20000);
+        try {
+            String short3 = new org.json.JSONArray(Lang.short3(want)).toString();
+            web.evaluateJavascript("postMessage({ap:'lang',names:" + new org.json.JSONArray(Lang.names(want, anime)) + ",short:" + short3.toUpperCase(java.util.Locale.ROOT)
+                + ",codes:" + new JSONObject().put("c", new org.json.JSONArray(short3).put(want)).getJSONArray("c") + "},'*')", null);
+        } catch (org.json.JSONException ignored) { }
+        App.main.postDelayed(this::noChoice, 16000);
     }
 
-    private void noChoice() { if (!over && !pressed) fail("not in " + want); }
+    private void noChoice() { if (!over && !pressed && !several) missing(); }
+
+    /** The page has the film, and no way to the language. */
+    private void missing() {
+        remember(from, season, episode, want);
+        fail("not in " + want);
+    }
+
+    /** The button that was found is pressed next, or plays already (`on`). */
+    private void pressing(boolean on, boolean sure) {
+        if (sure) pressed = true; else several = true;
+        if (on && sure && here != null) {
+            Found f = new Found();
+            f.from = from;
+            f.hit = here;
+            f.pageUrl = String.valueOf(web.getUrl());
+            f.pageTitle = String.valueOf(web.getTitle());
+            f.headers = WebActivity.streamHeaders(here, web.getSettings().getUserAgentString(), web.getUrl());
+            if (hereTest.speaks(want, true, trusted)) { finish(f, hereTest); return; }
+            missing();
+            return;
+        }
+        sniffer.switching();
+        App.main.removeCallbacks(limit);
+        App.main.postDelayed(() -> { if (!over) missing(); }, 20000);
+        App.main.postDelayed(() -> { if (!over && !sniffer.has()) web.evaluateJavascript("postMessage({fp:'play'},'*')", null); }, 4000);
+    }
 
     private void choose() {
-        if (over || pressed || !asked) return;
+        if (over || pressed || several || !asked) return;
         for (String kind : new String[]{"a", "s"}) for (Map.Entry<String, String[]> e : choices.entrySet()) {
             String[] v = e.getValue();
             if (!v[2].equals(kind) || !Lang.names(v[0], want, anime)) continue;
             android.util.Log.i("resolver", from.getStringExtra("site") + ": " + v[0]);
-            pressed = true;
-            if (!v[1].isEmpty()) { stream(); return; }   // it plays already
-            sniffer.switching();
+            pressing(!v[1].isEmpty(), true);
+            if (!v[1].isEmpty() || over) return;   // it plays already
             web.evaluateJavascript("postMessage({fp:'click',k:" + JSONObject.quote(e.getKey()) + ",kind:'" + kind + "',label:" + JSONObject.quote(v[0]) + "},'*')", null);
-            App.main.removeCallbacks(limit);
-            App.main.postDelayed(limit, 20000);
-            App.main.postDelayed(() -> { if (!over && !sniffer.has()) web.evaluateJavascript("postMessage({fp:'play'},'*')", null); }, 4000);
             return;
         }
     }
@@ -273,7 +355,20 @@ final class Resolver {
             loadedAt = SystemClock.uptimeMillis();
             WebActivity.lateFrameScript(v);
             String title = String.valueOf(v.getTitle());
-            if (title.startsWith("Just a moment") || title.startsWith("Attention Required")) { fail("asks for a person"); return; }
+            if (title.startsWith("Just a moment") || title.startsWith("Attention Required")) {
+                // it often passes by itself a few seconds later; the app does not touch it
+                stage("check");
+                person = troubled = true;
+                App.main.removeCallbacks(limit);
+                App.main.postDelayed(limit, Race.TROUBLE_MS);
+                return;
+            }
+            if (person) {
+                person = troubled = false;
+                App.main.removeCallbacks(limit);
+                App.main.postDelayed(limit, Race.limit(0, query != null));
+            }
+            stage("waiting");
             if (query != null) search(query, false);
             else if (pick != null) search(pick, true);
             else if (press != null) App.main.postDelayed(Resolver.this::press, 2500);
@@ -310,8 +405,16 @@ final class Resolver {
                 choose();
             });
         }
-        // the page itself has been looked through; a player in a frame of it answers a moment later
-        @JavascriptInterface public void scanDone() { App.main.postDelayed(() -> { if (asked) noChoice(); }, 4000); }
+        // language.js found the button (`on`: that language plays already; `several`: it only says that there are more)
+        @JavascriptInterface public void language(boolean on, boolean several) {
+            App.main.post(() -> { if (!over && asked && !pressed && !Resolver.this.several) pressing(on, !several); });
+        }
+        // the page has none, and a player in a frame of it answers a moment later: then the longer look through its server lists
+        @JavascriptInterface public void noLanguage() {
+            App.main.postDelayed(() -> { if (!over && asked && !pressed && !several) web.evaluateJavascript("postMessage({fp:'servers',gen:1},'*')", null); }, 1500);
+        }
+        // and when that is through too, nothing is left to wait for
+        @JavascriptInterface public void scanDone() { App.main.postDelayed(() -> { if (asked) noChoice(); }, 2000); }
         // the page says it cannot play this: 6 s more, in case it goes on to another server by itself
         @JavascriptInterface public void trouble(String what) {
             App.main.post(() -> {

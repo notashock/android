@@ -5,10 +5,10 @@ name: Windows desktop
 
 on:
   push:
-    paths: ['desktop/**', 'warp/**', '.github/workflows/windows-desktop.yml']
+    paths: ['desktop/**', 'assets/language.js', 'warp/**', '.github/workflows/windows-desktop.yml']
     tags: ['desktop-v*']
   pull_request:
-    paths: ['desktop/**', 'warp/**', '.github/workflows/windows-desktop.yml']
+    paths: ['desktop/**', 'assets/language.js', 'warp/**', '.github/workflows/windows-desktop.yml']
   workflow_dispatch:
 
 permissions:

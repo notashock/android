@@ -156,7 +156,15 @@
     <string name="player_lang_now">%1$s audio is on</string>
     <string name="player_lang_only_here">No other server here has %1$s audio. Open the title from Home to look on other sites too</string>
     <string name="player_lang_none">No site has %1$s audio for this title. It plays on as it was</string>
-    <string name="player_lang_looking">Looking for %1$s audio on %2$s (%3$d of %4$d)</string>
+    <string name="player_lang_person">%1$s could not be checked: they ask if you are a person</string>
+    <string name="player_lang_broke">%1$s broke off. Back to %2$s</string>
+    <string name="player_lang_stop_short">Stop looking</string>
+    <string name="player_find_head">Finding %1$s audio  ·  %2$d of %3$d sites</string>
+    <string name="player_find_opening">opening</string>
+    <string name="player_find_waiting">looking for the video</string>
+    <string name="player_find_testing">checking the video</string>
+    <string name="player_find_asking">asking for %1$s</string>
+    <string name="player_find_check">human check</string>
     <string name="player_lang_from">%1$s audio, from %2$s</string>
     <string name="player_lang_stop">Stop looking for %1$s</string>
     <string name="player_lang_back">Back to the audio from %1$s</string>

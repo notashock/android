@@ -20,7 +20,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder
 pub const LABEL: &str = "site";
 const CONTROL_HOST: &str = "anantplay.invalid";
 const AUTOSEARCH: &str = include_str!("autosearch.js");
-const PAGE_JS: &str = include_str!("page.js");
+const PAGE_JS: &str = concat!(include_str!("page.js"), "\n", include_str!("../../../assets/language.js"));
 /// Pages out of sight never go full screen: Tauri would move their window over the whole screen (see [`open_unseen`]).
 const UNSEEN_JS: &str = r#"(() => { const no = function () { return Promise.reject(new TypeError('not here')); };
   for (const [o, n] of [[Element, 'requestFullscreen'], [Element, 'webkitRequestFullscreen'], [Element, 'webkitRequestFullScreen'], [HTMLVideoElement, 'webkitEnterFullscreen'], [HTMLVideoElement, 'webkitEnterFullScreen'], [HTMLVideoElement, 'requestPictureInPicture']])
@@ -396,7 +396,7 @@ pub fn press_play_soon(app: &AppHandle, label: &str, search: &str) {
     });
 }
 
-/// Asks the page for a button, tab or list entry that names this audio language, and to press it (page.js, `lang`).
+/// Asks the page for a button, tab or list entry that names this audio language, and to press it (assets/language.js, `lang`).
 pub fn ask_language(app: &AppHandle, label: &str, want: &crate::finder::Want) {
     let mut names = anant_core::lang::names(&want.code);
     // Sub and Dub alone mean Japanese and English, on anime only
@@ -406,7 +406,7 @@ pub fn ask_language(app: &AppHandle, label: &str, want: &crate::finder::Want) {
         _ => {}
     }
     if let Some(w) = app.get_webview_window(label) {
-        let _ = w.eval(format!("postMessage({{ap: 'lang', names: {}}}, '*')", serde_json::json!(names)));
+        let _ = w.eval(format!("postMessage({{ap: 'lang', names: {}, short: {}, codes: {}}}, '*')", serde_json::json!(names), serde_json::json!(anant_core::lang::short(&want.code)), serde_json::json!(anant_core::lang::tags(&want.code))));
     }
 }
 
@@ -753,7 +753,7 @@ pub fn handoff(app: &AppHandle, hit: Hit) {
 /// Plays a stream found out of sight.
 pub fn play_found(app: &AppHandle, f: crate::finder::Found) {
     let state = app.state::<AppState>();
-    let req = PlayRequest { found_ms: f.took.as_millis() as u64, ..request(&state, &f.ctx, &f.hit, f.subs) };
+    let req = PlayRequest { found_ms: f.took.as_millis() as u64, spoken: f.speaks.clone(), ..request(&state, &f.ctx, &f.hit, f.subs) };
     *state.site.lock() = f.ctx;
     send(app, req);
 }
@@ -817,8 +817,9 @@ pub async fn open_site(app: AppHandle, url: String, ctx: Option<SiteContext>) ->
 
 /// A catalog title, on every site worth trying for it, best first (see `race.rs`).
 #[tauri::command]
-pub async fn open_title(app: AppHandle, line: Vec<crate::finder::Entry>) -> Result<(), String> {
-    crate::race::start(&app, line)
+/// `want`: the audio language set, when there is one.
+pub async fn open_title(app: AppHandle, line: Vec<crate::finder::Entry>, want: Option<crate::finder::Want>) -> Result<(), String> {
+    crate::race::start(&app, line, want.filter(|w| !w.code.is_empty()))
 }
 
 /// The site's own page for a title AnantPlayer could not play, as the site shows it.
@@ -980,7 +981,7 @@ mod hooks {
                                 crate::finder::with(&state, id, |p| p.tell(crate::finder::Event::Trouble));
                             }
                             if uri.contains("/lang") {
-                                crate::finder::with(&state, id, |p| p.tell(crate::finder::Event::Language { on: uri.contains("on=1") }));
+                                crate::finder::with(&state, id, |p| p.tell(if uri.contains("none=1") { crate::finder::Event::NoLanguage } else { crate::finder::Event::Language { on: uri.contains("on=1"), sure: !uri.contains("several=1") } }));
                             }
                         } else if uri.contains("/playing") {
                             crate::ranking::proved(&app);

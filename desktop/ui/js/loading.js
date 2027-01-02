@@ -3,7 +3,7 @@
 // has Next site and Cancel.
 import { $, h, invoke, listen } from './api.js';
 
-const STAGE = { opening: 'Opening its page', waiting: 'Looking for the video', testing: 'Video found, testing it', check: 'Checks that you are a person, trying the next site', trouble: 'Says it cannot play, trying the next site' };
+const STAGE = { opening: 'Opening its page', waiting: 'Looking for the video', testing: 'Video found, testing it', language: 'Has the film, asking for your language', check: 'Checks that you are a person, trying the next site', trouble: 'Says it cannot play, trying the next site' };
 let box = null, before = null, turns = 0, gone = 0, found = false;
 
 /** Changes whenever a title is opened or given up: what was being prepared for an earlier one is then dropped. */
@@ -23,6 +23,7 @@ export function show({ title, season = 0, episode = 0, image = '' }) {
       h('div', { class: 'spinner' }),
       h('h2', {}, title), episode ? h('p', { class: 'muted ep-name' }, `Season ${season}, episode ${episode}`) : null,
       h('div', { class: 'tried', role: 'status', 'aria-live': 'polite' }, h('p', {}, h('b', {}, 'Choosing the best site'))),
+      h('div', { class: 'pill', hidden: true, role: 'status', 'aria-live': 'polite' }),
       h('p', { class: 'muted out' }),
       h('div', { class: 'actions' },
         h('button', { class: 'btn next', disabled: true, title: 'Skip this site (Alt+→)', onclick: next }, 'Next site'),
@@ -58,18 +59,34 @@ export function next() {
   invoke('next_site').catch(e => console.warn('next site', e));
 }
 
+/** What goes on for the audio language, in a pill under the sites. */
+function pill(s) {
+  const at = box.querySelector('.pill');
+  at.hidden = !s.language;
+  if (!s.language) return;
+  const asked = s.open.filter(o => o.stage === 'language').map(o => o.site);
+  const words = s.other ? `${s.other} has it in another language. Waiting a moment for ${s.language}`
+    : asked.length ? `Asking ${asked.join(' and ')} for ${s.language} audio` : `Looking for ${s.language} audio`;
+  const old = at.querySelector('.words');
+  if (old?.textContent === words) return;
+  at.replaceChildren(...[h('i', { class: 'dot-spin' }), h('span', { class: 'words' }, words),
+    s.other ? h('button', { class: 'btn small play-other', onclick: e => { e.target.disabled = true; invoke('play_other').catch(x => console.warn('play', x)); } }, 'Play it now') : null].filter(Boolean));
+}
+
 function update(s) {
   if (!s) return hide();
   if (s.found) {
     if (!box) return;
     found = true;
-    box.querySelector('.tried').replaceChildren(h('p', {}, h('b', {}, s.found), ' ', h('span', { class: 'muted' }, 'Starting the player')));
+    box.querySelector('.tried').replaceChildren(h('p', {}, h('b', {}, s.found), ' ', h('span', { class: 'muted' }, 'Starting the video')));
     box.querySelector('.next').disabled = true;
+    box.querySelector('.pill').hidden = true;
     return;
   }
   if (!box) show(s);
   const rows = s.open.map(o => h('p', {}, h('b', {}, o.site), ' ', h('span', { class: 'muted' }, STAGE[o.stage] || '')));
   box.querySelector('.tried').replaceChildren(...(rows.length ? rows : [h('p', {}, h('b', {}, 'Going on to the next site'))]));
+  pill(s);
   box.querySelector('.out').textContent = s.out.length ? `Without a video: ${s.out.join(', ')}` : '';
   box.querySelector('.next').disabled = !s.open.length || (!s.left && s.open.length < 2);
 }
@@ -79,7 +96,7 @@ export function init() {
   document.addEventListener('keydown', e => {
     if (!box) return;
     if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); next(); }
-    if (e.key === 'Tab') {   // the focus stays on the two buttons
+    if (e.key === 'Tab') {   // the focus stays on the buttons
       const b = [...box.querySelectorAll('button:not(:disabled)')];
       e.preventDefault();
       b[(b.indexOf(document.activeElement) + 1) % b.length]?.focus();

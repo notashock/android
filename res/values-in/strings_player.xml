@@ -146,7 +146,15 @@
     <string name="player_lang_now">Audio %1$s aktif</string>
     <string name="player_lang_only_here">Server lain di sini tidak punya audio %1$s. Buka judulnya dari Beranda untuk mencari di situs lain juga</string>
     <string name="player_lang_none">Tidak ada situs dengan audio %1$s untuk judul ini. Pemutaran lanjut seperti semula</string>
-    <string name="player_lang_looking">Mencari audio %1$s di %2$s (%3$d dari %4$d)</string>
+    <string name="player_lang_person">%1$s tidak bisa diperiksa: situsnya menanyakan apakah Anda manusia</string>
+    <string name="player_lang_broke">%1$s terputus. Kembali ke %2$s</string>
+    <string name="player_lang_stop_short">Berhenti mencari</string>
+    <string name="player_find_head">Mencari audio %1$s  ·  %2$d dari %3$d situs</string>
+    <string name="player_find_opening">membuka</string>
+    <string name="player_find_waiting">mencari video</string>
+    <string name="player_find_testing">memeriksa video</string>
+    <string name="player_find_asking">meminta %1$s</string>
+    <string name="player_find_check">pemeriksaan manusia</string>
     <string name="player_lang_from">Audio %1$s, dari %2$s</string>
     <string name="player_lang_stop">Berhenti mencari %1$s</string>
     <string name="player_lang_back">Kembali ke audio dari %1$s</string>

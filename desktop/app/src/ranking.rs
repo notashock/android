@@ -56,17 +56,31 @@ pub fn record(app: &AppHandle, site: &str, outcome: Outcome) {
     let _ = app.emit("site-stats", ());
 }
 
-/// A film of `site` has sound in this many languages.
-pub fn speaks(app: &AppHandle, site: &str, languages: usize) {
+fn learn(app: &AppHandle, change: impl FnOnce(&mut Ranker)) {
     let s = app.state::<AppState>();
     let json = {
         let mut r = s.ranker.lock();
-        r.speaks(site, languages);
+        change(&mut r);
         r.to_json()
     };
     store::write_atomic(&file(&s), json.as_bytes());
-    log::info!("site {site}: {languages} audio language(s)");
     let _ = app.emit("site-stats", ());
+}
+
+/// A film of `site` was found, or played, in these languages.
+pub fn heard(app: &AppHandle, site: &str, languages: &[String]) {
+    learn(app, |r| r.heard(site, languages));
+}
+
+/// `site` has the film, and not in this language.
+pub fn lacks(app: &AppHandle, site: &str, language: &str) {
+    learn(app, |r| r.lacks(site, language));
+}
+
+/// A film of `site` has sound in this many languages.
+pub fn speaks(app: &AppHandle, site: &str, languages: usize) {
+    learn(app, |r| r.speaks(site, languages));
+    log::info!("site {site}: {languages} audio language(s)");
 }
 
 /// A catalog title was opened on `site`: start timing it, and fail it if no video shows up in time.
@@ -201,10 +215,11 @@ pub fn end_early(app: &AppHandle) {
 /// Scores of the given site keys, for ordering the "Watch on" list and the badges on the site cards.
 #[tauri::command]
 pub fn site_scores(state: State<'_, AppState>, sites: Vec<String>) -> BTreeMap<String, Score> {
+    let language = state.store.str("audioLang");
     let r = state.ranker.lock();
     let t = now();
     sites.into_iter().map(|k| {
-        let sc = r.score(&k, t);
+        let sc = r.score_for(&k, &language, t);
         (k, sc)
     }).collect()
 }

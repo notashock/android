@@ -189,6 +189,7 @@ pub fn run() {
             browser::open_own,
             browser::open_title,
             race::next_site,
+            race::play_other,
             browser::close_site,
             browser::site_context,
             player::play_stream,

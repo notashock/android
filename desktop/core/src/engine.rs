@@ -23,6 +23,15 @@ pub fn race_delay(avg_ms: f64) -> Duration {
 /// How many sites are tried at the same time at most: each is a whole web page with a player in it.
 pub const LANES: usize = 3;
 
+/// How many of them fit in this much free memory (MB): a page with a player takes up to some 300.
+pub fn room(free: u64) -> usize {
+    match free {
+        0..=900 => 1,
+        901..=1800 => 2,
+        _ => LANES,
+    }
+}
+
 /// When the next site joins in, with `open` of them being tried and the `newest` at it for so long (and its usual time,
 /// as [`race_delay`] takes it). `hurry`: one has just failed, or was skipped. `None`: not before one of them is out.
 pub fn joins(open: usize, newest: Option<(Duration, f64)>, hurry: bool) -> Option<Duration> {
@@ -176,6 +185,9 @@ pub struct Tested {
     pub no_answer: bool,
     /// The audio languages its playlist says it has; most say none.
     pub langs: Vec<String>,
+    /// The audio languages written in its first piece. Many encoders write "English" into everything, so these only
+    /// count for a language, never against it ([`Tested::speaks`]).
+    pub spoken: Vec<String>,
     /// What its first piece holds, when that can be told.
     pub holds: Option<Tracks>,
     /// A master playlist: it names the qualities, and the sound when that is a stream of its own.
@@ -191,10 +203,17 @@ pub struct Tracks {
 
 impl Tested {
     fn good(why: &str) -> Tested {
-        Tested { verdict: Verdict::Good, status: 0, mbps: 0.0, no_answer: false, langs: Vec::new(), holds: None, master: false, why: why.into() }
+        Tested { verdict: Verdict::Good, status: 0, mbps: 0.0, no_answer: false, langs: Vec::new(), spoken: Vec::new(), holds: None, master: false, why: why.into() }
     }
     fn dead(status: u16, why: &str) -> Tested {
-        Tested { verdict: Verdict::Dead, status, mbps: 0.0, no_answer: false, langs: Vec::new(), holds: None, master: false, why: why.into() }
+        Tested { verdict: Verdict::Dead, status, mbps: 0.0, no_answer: false, langs: Vec::new(), spoken: Vec::new(), holds: None, master: false, why: why.into() }
+    }
+    /// Its sound is in this language, as far as can be told. `pressed`: the page's button for it was pressed. `assumed`:
+    /// the site or the title is in that language, so a playlist that does not say is taken for it.
+    pub fn speaks(&self, code: &str, pressed: bool, assumed: bool) -> bool {
+        let has = |list: &[String]| list.iter().any(|l| l == code);
+        // a playlist with one language may have it wrong; one that lists several without it does not have it
+        has(&self.langs) || has(&self.spoken) || pressed && self.langs.len() < 2 || assumed && self.langs.is_empty()
     }
     /// A picture for sure, and for sure no sound with it: one quality of a stream whose sound comes apart.
     pub fn silent(&self) -> bool {
@@ -233,6 +252,17 @@ pub fn probe(http: &mut dyn Http, url: &str, dash: bool, progressive: bool) -> T
     let mut langs = Vec::new();
     let t = look(http, url, dash, progressive, &mut langs).unwrap_or_else(|e| Tested { no_answer: true, ..Tested::dead(0, &format!("no answer: {e}")) });
     Tested { langs, ..t }
+}
+
+/// A master playlist names a language, but its sound is a stream of its own: whether that one really comes. True when the
+/// playlist has no such stream, or cannot be read again: then there is nothing against it.
+pub fn voice(http: &mut dyn Http, master: &str, code: &str) -> bool {
+    let Ok(a) = http.get(master, 0, PLAYLIST_MAX) else { return true };
+    let text = String::from_utf8_lossy(&a.body).into_owned();
+    match crate::lang::sound_of(&text, code) {
+        Some(uri) => probe(http, &resolve(&a.url, &uri), false, false).verdict != Verdict::Dead,
+        None => true,
+    }
 }
 
 fn look(http: &mut dyn Http, url: &str, dash: bool, progressive: bool, langs: &mut Vec<String>) -> Result<Tested, String> {
@@ -274,7 +304,9 @@ fn look(http: &mut dyn Http, url: &str, dash: bool, progressive: bool, langs: &m
                 t.holds = None; // the pieces are silent, the stream is not
             } else if let (None, true, Some((url, from))) = (t.holds, p.plain && t.verdict != Verdict::Dead, header(&text, &a.url)) {
                 // MP4 pieces: what they hold is written in a file of its own. No answer there says nothing
-                t.holds = http.get(&url, from, HEADER_MAX).ok().filter(|a| a.status < 400).and_then(|a| tracks(&a.body));
+                if let Some(a) = http.get(&url, from, HEADER_MAX).ok().filter(|a| a.status < 400) {
+                    (t.holds, t.spoken) = (tracks(&a.body), spoken(&a.body));
+                }
             }
             Ok(t)
         }
@@ -294,13 +326,13 @@ fn piece(http: &mut dyn Http, url: &str, from: u64, plain: bool, need: u64) -> R
     if plain && is_web_page(&a.body) {
         return Ok(Tested::dead(0, "a web page instead of video"));
     }
-    let holds = if plain { tracks(&a.body) } else { None };
+    let (holds, spoken) = if plain { (tracks(&a.body), spoken(&a.body)) } else { (None, Vec::new()) };
     // a tiny piece says more about the round trip than about the line
     let mbps = if a.body.len() >= 128 << 10 && a.ms > 0 { a.body.len() as f64 * 8.0 / 1000.0 / a.ms as f64 } else { 0.0 };
     if need > 0 && mbps > 0.0 && mbps * 1e6 < need as f64 * 0.8 {
-        return Ok(Tested { verdict: Verdict::Slow, mbps, holds, ..Tested::good("slower than its lowest quality") });
+        return Ok(Tested { verdict: Verdict::Slow, mbps, holds, spoken, ..Tested::good("slower than its lowest quality") });
     }
-    Ok(Tested { mbps, holds, ..Tested::good("first piece came") })
+    Ok(Tested { mbps, holds, spoken, ..Tested::good("first piece came") })
 }
 
 /// The variant of a master playlist with the least bandwidth: (bits per second, address).
@@ -373,6 +405,59 @@ pub fn tracks(b: &[u8]) -> Option<Tracks> {
         // a header that is cut off may hold more; "encrypted" tracks are still told apart by their handler
         return (has(b"moov") && (t.video || t.audio) && (has(b"mvex") || t.video && t.audio)).then_some(t);
     }
+    let mut t = Tracks::default();
+    for (kind, _) in streams(b)? {
+        match kind {
+            0x01 | 0x02 | 0x10 | 0x1B | 0x24 | 0x33 | 0xDB => t.video = true,
+            0x03 | 0x04 | 0x0F | 0x11 | 0x1C | 0x81 | 0x87 | 0xCF => t.audio = true,
+            0x15 => {} // tags
+            _ => return None, // it may be sound of another kind
+        }
+    }
+    (t.video || t.audio).then_some(t)
+}
+
+/// The languages a piece says its sound is in: a tag per stream in MPEG-TS, per track in the header of an MP4.
+pub fn spoken(b: &[u8]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |tag: &[u8]| {
+        let c = crate::lang::code(&String::from_utf8_lossy(tag));
+        if !c.is_empty() && !out.contains(&c) {
+            out.push(c);
+        }
+    };
+    if b.get(4..8) == Some(b"ftyp") || b.get(4..8) == Some(b"moov") {
+        // each track: "mdhd" with the language as three times five bits, then "hdlr" with its kind
+        let mut tag: Option<[u8; 3]> = None;
+        for (i, w) in b.windows(4).enumerate() {
+            if w == b"mdhd" {
+                let at = i + 4 + if b.get(i + 4) == Some(&1) { 32 } else { 20 };
+                tag = b.get(at..at + 2).map(|l| u16::from(l[0]) << 8 | u16::from(l[1])).map(|l| [10, 5, 0].map(|s| (l >> s & 31) as u8 + 0x60));
+            } else if w == b"hdlr" && b.get(i + 12..i + 16) == Some(b"soun") {
+                if let Some(t) = tag.take() {
+                    add(&t);
+                }
+            }
+        }
+        return out;
+    }
+    for (kind, mut tags) in streams(b).unwrap_or_default() {
+        if matches!(kind, 0x01 | 0x02 | 0x10 | 0x1B | 0x24 | 0x33 | 0xDB) {
+            continue;
+        }
+        while let [tag, len, rest @ ..] = tags {
+            let (body, next) = rest.split_at((*len as usize).min(rest.len()));
+            if *tag == 0x0A {
+                body.chunks_exact(4).for_each(|l| add(&l[..3]));
+            }
+            tags = next;
+        }
+    }
+    out
+}
+
+/// The streams in a piece of MPEG-TS: each one's kind, and what else is said of it.
+fn streams(b: &[u8]) -> Option<Vec<(u8, &[u8])>> {
     // packets of 188 bytes; some sites put the header of a picture before the first
     let first = (0..b.len().min(64 << 10)).find(|&i| (0..4).all(|n| b.get(i + n * 188) == Some(&0x47)))?;
     let mut table = None;
@@ -390,18 +475,14 @@ pub fn tracks(b: &[u8]) -> Option<Tracks> {
             table = Some(u16::from(program[2] & 0x1F) << 8 | u16::from(program[3]));
             continue;
         }
-        let mut t = Tracks::default();
+        let mut out = Vec::new();
         let mut at = 12 + (usize::from(*s.get(10)? & 0x0F) << 8 | usize::from(*s.get(11)?));
         while let Some(e) = s.get(at..at + 5) {
-            match e[0] {
-                0x01 | 0x02 | 0x10 | 0x1B | 0x24 | 0x33 | 0xDB => t.video = true,
-                0x03 | 0x04 | 0x0F | 0x11 | 0x1C | 0x81 | 0x87 | 0xCF => t.audio = true,
-                0x15 => {} // tags
-                _ => return None, // it may be sound of another kind
-            }
-            at += 5 + (usize::from(e[3] & 0x0F) << 8 | usize::from(e[4]));
+            let end = at + 5 + (usize::from(e[3] & 0x0F) << 8 | usize::from(e[4]));
+            out.push((e[0], s.get(at + 5..end).unwrap_or_default()));
+            at = end;
         }
-        return (t.video || t.audio).then_some(t);
+        return Some(out);
     }
     None
 }
@@ -576,6 +657,46 @@ mod tests {
         assert_eq!(tracks(mp4(&["vide"]).as_bytes()), t(true, false));
         assert_eq!(tracks(mp4(&["soun"]).as_bytes()), t(false, true));
         assert_eq!(tracks(mp4(&["vide", "soun"]).as_bytes()), t(true, true));
+    }
+
+    #[test]
+    fn a_piece_says_its_language() {
+        // the map of a TS file with a picture, and a sound marked "hin"
+        let mut b = ts_of(&[0x1B, 0x0F]);
+        let map = 188 + 5;
+        b[map + 2] += 6;
+        let end = map + 12 + 10;
+        b[end - 1] = 6;
+        b[end..end + 6].copy_from_slice(&[0x0A, 4, b'h', b'i', b'n', 0]);
+        assert_eq!((spoken(&b), tracks(&b)), (vec!["hi".to_string()], Some(Tracks { video: true, audio: true })));
+        assert!(spoken(&ts_of(&[0x1B, 0x0F])).is_empty());
+        let track = |kind: &str, lang: &[u8; 3]| {
+            let l = lang.iter().fold(0u16, |n, c| n << 5 | u16::from(c - 0x60));
+            [b"mdhd".as_slice(), &[0; 20], &l.to_be_bytes(), b"\0\0....hdlr", &[0; 8], kind.as_bytes()].concat()
+        };
+        let mp4 = [b"\0\0\0\x18ftypiso6....moov".to_vec(), track("vide", b"eng"), track("soun", b"tam"), track("soun", b"und")].concat();
+        assert_eq!(spoken(&mp4), ["ta"]);
+    }
+
+    #[test]
+    fn a_language_whose_sound_does_not_come() {
+        let master = MASTER.replace("#EXTM3U\n", "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"Hindi\",LANGUAGE=\"hi\",URI=\"hi.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"Tamil\",URI=\"ta.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"English\"\n");
+        let mut f = Fake::default().page("https://c.x/m.m3u8", 200, &master, 5).page("https://c.x/hi.m3u8", 200, MEDIA, 5).page("https://c.x/1.ts", 200, ts(20_000), 5).page("https://c.x/ta.m3u8", 404, "", 5);
+        assert!(voice(&mut f, "https://c.x/m.m3u8", "hi") && voice(&mut f, "https://c.x/m.m3u8", "en"));
+        assert!(!voice(&mut f, "https://c.x/m.m3u8", "ta"));
+    }
+
+    #[test]
+    fn fewer_pages_when_memory_is_short() {
+        assert_eq!([0, 900, 1500, 4000].map(room), [1, 1, 2, LANES]);
+    }
+
+    #[test]
+    fn when_a_stream_counts_as_in_the_language() {
+        let t = |langs: &[&str], spoken: &[&str]| Tested { langs: langs.iter().map(|s| s.to_string()).collect(), spoken: spoken.iter().map(|s| s.to_string()).collect(), ..Tested::good("") };
+        assert!(t(&["en", "hi"], &[]).speaks("hi", false, false) && t(&[], &["hi"]).speaks("hi", false, false));
+        assert!(!t(&[], &[]).speaks("hi", false, false) && t(&[], &["en"]).speaks("hi", true, false) && t(&["en"], &[]).speaks("hi", true, false));
+        assert!(!t(&["en", "ta"], &[]).speaks("hi", true, true) && t(&[], &["en"]).speaks("hi", false, true) && !t(&["en"], &[]).speaks("hi", false, true));
     }
 
     #[test]

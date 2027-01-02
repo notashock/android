@@ -146,7 +146,15 @@
     <string name="player_lang_now">Áudio em %1$s ativado</string>
     <string name="player_lang_only_here">Nenhum outro servidor daqui tem áudio em %1$s. Abra o título pelo Início para procurar também em outros sites</string>
     <string name="player_lang_none">Nenhum site tem este título com áudio em %1$s. Ele continua como estava</string>
-    <string name="player_lang_looking">Procurando áudio em %1$s em %2$s (%3$d de %4$d)</string>
+    <string name="player_lang_person">Não foi possível verificar %1$s: perguntam se você é uma pessoa</string>
+    <string name="player_lang_broke">%1$s parou. De volta a %2$s</string>
+    <string name="player_lang_stop_short">Parar de procurar</string>
+    <string name="player_find_head">Procurando áudio em %1$s  ·  %2$d de %3$d sites</string>
+    <string name="player_find_opening">abrindo</string>
+    <string name="player_find_waiting">procurando o vídeo</string>
+    <string name="player_find_testing">verificando o vídeo</string>
+    <string name="player_find_asking">pedindo %1$s</string>
+    <string name="player_find_check">verificação de pessoa</string>
     <string name="player_lang_from">Áudio em %1$s, de %2$s</string>
     <string name="player_lang_stop">Parar de procurar %1$s</string>
     <string name="player_lang_back">Voltar ao áudio de %1$s</string>

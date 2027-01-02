@@ -45,12 +45,14 @@ final class Lang {
     static String code(String tag) {
         if (tag == null) return "";
         String c = tag.trim().toLowerCase(Locale.ROOT).replaceAll("[-_].*$", "");
+        if (c.length() > 3) { ready(); c = words.getOrDefault(c, c); }   // some write the whole name
         if (c.length() == 3) { ready(); c = three.getOrDefault(c, c.matches("und|mul|mis|zxx|qaa") ? "" : c); }
         return c.matches("[a-z]{2,3}") ? old(c) : "";
     }
 
     private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{M}]+");
-    private static final Pattern SUBS = Pattern.compile("(?i)\\b(soft|hard)?sub(s|bed|titles?|titled)?\\b"), DUB = Pattern.compile("(?i)\\b(dub(s|bed)?|audio)\\b");
+    private static final Pattern SUBS = Pattern.compile("(?i)\\b(soft|hard)?sub(s|bed|titles?|titled)?\\b"), DUB = Pattern.compile("(?i)\\b(dub(s|bed)?|audio)\\b"),
+        SUBBED = Pattern.compile("(?i)[\\p{L}\\p{M}]+[\\s-]*\\b(soft|hard)?[\\s-]?sub(s|bed|titles?|titled)?\\b");
 
     /**
      * The languages a label names as its audio: "Hindi Dub", "Server 3 (Tamil)", "HIN", a name in its own script. "English Sub" names the
@@ -61,8 +63,10 @@ final class Lang {
         Set<String> out = new LinkedHashSet<>();
         if (label == null) return out;
         boolean sub = SUBS.matcher(label).find(), dub = DUB.matcher(label).find();
-        if (!sub || dub) {
-            Matcher m = WORD.matcher(label);
+        // "Hindi (Eng Sub)" is Hindi: the language right before the word goes with it
+        String heard = sub && !dub ? SUBBED.matcher(label).replaceAll(" ") : label;
+        if (!SUBS.matcher(heard).find() || dub) {
+            Matcher m = WORD.matcher(heard);
             while (m.find()) {
                 String raw = m.group(), c = words.get(raw.toLowerCase(Locale.ROOT));
                 if (c == null && raw.length() == 3 && raw.equals(raw.toUpperCase(Locale.ROOT)) && !raw.matches("DUB|SUB|CAM|RAW|VIP|PRO|NEW|HLS|MPD")) c = three.get(raw.toLowerCase(Locale.ROOT));
@@ -78,6 +82,89 @@ final class Lang {
 
     static boolean names(String label, String code, boolean anime) { return !code.isEmpty() && named(label, anime).contains(code(code)); }
 
+    /** What a site may call this language (small letters, also in its own script), for its buttons; Sub and Dub too on `anime`. */
+    static java.util.List<String> names(String code, boolean anime) {
+        ready();
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (Map.Entry<String, String> e : words.entrySet()) if (e.getValue().equals(code)) out.add(e.getKey());
+        if (anime && code.equals("en")) { out.add("dub"); out.add("dubbed"); }
+        if (anime && code.equals("ja")) { out.add("sub"); out.add("subbed"); }
+        return out;
+    }
+
+    /** Its three letters, one or two spellings: "hin". */
+    static java.util.List<String> short3(String code) {
+        ready();
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (Map.Entry<String, String> e : three.entrySet()) if (e.getValue().equals(code)) out.add(e.getKey());
+        return out;
+    }
+
+    /** Where an HLS master keeps the sound in this language, when that is a stream of its own; else null. */
+    static String soundOf(String master, String code) {
+        for (String line : master.split("\\r?\\n")) {
+            if (!line.startsWith("#EXT-X-MEDIA:") || !line.contains("TYPE=AUDIO")) continue;
+            String tag = "", name = "";
+            Matcher m = ATTR.matcher(line), u = URI.matcher(line);
+            while (m.find()) if (m.group(1).equals("NAME")) name = m.group(2); else tag = m.group(2);
+            if (track(tag, name, code)) return u.find() ? u.group(1) : null;
+        }
+        return null;
+    }
+
+    /** The languages a piece of video says its sound is in: a tag per stream in MPEG-TS, per track in the header of an MP4. */
+    static Set<String> spoken(byte[] b) {
+        Set<String> out = new LinkedHashSet<>();
+        try {
+            if (b.length > 8 && at(b, 4, "ftyp") || at(b, 4, "moov")) mp4(b, out); else ts(b, out);
+        } catch (IndexOutOfBoundsException ignored) { }   // cut off in the middle
+        return out;
+    }
+
+    private static boolean at(byte[] b, int i, String s) {
+        if (i + s.length() > b.length) return false;
+        for (int k = 0; k < s.length(); k++) if (b[i + k] != s.charAt(k)) return false;
+        return true;
+    }
+
+    private static void add(Set<String> out, String tag) { String c = code(tag); if (!c.isEmpty()) out.add(c); }
+
+    // each track: "mdhd" with the language as three times five bits, then "hdlr" with its kind
+    private static void mp4(byte[] b, Set<String> out) {
+        String tag = null;
+        for (int i = 0; i + 16 < b.length; i++) {
+            if (b[i] == 'm' && at(b, i, "mdhd")) {
+                int p = i + 4 + (b[i + 4] == 1 ? 32 : 20), l = (b[p] & 255) << 8 | b[p + 1] & 255;
+                tag = "" + (char) ((l >> 10 & 31) + 0x60) + (char) ((l >> 5 & 31) + 0x60) + (char) ((l & 31) + 0x60);
+            } else if (b[i] == 'h' && at(b, i, "hdlr") && at(b, i + 12, "soun") && tag != null) { add(out, tag); tag = null; }
+        }
+    }
+
+    // packets of 188 bytes: the table of programs names the packets that hold the map of streams
+    private static void ts(byte[] b, Set<String> out) {
+        int start = 0;
+        while (start < Math.min(b.length, 4096) && !(b[start] == 0x47 && start + 376 < b.length && b[start + 188] == 0x47 && b[start + 376] == 0x47)) start++;
+        int map = -1;
+        for (int p = start; p + 188 <= b.length; p += 188) {
+            if (b[p] != 0x47) return;
+            int id = (b[p + 1] & 31) << 8 | b[p + 2] & 255, s = p + 4, kind = b[p + 3] >> 4 & 3;
+            if ((b[p + 1] & 0x40) == 0 || (kind & 1) == 0 || id != 0 && id != map) continue;
+            if ((kind & 2) != 0) s += 1 + (b[s] & 255);
+            s += 1 + (b[s] & 255);   // where the table begins
+            int end = Math.min(p + 188, s + 3 + ((b[s + 1] & 15) << 8 | b[s + 2] & 255) - 4);
+            if (id == 0) { if (b[s] == 0) map = (b[s + 10] & 31) << 8 | b[s + 11] & 255; continue; }
+            if (b[s] != 2) continue;
+            for (int e = s + 12 + ((b[s + 10] & 15) << 8 | b[s + 11] & 255); e + 5 <= end; ) {
+                int next = e + 5 + ((b[e + 3] & 15) << 8 | b[e + 4] & 255);
+                boolean picture = "1,2,16,27,36,51,219,".contains((b[e] & 255) + ",") && !"3,4,6,15,17,28,".contains((b[e] & 255) + ",");
+                for (int d = e + 5; !picture && d + 2 <= Math.min(next, end); d += 2 + (b[d + 1] & 255))
+                    if (b[d] == 0x0A && d + 5 <= end) add(out, "" + (char) b[d + 2] + (char) b[d + 3] + (char) b[d + 4]);
+                e = next;
+            }
+            return;
+        }
+    }
+
     /** A track is in this language: its tag decides, its name when it has none. */
     static boolean track(String tag, String label, String code) {
         String c = code(tag);
@@ -85,7 +172,7 @@ final class Lang {
     }
 
     private static final Pattern ATTR = Pattern.compile("(LANGUAGE|NAME)=\"([^\"]*)\""), SET = Pattern.compile("(?s)<AdaptationSet\\b([^>]*)>(.*?)</AdaptationSet>"),
-        XML_LANG = Pattern.compile("\\blang=\"([^\"]*)\"");
+        URI = Pattern.compile("\\bURI=\"([^\"]*)\""), XML_LANG = Pattern.compile("\\blang=\"([^\"]*)\"");
 
     /** The audio languages a playlist says it has (an HLS master, a DASH manifest); empty when it does not say. */
     static Set<String> of(String playlist) {

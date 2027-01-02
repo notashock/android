@@ -21,8 +21,15 @@ final class Probe {
         final double mbps;      // how fast the piece came, 0 = not measured
         final String why;
         java.util.Set<String> langs = java.util.Collections.emptySet();   // the audio languages its playlist says it has; most say none
+        /** The ones written in its first piece. Many encoders write "English" into everything: these count for a language, never against it. */
+        java.util.Set<String> spoken = java.util.Collections.emptySet();
 
         Result(Verdict verdict, int status, double mbps, String why) { this.verdict = verdict; this.status = status; this.mbps = mbps; this.why = why; }
+
+        /** Its sound is in this language, as far as can be told. `pressed`: the page's button for it was pressed; `assumed`: the site has that language. */
+        boolean speaks(String code, boolean pressed, boolean assumed) {
+            return langs.contains(code) || spoken.contains(code) || pressed && langs.size() < 2 || assumed && langs.isEmpty();
+        }
 
         boolean refused() { return status == 401 || status == 403; }
 
@@ -50,6 +57,15 @@ final class Probe {
         Result r = look(http, url, dash, progressive, list);
         r.langs = Lang.of(list[0]);
         return r;
+    }
+
+    /** A master playlist names a language, but its sound is a stream of its own: whether that one really comes. */
+    static boolean voice(Http http, String master, String code) {
+        try {
+            Answer a = http.get(master, 0, PLAYLIST_MAX);
+            String uri = Lang.soundOf(new String(a.body, "UTF-8"), code);
+            return uri == null || test(http, resolve(a.url, uri), false, false).verdict != Verdict.DEAD;
+        } catch (java.io.IOException e) { return true; }   // nothing against it
     }
 
     private static Result look(Http http, String url, boolean dash, boolean progressive, String[] list) {
@@ -89,8 +105,9 @@ final class Probe {
         if (plain && webPage(a.body)) return dead(0, "a web page instead of video");
         // a tiny piece says more about the round trip than about the line
         double mbps = a.body.length >= 128 << 10 && a.ms > 0 ? a.body.length * 8 / 1000.0 / a.ms : 0;
-        if (need > 0 && mbps > 0 && mbps * 1e6 < need * 0.8) return new Result(Verdict.SLOW, 0, mbps, "slower than its lowest quality");
-        return new Result(Verdict.GOOD, 0, mbps, "first piece came");
+        Result r = need > 0 && mbps > 0 && mbps * 1e6 < need * 0.8 ? new Result(Verdict.SLOW, 0, mbps, "slower than its lowest quality") : new Result(Verdict.GOOD, 0, mbps, "first piece came");
+        if (plain) r.spoken = Lang.spoken(a.body);
+        return r;
     }
 
     private static Result good(String why) { return new Result(Verdict.GOOD, 0, 0, why); }

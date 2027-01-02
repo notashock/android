@@ -146,7 +146,15 @@
     <string name="player_lang_now">الصوت باللغة %1$s يعمل</string>
     <string name="player_lang_only_here">لا يوجد خادم آخر هنا بصوت باللغة %1$s. افتح العنوان من الرئيسية للبحث في مواقع أخرى أيضًا</string>
     <string name="player_lang_none">لا يوجد موقع لديه هذا العنوان بصوت باللغة %1$s. يستمر التشغيل كما كان</string>
-    <string name="player_lang_looking">البحث عن صوت باللغة %1$s في %2$s (%3$d من %4$d)</string>
+    <string name="player_lang_person">تعذّر فحص %1$s: تسأل إن كنت إنسانًا</string>
+    <string name="player_lang_broke">انقطع %1$s. عودة إلى %2$s</string>
+    <string name="player_lang_stop_short">إيقاف البحث</string>
+    <string name="player_find_head">البحث عن صوت %1$s  ·  %2$d من %3$d مواقع</string>
+    <string name="player_find_opening">يفتح</string>
+    <string name="player_find_waiting">يبحث عن الفيديو</string>
+    <string name="player_find_testing">يفحص الفيديو</string>
+    <string name="player_find_asking">يطلب %1$s</string>
+    <string name="player_find_check">فحص بشري</string>
     <string name="player_lang_from">صوت باللغة %1$s من %2$s</string>
     <string name="player_lang_stop">إيقاف البحث عن %1$s</string>
     <string name="player_lang_back">العودة إلى صوت %1$s</string>

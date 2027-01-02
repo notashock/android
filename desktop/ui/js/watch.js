@@ -5,6 +5,7 @@ import { invoke, listen, json, http, h, modal, toast, pref, setPref, closeModal,
 import { animeIds } from './catalog.js';
 import * as sync from './sync.js';
 import * as loading from './loading.js';
+import { languageOf } from './foryou.js';
 
 export let siteData = { rows: [], languages: {} };
 /** What the app learned about each site (src/ranking.rs): { key: { score, rate, avgMs, tries } }. */
@@ -25,11 +26,38 @@ const ours = () => pref('anantPlayer', true);
 /** The site has films in several audio languages: what its films showed (src/ranking.rs), else what its list says of it. */
 export const multiAudio = s => scores[s.key]?.multi ?? (s.tags || []).some(t => /(dual|multi)[ -]?(audio|lang)/i.test(t));
 
+const languageName = code => new Intl.DisplayNames(['en'], { type: 'language' }).of(code);
+const INDIAN = ['hi', 'ta', 'te', 'ml', 'kn', 'bn', 'mr', 'gu', 'pa', 'ur'];
+/** The sites of the lists for a language, each with `trusted`: it is sure to have it, so a film that does not say counts as in it. */
+function ownSites(code) {
+  const name = languageName(code).toLowerCase(), out = new Map();
+  for (const [list, sites] of Object.entries(siteData.languages || {})) {
+    const own = list.toLowerCase().includes(name);
+    if (!own && !(/indian/i.test(list) && INDIAN.includes(code))) continue;   // one list for all languages of India
+    for (const s of sites) {
+      const trusted = own || [s.name, ...(s.tags || [])].join(' ').toLowerCase().includes(name);
+      if (!s.adult && !out.get(s.key)?.trusted) out.set(s.key, { ...s, trusted });
+    }
+  }
+  const known = s => scores[s.key]?.lang ?? (s.trusted ? 0.7 : 0.3);
+  return [...out.values()].sort((a, b) => known(b) - known(a) || b.links.length - a.links.length);
+}
+
+/** What the title is looked for in: the audio language set, and whether it was made in it. Null when none is set. */
+async function wanted(t) {
+  const code = pref('audioLang', '');
+  if (!code) return null;
+  const name = languageName(code);
+  const made = await Promise.race([languageOf(t).catch(() => ''), new Promise(r => setTimeout(() => r(''), 1000))]);
+  // most of the catalog is in English, and says nothing of it
+  return { code, name, anime: !!t.anime, native: made ? made === (code === 'zh' ? 'Mandarin' : name) : code === 'en' };
+}
+
 /** How good a site looks for a title right now: the learned score, plus a nudge for sites that open the title
- * directly (no search step), that have several audio languages, that the user picks often, or that do not start with a human check. */
+ * directly (no search step), that have several audio languages (with a language set: that one), that the user picks often, or that do not start with a human check. */
 function rankValue(s, uses) {
   const score = scores[s.key]?.score ?? 0.5;
-  return score * (scores[s.key]?.multi == null && multiAudio(s) ? 1.4 : 1) + (s.linked ? 0.2 : 0) + Math.min(uses[s.key] || 0, 20) * 0.005 - (s.cloudflare ? (ours() ? 0.4 : 0.1) : 0);
+  return score * (scores[s.key]?.multi == null && scores[s.key]?.lang == null && multiAudio(s) ? 1.4 : 1) + (s.linked ? 0.2 : 0) + Math.min(uses[s.key] || 0, 20) * 0.005 - (s.cloudflare ? (ours() ? 0.4 : 0.1) : 0);
 }
 
 /** Sites to watch a title on, best first (see rankValue). */
@@ -56,7 +84,7 @@ async function entry(t, s, ep) {
   const vars = { tmdb: t.tmdb || '', imdb: t.id.startsWith('tt') ? t.id : '', season: String(ep?.season ?? ''), episode: String(ep?.episode ?? '') };
   if (t.anime) {
     const ids = await animeIds(t.id);
-    Object.assign(vars, { kitsu: t.id.replace('kitsu:', ''), mal: String(ids.myanimelist || ''), anilist: String(ids.anilist || ''), anidb: String(ids.anidb || ''), audio: pref('animeAudio', 'sub') });
+    Object.assign(vars, { kitsu: t.id.replace('kitsu:', ''), mal: String(ids.myanimelist || ''), anilist: String(ids.anilist || ''), anidb: String(ids.anidb || ''), audio: { en: 'dub', ja: 'sub' }[pref('audioLang', '')] || pref('animeAudio', 'sub') });
   }
   const key = t.anime ? 'anime' : t.type === 'series' ? (ep ? 'episode' : 'tv') : 'movie';
   let url = await invoke('deeplink', { siteUrl: s.url, key, vars });
@@ -93,17 +121,23 @@ async function line(t, s, ep, tried, turn) {
   uses[s.key] = (uses[s.key] || 0) + 1;
   setPref('siteUses', uses);
   setPref('lastSite:' + t.id, s.url);
+  const want = await wanted(t);
+  // two sites of the language's own list go along: one after the best site, one after the next
+  const own = want ? ownSites(want.code) : [], trusted = new Set(own.filter(x => x.trusted).map(x => x.key));
+  const order = sitesFor(t);
+  own.filter(x => x.trusted && (scores[x.key]?.lang ?? 1) >= 0.3 && x.links.length).slice(0, 2).forEach((x, i) => order.splice(i * 2, 0, x));
   const first = await entry(t, s, ep);
-  const spares = [];
-  for (const x of sitesFor(t)) {
+  const spares = [], seen = new Set([s.key]);
+  for (const x of order) {
     if (spares.length >= MAX_SITES - 1) break;
     // out of sight nobody can answer a human check or pick an episode: such a site is only good in front
-    if (x.key === s.key || tried.includes(x.key) || x.cloudflare) continue;
+    if (seen.has(x.key) || tried.includes(x.key) || x.cloudflare) continue;
+    seen.add(x.key);
     const e = await entry(t, x, ep);
-    if (!ep || e.page) spares.push(e);
+    if (!ep || e.page) spares.push({ ...e, trusted: trusted.has(x.key) });
   }
   if (turn !== loading.turn()) return;   // cancelled meanwhile
-  await invoke('open_title', { line: [first, ...spares].map(({ url, ctx }) => ({ url, ctx })) });
+  await invoke('open_title', { line: [{ ...first, trusted: trusted.has(s.key) }, ...spares].map(({ url, ctx, trusted }) => ({ url, ctx, trusted })), want });
 }
 
 /** Opens a page again that is known from the history only, with no title behind it. */
@@ -113,21 +147,21 @@ export async function openPage(url, ctx) {
 }
 
 /** Where title `t` may be found in another audio language, best first: the site it plays from (its other servers), the sites
- * listed under that language, then the usual ones. */
+ * that had it before or are listed under that language, then all the others: also those you skipped, those that failed and, at
+ * the end, those that often ask for a person first. Out of sight nobody can answer that, but it may pass by itself. */
 export async function languageLine(t, req, code) {
   const ep = req.episodeNumber ? { season: req.season, episode: req.episodeNumber } : null;
-  const name = new Intl.DisplayNames(['en'], { type: 'language' }).of(code).toLowerCase();
-  const own = Object.entries(siteData.languages || {}).filter(([l]) => l.toLowerCase().includes(name)).flatMap(([, list]) => list).filter(s => !s.adult)
-    .sort((a, b) => b.links.length - a.links.length).slice(0, 4);
-  const usual = sitesFor(t);
+  const own = ownSites(code), trusted = new Set(own.filter(s => s.trusted).map(s => s.key));
+  const usual = sitesFor(t), known = usual.filter(s => scores[s.key]?.lang >= 0.5);
   const now = usual.find(s => s.key === req.key);
   const seen = new Set(), line = [];
-  for (const [s, trusted] of [...(now ? [[now, false]] : []), ...own.map(s => [s, true]), ...usual.map(s => [s, false])]) {
-    if (line.length >= 10) break;
-    if (seen.has(s.key) || s.cloudflare) continue;   // out of sight nobody can answer a human check
+  const all = [...(now ? [now] : []), ...known, ...own.slice(0, 6), ...usual, ...own.slice(6)];
+  for (const s of [...all.filter(s => !s.cloudflare), ...all.filter(s => s.cloudflare)]) {
+    if (line.length >= 24) break;
+    if (seen.has(s.key)) continue;
     seen.add(s.key);
     const e = await entry(t, s, ep);
-    if (!ep || e.page) line.push({ url: e.url, ctx: e.ctx, trusted });
+    if (!ep || e.page) line.push({ url: e.url, ctx: e.ctx, trusted: trusted.has(s.key) });
   }
   return line;
 }
@@ -249,12 +283,16 @@ export function init(go) {
     watchOn(t, site, ep);
   });
   // another audio language was picked in the player; `hunt`: this stream has not got it
-  listen('player-language', async ({ code, hunt, req }) => {
+  listen('player-language', async ({ code, hunt, auto, req }) => {
     await setPref('audioLang', code);
+    await loadScores();   // they go by the language
     const t = pref('titles', {})[req.id];
     if (!hunt || !req.id) return;
+    const want = t ? await wanted(t) : { code, name: languageName(code), anime: false, native: false };
+    // looked for by itself: not for a title known from the history only, nor for a film made in that language that only does not say so
+    if (auto && (!t || want.native && !t.anime)) return;
     const line = t ? await languageLine(t, req, code) : [];
-    await invoke('player_language', { code, name: new Intl.DisplayNames(['en'], { type: 'language' }).of(code), anime: !!t?.anime, line });
+    await invoke('player_language', { want: { ...want, native: false }, line });
   });
   listen('player-cast', ({ req, pos }) => castPicker(req, pos));
   listen('player-download', ({ req }) => download(req));
@@ -296,12 +334,13 @@ export function init(go) {
   });
   listen('site-closed', () => { chain = null; loading.hide(); });
   listen('site-stats', () => loadScores());
+  window.addEventListener('language-set', () => loadScores());
 }
 
 /** Remembers a title opened from the catalog, so the player can find its episodes and ids later. */
 export function remember(t) {
   const all = pref('titles', {});
-  all[t.id] = { id: t.id, name: t.name, type: t.type, tmdb: t.tmdb, anime: t.anime, poster: t.poster, background: t.background, year: t.year,
+  all[t.id] = { id: t.id, name: t.name, type: t.type, tmdb: t.tmdb, country: t.country || '', anime: t.anime, poster: t.poster, background: t.background, year: t.year,
     episodes: (t.episodes || []).map(e => ({ season: e.season, episode: e.episode })) };
   const keys = Object.keys(all);
   if (keys.length > 300) delete all[keys[0]];

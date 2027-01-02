@@ -126,6 +126,15 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
   ok(await p.$eval('#loading .next', b => b.disabled), 'no Next site on the last one');
   await p.keyboard.press('Escape'); await p.waitForTimeout(100);
   ok(!(await shows()) && await calls('close_site') === 1 && await p.$('.title-page') !== null, 'Esc cancels and stays on the title');
+  // an audio language is set: what happens for it, in a pill, and a way not to wait for it
+  const pill = () => p.$eval('#loading .pill', x => x.hidden ? '' : x.textContent);
+  await p.click('.title-page .btn.primary'); await p.waitForSelector('#loading');
+  await say('loading', { title: 'Show', open: [{ site: 'Site 1', stage: 'waiting' }], out: [], left: 5 }); ok(await pill() === '', 'no language set: no pill');
+  await say('loading', { title: 'Show', open: [{ site: 'Site 1', stage: 'language' }, { site: 'Site 2', stage: 'opening' }], out: [], left: 5, language: 'Hindi' });
+  ok(await pill() === 'Asking Site 1 for Hindi audio', 'the pill says which site is asked for the language');
+  await say('loading', { title: 'Show', open: [{ site: 'Site 2', stage: 'testing' }], out: [], left: 4, language: 'Hindi', other: 'Site 1' });
+  ok(/Site 1 has it in another language.*Play it now/.test(await pill()), 'a film in another language waits a moment'); await p.screenshot({ path: path.join(require('os').tmpdir(), 'letsplay-pill.png') });
+  await p.click('#loading .play-other'); ok(await calls('play_other') === 1, 'and can be played at once'); await p.click('#loading .cancel');
   // a stream found just before Cancel must not open the player any more
   await p.click('.title-page .btn.primary'); await p.waitForSelector('#loading');
   await p.evaluate(() => { window.__slow = true; }); await say('loading', { found: 'Site 1' });
@@ -138,7 +147,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
   ok(!(await shows()) && await p.$eval('#modal', m => m.classList.contains('on')), 'no site had it: the question comes instead'); await p.click('#modal .back'); await p.waitForTimeout(100);
   // another audio language, asked for in the player: the sites to look on, the one it plays from first
   const line = await p.evaluate(async () => { const w = await import('./js/watch.js'); return w.languageLine({ id: 'tt1', name: 'Show', type: 'movie', year: '2019' }, { key: 's3' }, 'hi'); });
-  ok(line[0].ctx.key === 's3' && !line[0].trusted && line[1].ctx.key === 'h1' && line[1].trusted && line.length === 10, 'language search: this site, then sites in Hindi, then the best ones');
+  ok(line[0].ctx.key === 's3' && !line[0].trusted && line[1].ctx.key === 'h1' && line[1].trusted && line.length > 10 && line.length <= 24, 'language search: this site, then sites in Hindi, then all the others');
   // search: a slow answer to an older text must not replace the newer one; what was found is remembered
   await p.keyboard.press('Control+f'); await p.waitForSelector('.search-box input');
   await p.evaluate(() => { window.__slow = true; }); await p.fill('.search-box input', 'slow'); await p.waitForTimeout(400);
