@@ -97,8 +97,8 @@ final class Chromecast implements Cast.Tv {
         for (Iterator<String> it = h.keys(); it.hasNext(); ) { String k = it.next(); headers.put(k, h.getString(k)); }
         relay = new Relay(sock.getLocalAddress(), headers);
         awake(true);
-        String url = v.getString("url");
-        JSONObject m = new JSONObject().put("contentId", relay.wrap(url)).put("contentUrl", relay.wrap(url))
+        String url = v.getString("url"), film = relay.wrap(whole(v));
+        JSONObject m = new JSONObject().put("contentId", film).put("contentUrl", film)
             .put("streamType", live ? "LIVE" : "BUFFERED").put("contentType", type(v, url))
             .put("metadata", new JSONObject().put("metadataType", 0).put("title", title));
         JSONObject load = new JSONObject().put("type", "LOAD").put("requestId", requestId++).put("sessionId", session).put("media", m).put("autoplay", true);
@@ -285,6 +285,14 @@ final class Chromecast implements Cast.Tv {
      * The stream through the phone: http://phone:port/<base64 of scheme://host>/path?query fetches the real URL with the site's headers
      * and the WebView's cookie, and answers with CORS headers. HLS playlists get every link rewritten to come back here too.
      */
+    /** What to play: the stream, or one playlist for a picture and its sound. */
+    static String whole(JSONObject v) throws org.json.JSONException {
+        org.json.JSONArray a = v.optJSONArray("audio");
+        java.util.List<String> sound = new java.util.ArrayList<>();
+        for (int i = 0; a != null && i < a.length(); i++) sound.add(a.getString(i));
+        return sound.isEmpty() ? v.getString("url") : Probe.joined(v.getString("url"), sound);
+    }
+
     static final class Relay {
         final ServerSocket server;
         final String base;
@@ -297,9 +305,12 @@ final class Chromecast implements Cast.Tv {
             new Thread(this::accept, "relay").start();
         }
 
+        volatile String film = "";   // our own playlist, where picture and sound come apart (Probe.joined)
+
         static final int B64 = Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING;
 
         String wrap(String abs) {
+            if (abs.startsWith(Probe.DATA)) { film = Probe.text(abs); return base + "film.m3u8"; }
             Uri u = Uri.parse(abs);
             String origin = u.getScheme() + "://" + u.getEncodedAuthority();
             return base + Base64.encodeToString(origin.getBytes(StandardCharsets.UTF_8), B64)
@@ -337,6 +348,12 @@ final class Chromecast implements Cast.Tv {
                 OutputStream o = c.getOutputStream();
                 if (rq.length < 2) return;
                 if (rq[0].equals("OPTIONS")) { o.write(("HTTP/1.1 204 No Content\r\n" + CORS + "\r\n").getBytes(StandardCharsets.US_ASCII)); return; }
+                if (rq[1].equals("/film.m3u8")) {
+                    byte[] b = rewrite(film, base).getBytes(StandardCharsets.UTF_8);
+                    o.write(("HTTP/1.1 200 OK\r\n" + CORS + "Content-Type: application/vnd.apple.mpegurl\r\nContent-Length: " + b.length + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                    if (!rq[0].equals("HEAD")) o.write(b);
+                    return;
+                }
                 HttpURLConnection up = open(unwrap(rq[1]), range);
                 int code = up.getResponseCode();
                 InputStream body = new BufferedInputStream(code >= 400 ? up.getErrorStream() : up.getInputStream());

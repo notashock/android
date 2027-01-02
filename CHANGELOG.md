@@ -15,6 +15,13 @@ Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and An
 - Lighter: fewer sites are opened at once when memory is short, and none while the film itself is waiting for data.
 - The button for a new version no longer stays away when the app finds the update while it is still starting.
 
+## 2.36.3
+
+### 🛠 Fixed
+- **Films without sound** (Ghostflix, for one): some sites send the picture and the sound as two streams, and the app took only the picture. Now it finds the sound that belongs to it, for playing, downloading and casting.
+- Sound that a playlist forgets to mention is played too.
+- When a film still has no sound, or none that the device can decode, the app goes on to the next site.
+
 ## 2.36.2
 
 ### ✨ New

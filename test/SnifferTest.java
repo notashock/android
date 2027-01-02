@@ -120,6 +120,17 @@ public class SnifferTest {
         same.s.handedOff(same.s.best());
         check("nothing new since: still the stream handed over", same.s.lastSeen().url, "https://cdn.a/hls/s1e1.m3u8");
 
+        // picture and sound apart: the closer look's answer holds over what comes in meanwhile, until the page plays something else
+        Rig half = new Rig().play("https://site.example/film/1", "https://cdn.a/f/v.m3u8").play("https://site.example/film/1", "https://cdn.a/f/a.m3u8");
+        check("what came along", half.s.others("https://cdn.a/f/v.m3u8").get(0).url, "https://cdn.a/f/a.m3u8");
+        half.s.choose(half.s.best().with(java.util.Arrays.asList("https://cdn.a/f/a.m3u8")));
+        half.play("https://site.example/film/1", "https://cdn.a/f/master.m3u8");
+        check("with its sound", half.s.best().url + half.s.best().audio, "https://cdn.a/f/v.m3u8[https://cdn.a/f/a.m3u8]");
+        half.s.handedOff(half.s.best());
+        check("also after the hand-off", half.s.lastSeen().audio.size() + " " + half.s.others("https://cdn.a/f/v.m3u8").size(), "1 2");
+        half.play("https://site.example/film/1", "https://cdn.a/f2/v.m3u8");
+        check("another film", half.s.lastSeen().url, "https://cdn.a/f2/v.m3u8");
+
         System.out.println(fails == 0 ? "all passed" : fails + " failed");
         if (fails > 0) System.exit(1);
     }
