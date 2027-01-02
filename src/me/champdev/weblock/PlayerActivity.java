@@ -79,6 +79,7 @@ public class PlayerActivity extends Activity {
     TextView subtitle, title, time, notice;
     boolean timeLeft;    // the time shows what is left
     View spinner;
+    boolean pictured;     // this stream's first picture is on the screen: until then the ring turns
     TextView speedLine;   // under the spinner while it buffers: how fast the video comes in
     final java.util.concurrent.atomic.AtomicLong netBytes = new java.util.concurrent.atomic.AtomicLong();   // every byte the player downloaded
     long speedBytes, speedAt;
@@ -484,7 +485,7 @@ public class PlayerActivity extends Activity {
         speedLine.setTextSize(13);
         speedLine.setShadowLayer(dp(3), 0, 0, Color.BLACK);
         speedLine.setTranslationY(dp(44));   // just under the ring
-        speedLine.setVisibility(View.GONE);
+        speedLine.setText(R.string.web_step_play);
         root.addView(speedLine, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 
         notice = new TextView(this);
@@ -646,6 +647,7 @@ public class PlayerActivity extends Activity {
         overlay.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         controls = overlay;
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
+        buildPill(root);
         tip = new TextView(this);
         tip.setTextColor(Color.WHITE);
         tip.setTextSize(14);
@@ -1493,6 +1495,7 @@ public class PlayerActivity extends Activity {
         player.setTrackSelectionParameters(qualityMode(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             .setPreferredAudioLanguages(audioLanguages()).setMaxVideoSize(Integer.MAX_VALUE, maxHeight(this))).build());
         qualityRestored = false;
+        pictured = false;
         player.addAnalyticsListener(stats);
         player.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int s) {
@@ -1503,7 +1506,8 @@ public class PlayerActivity extends Activity {
                     Sites.played(in.getStringExtra("siteUrl"), History.same(named != null && !named.isEmpty() && !named.equals("null") ? named : History.titleOf(String.valueOf(in.getStringExtra("pageTitle")), String.valueOf(in.getStringExtra("site")))));
                 }
                 if (s == Player.STATE_READY && readyAt == 0) readyAt = SystemClock.elapsedRealtime();
-                spinner.setVisibility(s == Player.STATE_BUFFERING ? View.VISIBLE : View.GONE);
+                if (s == Player.STATE_READY && !hasPicture()) pictured = true;   // sound alone: nothing more to wait for
+                spinner.setVisibility(s == Player.STATE_BUFFERING || s == Player.STATE_READY && !pictured ? View.VISIBLE : View.GONE);
                 App.main.removeCallbacks(speedTick);
                 speedAt = 0;
                 speedLine.setVisibility(View.GONE);
@@ -1518,6 +1522,11 @@ public class PlayerActivity extends Activity {
                     if (n != null && !inPip) playEpisode(n[0], n[1]); else if (!inPip) finish();   // a series goes on with the next episode
                 }
                 update();
+            }
+
+            @Override public void onRenderedFirstFrame() {
+                pictured = true;
+                if (player != null && player.getPlaybackState() == Player.STATE_READY) { spinner.setVisibility(View.GONE); speedLine.setVisibility(View.GONE); update(); }
             }
 
             // Play and pause by the user (not buffering) go to Simkl; leaving the player sends the stop
@@ -1908,9 +1917,14 @@ public class PlayerActivity extends Activity {
         return !w.key().equals(getIntent().getStringExtra("rankKey")) ? w : null;
     }
 
+    private boolean hasPicture() {
+        for (Tracks.Group g : player.getCurrentTracks().getGroups()) if (g.getType() == C.TRACK_TYPE_VIDEO) return true;
+        return false;
+    }
+
     /** The film is struggling: another site gets ready behind it, so that a switch takes a second and not half a minute. */
     void findSpare() {
-        if (finder != null || hunter != null || warmSpare() != null || !Resolver.roomForTwo()) return;
+        if (finder != null || !hunters.isEmpty() || warmSpare() != null || !Resolver.roomForTwo()) return;
         android.content.Intent next = WebActivity.nextRunner(titleId());
         if (next != null) find(next, false, true);
     }
@@ -1936,6 +1950,7 @@ public class PlayerActivity extends Activity {
 
     /** The page under the player goes back to sleep once nobody needs the web engine. */
     void quiet() {
+        if (finder != null || !hunters.isEmpty()) return;   // the timers are one switch for every page
         WebActivity page = WebActivity.active;
         if (page != null && !page.resumed) page.web.pauseTimers();
     }
@@ -1954,6 +1969,18 @@ public class PlayerActivity extends Activity {
         if (isFinishing() || player == null) return;
         // a stream that never started was found on its page a moment ago: asking the page again brings the same one
         boolean canRefresh = readyAt > 0 && getIntent().getStringExtra("pageUrl") != null && getIntent().getStringExtra("siteUrl") != null;
+        // moved here for the language, and it does not last: back to where the film played, and the search goes on from there
+        if (before != null && !proven && movedFor != null && (readyAt == 0 || t != Recovery.Trouble.NETWORK) && WebActivity.online()) {
+            String code = movedFor, from = getIntent().getStringExtra("site");
+            Resolver.remember(WebActivity.open(this, from, getIntent().getStringExtra("siteUrl"), "").putExtra("imdb", titleId()), getIntent().getIntExtra("season", 0), getIntent().getIntExtra("episode", 0), code);
+            Resolver.Found f = before;
+            before = null;
+            movedFor = null;
+            moveTo(f, true);
+            say(App.t(R.string.player_lang_broke, from, f.site()), 5000);
+            App.main.postDelayed(() -> { if (!isFinishing() && hunting == null && !recovering) hunt(code, true); }, 4000);
+            return;
+        }
         boolean canSpare = warmSpare() != null || finder != null || WebActivity.hasRunner(titleId());
         Recovery.Step step = ladder.next(t, WebActivity.online(), canRefresh, canSpare, warmSpare() != null || finder != null && SystemClock.uptimeMillis() - finder.startedAt > 4000);
         Log.i(TAG, "recovery: " + t + " " + step + " at " + lastPos);
@@ -2040,7 +2067,7 @@ public class PlayerActivity extends Activity {
         subList.addAll(mine);
         item.setSubtitleConfigurations(subList);
         recovering = false;
-        qualityRestored = languageDone = false;
+        qualityRestored = languageDone = pictured = false;
         subsTried = false;   // the subtitles that were on are looked for again
         stuckMs = 0;
         if (live || at <= 0) player.setMediaItem(item.build()); else player.setMediaItem(item.build(), at);
@@ -2393,7 +2420,12 @@ public class PlayerActivity extends Activity {
 
     // ---- an audio language: on this stream, on the site's other servers, on other sites ----
 
-    Resolver hunter;             // the site being looked at for the language, behind the picture
+    final List<Resolver> hunters = new ArrayList<>();   // the sites being looked at for the language, behind the picture
+    final List<Intent> huntAgain = new ArrayList<>();   // the slow ones and those that failed: one more chance at the end
+    final List<String> huntPerson = new ArrayList<>();  // and those that asked for a person
+    Resolver.Found huntSlow;     // in the language, but on a slow line: only when no other site has it
+    boolean huntSecond;
+    String movedFor;              // the film was moved here for this language
     List<Intent> huntLine = new ArrayList<>();
     String hunting;              // the language looked for, null: nothing is
     int huntAll;
@@ -2432,11 +2464,12 @@ public class PlayerActivity extends Activity {
      */
     void wantLanguage(String code) {
         stopHunt();
+        Resolver.forget();   // asked for by hand: what a site said earlier is checked again
         App.prefs.edit().putString("audioLang", code).apply();
         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(C.TRACK_TYPE_AUDIO)
             .setPreferredAudioLanguages(audioLanguages()).build());
         String name = Home.audioLanguageName(code);
-        App.prefs.edit().remove("huntFor").apply();
+        App.prefs.edit().remove("huntNot").apply();
         if (code.isEmpty() || code.equals(ORIGINAL)) { say(name); return; }
         if (playTrack(player.getCurrentTracks(), code)) { say(App.t(R.string.player_lang_now, name), 2500); return; }
         WebActivity page = WebActivity.active;
@@ -2459,8 +2492,7 @@ public class PlayerActivity extends Activity {
             }
         }
         if (!canHunt()) { say(App.t(R.string.player_lang_only_here, name), 6000); return; }
-        App.prefs.edit().putString("huntFor", titleId() + " " + code).apply();   // the next episode of it looks again by itself
-        hunt(code);
+        hunt(code, false);
     }
 
     /** The stream's track in this language plays from now on; false when it has none. */
@@ -2475,7 +2507,14 @@ public class PlayerActivity extends Activity {
         return false;
     }
 
-    /** A stream began: the language you set, also when its tracks carry only a name; for a title you asked it for, other sites are looked at. */
+    /** The title was made in this language, as far as the catalog says: then a stream without a word of it is in it. Off the main thread. */
+    static boolean made(Catalog.Title t, String code) {
+        if (t.anime) return code.equals("ja");
+        String l = t.lang.isEmpty() ? ForYou.language(t.id, t.country) : t.lang;
+        return l.isEmpty() ? code.equals("en") : Lang.code(l).equals(code);   // most of the catalog is in English, and says nothing of it
+    }
+
+    /** A stream began: the language you set, also when its tracks carry only a name; else other sites are looked at, unless you said no for this title. */
     void startLanguage(Tracks tracks) {
         String code = setLanguage();
         boolean audio = false;
@@ -2483,72 +2522,193 @@ public class PlayerActivity extends Activity {
         if (languageDone || !audio) return;
         languageDone = true;
         if (getIntent().hasExtra("rankKey")) WebActivity.siteSpeaks(getIntent().getStringExtra("rankKey"), languages(tracks));   // sites with several go first
+        java.util.Set<String> heard = new java.util.HashSet<>();
+        for (Tracks.Group g : tracks.getGroups()) if (g.getType() == C.TRACK_TYPE_AUDIO) for (int i = 0; i < g.length; i++) {
+            String c = Lang.code(g.getTrackFormat(i).language);
+            if (c.isEmpty()) heard.addAll(Lang.named(g.getTrackFormat(i).label, false)); else heard.add(c);
+        }
+        if (getIntent().hasExtra("rankKey") && movedFor == null) WebActivity.siteHeard(getIntent().getStringExtra("rankKey"), heard);
         if (code.isEmpty() || playTrack(tracks, code) || !canHunt()) return;
         WebActivity page = WebActivity.active;
         if (page != null) for (Map<String, String[]> list : java.util.Arrays.asList(page.audios, page.servers))
             for (String[] v : list.values()) if (!v[1].isEmpty() && Lang.names(v[0], code, animePage())) return;   // the page says this is it
         String key = titleId() + " " + getIntent().getIntExtra("season", 0) + " " + getIntent().getIntExtra("episode", 0) + " " + code;
-        if ((titleId() + " " + code).equals(App.prefs.getString("huntFor", "")) && hunted.add(key)) App.main.postDelayed(() -> { if (!isFinishing() && hunting == null && !recovering) hunt(code); }, 4000);
+        if (movedFor != null || !App.prefs.getBoolean("autoSwitch", true) || (titleId() + " " + code).equals(App.prefs.getString("huntNot", "")) || !hunted.add(key)) return;
+        Catalog.Title t = WebActivity.lineTitle;
+        boolean silent = heard.isEmpty(), english = heard.size() == 1 && heard.contains("en");   // many films are marked as English by mistake; anime is dubbed a lot
+        App.io.execute(() -> {
+            if ((silent || english && !t.anime) && made(t, code)) return;
+            App.main.postDelayed(() -> { if (!isFinishing() && hunting == null && !recovering && languageDone) hunt(code, true); }, 1500);
+        });
     }
 
-    void hunt(String code) {
+    /** `auto`: looked for without being asked; on a paid line (mobile data) then only the likeliest sites. */
+    void hunt(String code, boolean auto) {
         hunted.add(titleId() + " " + getIntent().getIntExtra("season", 0) + " " + getIntent().getIntExtra("episode", 0) + " " + code);
         WebActivity page = WebActivity.active;
         boolean listed = page != null && (!page.audios.isEmpty() || !page.servers.isEmpty());   // this page's buttons were looked at
+        int season = getIntent().getIntExtra("season", 0), episode = getIntent().getIntExtra("episode", 0);
         huntLine = WebActivity.languageLine(this, titleId(), code, listed ? getIntent().getStringExtra("rankKey") : null);
+        huntLine.removeIf(i -> Resolver.lacks(i, season, episode, code));   // those that have just said no
+        android.net.ConnectivityManager net = getSystemService(android.net.ConnectivityManager.class);
+        if (auto && net.isActiveNetworkMetered() && huntLine.size() > 6) huntLine = new ArrayList<>(huntLine.subList(0, 6));
+        huntAgain.clear();
+        huntPerson.clear();
+        huntSlow = null;
+        huntSecond = false;
         huntAll = huntLine.size();
         hunting = code;
         if (finder != null && finderForLater) { finder.cancel(); finder = null; }   // one page at a time
         huntNext();
     }
 
+    private final Runnable huntMore = this::huntNext;
+
+    /** Opens the next sites, as many as there is memory for; the film comes first: while it waits for more, none is opened beside it. */
     private void huntNext() {
+        App.main.removeCallbacks(huntMore);
         if (isFinishing() || player == null || hunting == null) return;
-        String code = hunting, name = Home.audioLanguageName(code);
-        if (huntLine.isEmpty()) {
-            hunting = null;
-            quiet();
-            if (player.getPlaybackState() == Player.STATE_IDLE) { player.prepare(); player.play(); }
-            say(App.t(R.string.player_lang_none, name), 6000);
-            refreshChips();
+        boolean waits = player.getPlaybackState() == Player.STATE_BUFFERING && player.getPlayWhenReady();
+        int room = Resolver.roomForTwo() ? Resolver.roomBehind() : 1;
+        while (!waits && hunters.size() < room && !huntLine.isEmpty()) look(huntLine.remove(0));
+        if (!hunters.isEmpty() || !huntLine.isEmpty()) {
+            searchPill();
+            if (!huntLine.isEmpty()) App.main.postDelayed(huntMore, 2000);   // there may be room by then
             return;
         }
-        Intent next = huntLine.remove(0);
-        say(App.t(R.string.player_lang_looking, name, next.getStringExtra("site"), huntAll - huntLine.size(), huntAll), 6000);
-        if (!Resolver.roomForTwo() && player.getPlaybackState() != Player.STATE_IDLE) { lastPos = player.getCurrentPosition(); player.stop(); }   // little memory: the film waits
-        hunter = new Resolver(this, (android.view.ViewGroup) surface.getParent(), next, getIntent().getIntExtra("season", 0), getIntent().getIntExtra("episode", 0), false, new Resolver.Done() {
-            @Override public void found(Resolver.Found f) {
-                hunter = null;
-                hunting = null;
-                quiet();
-                if (player == null || isFinishing()) return;
-                if (before == null) {
-                    before = playing();
-                    beforeLists.clear();
-                    WebActivity page = WebActivity.active;
-                    if (page != null) for (Map<String, String[]> l : java.util.Arrays.asList(page.servers, page.qualities, page.audios)) beforeLists.add(new java.util.LinkedHashMap<>(l));
-                }
-                if (player.getPlaybackState() != Player.STATE_IDLE) lastPos = player.getCurrentPosition();
-                moveTo(f, true, false);
-                say(App.t(R.string.player_lang_from, name, f.site()), 5000);
-            }
-
-            @Override public void failed(String why) {
-                hunter = null;
-                huntNext();   // says nothing about the site: it may be fine, only not in this language
-            }
-        });
-        hunter.want = code;
-        hunter.anime = getIntent().getBooleanExtra("anime", false);
-        hunter.trusted = next.getBooleanExtra("trusted", false);
-        hunter.start();
+        if (huntSlow != null) { huntFound(huntSlow); return; }
+        if (!huntSecond && !huntAgain.isEmpty()) {
+            huntSecond = true;
+            huntLine.addAll(huntAgain);
+            huntAgain.clear();
+            huntNext();
+            return;
+        }
+        String name = Home.audioLanguageName(hunting), none = App.t(R.string.player_lang_none, name);
+        if (!huntPerson.isEmpty()) none += ". " + App.t(R.string.player_lang_person, String.join(", ", huntPerson));
+        hunting = null;
+        quiet();
+        searchPill();
+        if (player.getPlaybackState() == Player.STATE_IDLE) { player.prepare(); player.play(); }
+        say(none, huntPerson.isEmpty() ? 6000 : 9000);
         refreshChips();
     }
 
+    private void look(Intent site) {
+        if (!Resolver.roomForTwo() && player.getPlaybackState() != Player.STATE_IDLE) { lastPos = player.getCurrentPosition(); player.stop(); }   // little memory: the film waits
+        Resolver[] me = {null};
+        Resolver r = me[0] = new Resolver(this, (android.view.ViewGroup) surface.getParent(), site, getIntent().getIntExtra("season", 0), getIntent().getIntExtra("episode", 0), false, new Resolver.Done() {
+            @Override public void found(Resolver.Found f) {
+                hunters.remove(me[0]);
+                if (player == null || isFinishing() || hunting == null) { quiet(); return; }
+                if (f.test.verdict == Probe.Verdict.SLOW) { if (huntSlow == null) huntSlow = f; huntNext(); return; }
+                huntFound(f);
+            }
+
+            @Override public void failed(String why) {   // says nothing about the site: it may be fine, only not in this language
+                hunters.remove(me[0]);
+                if (why.equals(Resolver.PERSON)) huntPerson.add(String.valueOf(site.getStringExtra("site")));
+                else if (!why.startsWith("not in ") && !huntSecond) huntAgain.add(site);
+                huntNext();
+            }
+        });
+        r.want = hunting;
+        r.anime = getIntent().getBooleanExtra("anime", false);
+        r.trusted = site.getBooleanExtra("trusted", false);
+        r.news = this::searchPill;
+        hunters.add(r);
+        r.start();
+        refreshChips();
+    }
+
+    /** The film moves to the site that has it in the language. */
+    private void huntFound(Resolver.Found f) {
+        String code = hunting, name = Home.audioLanguageName(code);
+        stopHunt();
+        if (before == null) {
+            before = playing();
+            beforeLists.clear();
+            WebActivity page = WebActivity.active;
+            if (page != null) for (Map<String, String[]> l : java.util.Arrays.asList(page.servers, page.qualities, page.audios)) beforeLists.add(new java.util.LinkedHashMap<>(l));
+        }
+        if (player.getPlaybackState() != Player.STATE_IDLE) lastPos = player.getCurrentPosition();
+        movedFor = code;
+        moveTo(f, true, false);
+        say(App.t(R.string.player_lang_from, name, f.site()), 5000);
+    }
+
     void stopHunt() {
-        if (hunter != null) { hunter.cancel(); hunter = null; quiet(); }
+        App.main.removeCallbacks(huntMore);
+        List<Resolver> all = new ArrayList<>(hunters);
+        hunters.clear();
+        for (Resolver r : all) r.cancel();
+        if (!all.isEmpty()) quiet();
         hunting = null;
+        huntSlow = null;
         huntLine.clear();
+        searchPill();
+    }
+
+    // ---- the pill at the top while other sites are asked for your language: which ones, and how far each is ----
+
+    LinearLayout pill;
+    TextView pillHead, pillSites;
+
+    void buildPill(FrameLayout root) {
+        pill = new LinearLayout(this);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setPadding(dp(14), dp(6), dp(4), dp(6));
+        pill.setBackground(Home.rounded(0xE61C1717, dp(26)));
+        pill.addView(new Home.Spinner(this), new LinearLayout.LayoutParams(dp(20), dp(20)));
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPadding(dp(12), 0, dp(6), 0);
+        for (boolean head : new boolean[]{true, false}) {
+            TextView t = new TextView(this);
+            t.setTextColor(head ? Color.WHITE : 0xFFDDD8D8);
+            t.setTextSize(head ? 14 : 12);
+            t.setSingleLine(true);
+            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            if (head) { t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD); pillHead = t; } else pillSites = t;
+            words.addView(t);
+        }
+        pill.addView(words, new LinearLayout.LayoutParams(-2, -2, 1));
+        ImageView stop = new ImageView(this);
+        stop.setImageResource(R.drawable.ic_p_close);
+        stop.setColorFilter(Color.WHITE);
+        stop.setPadding(dp(12), dp(12), dp(12), dp(12));
+        stop.setContentDescription(App.t(R.string.player_lang_stop_short));
+        stop.setOnClickListener(v -> noMoreHunt());
+        if (!App.tv) pill.addView(stop, new LinearLayout.LayoutParams(dp(44), dp(44)));   // with a remote: the row in the audio list
+        pill.setVisibility(View.GONE);
+        FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        at.topMargin = dp(64);
+        at.leftMargin = at.rightMargin = dp(16);
+        root.addView(pill, at);
+    }
+
+    void searchPill() {
+        if (pill == null) return;
+        if (hunting == null || inPip) { pill.setVisibility(View.GONE); return; }
+        List<String> sites = new ArrayList<>();
+        String name = Home.audioLanguageName(hunting);
+        for (Resolver r : hunters) {
+            int words = r.stage.equals("waiting") ? R.string.player_find_waiting : r.stage.equals("testing") ? R.string.player_find_testing : r.stage.equals("check") ? R.string.player_find_check : R.string.player_find_opening;
+            sites.add(r.from.getStringExtra("site") + ": " + (r.stage.equals("asking") ? App.t(R.string.player_find_asking, name) : App.t(words)));
+        }
+        int begun = Math.max(0, huntAll - huntLine.size() - huntAgain.size() * (huntSecond ? 1 : 0));
+        pillHead.setText(App.t(R.string.player_find_head, name, Math.min(begun, huntAll), huntAll));
+        pillSites.setText(String.join("   \u00B7   ", sites));
+        pillSites.setVisibility(sites.isEmpty() ? View.GONE : View.VISIBLE);
+        pill.setVisibility(View.VISIBLE);
+    }
+
+    /** You said no: the title stays as it is, also its next episodes. */
+    void noMoreHunt() {
+        App.prefs.edit().putString("huntNot", titleId() + " " + setLanguage()).apply();
+        stopHunt();
+        if (player != null && player.getPlaybackState() == Player.STATE_IDLE) { player.prepare(); player.play(); }
+        refreshChips();
     }
 
     /** What plays now, to come back to. */
@@ -2570,18 +2730,14 @@ public class PlayerActivity extends Activity {
     void languageRows(List<String> labels, List<Runnable> acts) {
         if (hunting != null) {
             labels.add(App.t(R.string.player_lang_stop, Home.audioLanguageName(hunting)));
-            acts.add(() -> {
-                stopHunt();
-                App.prefs.edit().remove("huntFor").apply();
-                if (player.getPlaybackState() == Player.STATE_IDLE) { player.prepare(); player.play(); }
-            });
+            acts.add(this::noMoreHunt);
         }
         if (before != null) {
             labels.add(App.t(R.string.player_lang_back, before.site()));
             acts.add(() -> {
                 Resolver.Found f = before;
-                stopHunt();
-                App.prefs.edit().remove("huntFor").apply();
+                noMoreHunt();
+                movedFor = null;
                 lastPos = player.getCurrentPosition();
                 before = null;
                 moveTo(f, true, false);
@@ -3691,7 +3847,7 @@ public class PlayerActivity extends Activity {
             long b = netBytes.get(), t = SystemClock.elapsedRealtime();
             if (speedAt > 0 && t > speedAt) {
                 double perSec = (b - speedBytes) * 1000.0 / (t - speedAt);
-                speedLine.setText(perSec >= 1e6 ? String.format(Locale.ROOT, "%.1f MB/s", perSec / 1e6) : String.format(Locale.ROOT, "%d KB/s", Math.round(perSec / 1e3)));
+                speedLine.setText((pictured ? "" : App.t(R.string.web_step_play) + "  ") + (perSec >= 1e6 ? String.format(Locale.ROOT, "%.1f MB/s", perSec / 1e6) : String.format(Locale.ROOT, "%d KB/s", Math.round(perSec / 1e3))));
                 speedLine.setVisibility(View.VISIBLE);
             }
             speedBytes = b;
@@ -3781,6 +3937,7 @@ public class PlayerActivity extends Activity {
     @Override public void onPictureInPictureModeChanged(boolean in, android.content.res.Configuration c) {
         super.onPictureInPictureModeChanged(in, c);
         inPip = in;
+        searchPill();
         if (debug != null) debug.setVisibility(debugOn && !in ? View.VISIBLE : View.GONE);
         if (in) {
             closePanel();

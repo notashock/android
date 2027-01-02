@@ -2,6 +2,31 @@
 
 Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes. The Windows app's releases (`desktop-vX.Y.Z` tags) take theirs from a section named `## Windows X.Y.Z`.
 
+## Windows 0.5.2
+
+### ✨ New
+- **Your audio language, from the start**: with an audio language set, several sites are searched for it at once. A film found in another language waits a few seconds for yours (Play it now skips that), then it starts as it is and the search goes on behind it.
+- **Nothing is missed**: the app now also finds languages behind an icon or a settings menu, in lists that open in two steps, in buttons drawn as plain boxes, in labels such as "HIN" or "Hindi (Eng Sub)", on a page of their own, and the ones only the video itself names.
+- **Skipped sites are checked too**: those you skipped, those that were slow or failed (they get a second try), and those that first check if you are a person, which often passes by itself. The app remembers which sites have your language and asks those first.
+- **It has to stream**: a site only counts when the sound in your language really comes. Should the new stream break off soon after, the film goes back to where it played and the search goes on.
+- **See what happens**: a pill at the top says which sites are being asked and how far each one is, and can stop the search.
+- **A circle turns until the picture is there**, not only until the player opens.
+- Gujarati, Punjabi and Urdu are in the list of audio languages.
+- Lighter: fewer sites are opened at once when memory is short, and none while the film itself is waiting for data.
+- The button for a new version no longer stays away when the app finds the update while it is still starting.
+
+## 2.36.2
+
+### ✨ New
+- **Your audio language, from the start**: with an audio language set, every film and episode that starts without it is looked for on other sites behind the picture, and it moves over at the same second. On mobile data only the six likeliest sites are asked.
+- **Nothing is missed**: the app now also finds languages behind an icon or a settings menu, in lists that open in two steps, in buttons drawn as plain boxes, in labels such as "HIN" or "Hindi (Eng Sub)", on a page of their own, and the ones only the video itself names.
+- **Skipped sites are checked too**: those you skipped, those that were slow or failed (they get a second try), and those that first check if you are a person, which often passes by itself. The app remembers which sites have your language and asks those first.
+- **It has to stream**: a site only counts when the sound in your language really comes. Should the new stream break off soon after, the film goes back to where it played and the search goes on.
+- **See what happens**: a pill at the top says which sites are being asked and how far each one is, and can stop the search.
+- **A circle turns until the picture is there**, not only until the player opens.
+- Gujarati, Punjabi and Urdu are in the list of audio languages.
+- Lighter: fewer sites are opened at once when memory is short, and none while the film itself is waiting for data.
+
 ## Windows 0.5.1
 
 ### ✨ New

@@ -130,7 +130,7 @@ final class ForYou {
     }
 
     /** The language a title was made in: its country's, or the one of them whose list it is on; "" when that does not say. */
-    private static String language(String id, String countries) {
+    static String language(String id, String countries) {
         String name = countries.split(",")[0].trim();
         if (name.isEmpty()) return "";
         for (String iso : Locale.getISOCountries()) {

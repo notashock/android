@@ -61,6 +61,8 @@ pub struct AppState {
     /// The other sites for the title being opened, and the pages being looked at out of sight.
     pub race: Mutex<crate::race::Race>,
     pub finder: Mutex<Vec<crate::finder::Page>>,
+    /// Sites that were asked for a film in a language and have it without: not asked again for a while.
+    pub asked: Mutex<Vec<crate::finder::Asked>>,
 }
 
 impl AppState {
@@ -82,6 +84,7 @@ impl AppState {
             attempt: Mutex::new(Default::default()),
             race: Mutex::new(Default::default()),
             finder: Mutex::new(Vec::new()),
+            asked: Mutex::new(Vec::new()),
         }
     }
 

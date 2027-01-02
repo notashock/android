@@ -49,6 +49,15 @@ public class SiteRankTest {
         r.speaks("dual", 1);
         check("one film does not undo it", SiteRank.fromText(r.toText()).multi("dual", false), true);
         check("the list counts while nothing is known", r.multi("new", true) && !r.multi("original", true) && r.score("new", true, T0) > r.score("new", T0), true);
+        SiteRank l = new SiteRank();
+        for (String s : new String[]{"hindi", "multi", "english"}) for (int i = 0; i < 4; i++) l.record(s, SiteRank.Outcome.WORKED, 4000, T0 + i);
+        l.speaks("multi", 3); l.heard("hindi", java.util.Arrays.asList("hi")); l.lacks("english", "hi");
+        l = SiteRank.fromText(l.toText());
+        check("no language set: several first", l.rank(java.util.Arrays.asList("english", "multi", "hindi"), T0).get(0), "multi");
+        l.language = "hi";
+        check("the language you chose goes first", l.rank(java.util.Arrays.asList("english", "multi", "hindi"), T0).toString(), "[hindi, multi, english]");
+        l.heard("hindi", java.util.Arrays.asList("en"));
+        check("one film without it does not undo it", Math.round(l.has("hindi") * 10) + "", "7");
         check("stats from before are kept", SiteRank.fromText("s\t2.0\t0.0\t4000.0\t0\t5\t0\n").sites.get("s").multi, -1.0);
 
         r = new SiteRank();

@@ -832,7 +832,7 @@ public class TitleActivity extends Home {
         WebActivity.lineTitle = t;
         WebActivity.lineEpisode = new int[]{season, episode};
         List<Sites.Site> ranked = options();
-        WebActivity.lineSites = new ArrayList<>(ranked.subList(0, Math.min(ranked.size(), 12)));
+        WebActivity.lineSites = new ArrayList<>(ranked.subList(0, Math.min(ranked.size(), WebActivity.LANGUAGE_SITES)));
     }
 
     void watch(Catalog.Episode e) {

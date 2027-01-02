@@ -14,7 +14,8 @@ import java.util.Map;
  * reliability = (ok + 1) / (ok + fail + 2)        Laplace-smoothed success rate: a new site starts at 0.5
  * speed       = 0.6 + 0.4 × e^(−avgMs / 15000)    a site that plays in 3 s beats one that takes 30 s
  * penalty     = 0.6 ^ failsInARow × (0.5 if it failed in the last 30 min)
- * languages   = 1 + 0.6 × how often its films had more than one audio language
+ * languages   = 1 + 0.6 × how often its films had more than one audio language; with a language set and known for the site:
+ *               0.6 + 1.2 × how often they had that one
  * exploration = 0.15 × √(ln(N + 1) / (n + 1))      UCB1: sites with few tries still get tried now and then
  * </pre>
  *
@@ -33,12 +34,13 @@ final class SiteRank {
     static final class Stats {
         double ok, fail, avgMs;
         double multi = -1;     // how often its films could be heard in several languages, 0..1; -1 before the first film
+        Map<String, Double> langs = new HashMap<>();   // how often they had a language, by its two letters: those that were seen or asked for
         int failsInARow;
         long last, lastFail;   // unix seconds, 0 = never
 
         Stats copy() {
             Stats c = new Stats();
-            c.ok = ok; c.fail = fail; c.avgMs = avgMs; c.multi = multi; c.failsInARow = failsInARow; c.last = last; c.lastFail = lastFail;
+            c.ok = ok; c.fail = fail; c.avgMs = avgMs; c.multi = multi; c.langs = langs; c.failsInARow = failsInARow; c.last = last; c.lastFail = lastFail;
             return c;
         }
 
@@ -54,6 +56,7 @@ final class SiteRank {
     }
 
     final Map<String, Stats> sites = new HashMap<>();
+    String language = "";   // the one you listen in, "" for the original
 
     void record(String site, Outcome o, long ms, long now) {
         if (site == null || site.isEmpty()) return;
@@ -83,13 +86,30 @@ final class SiteRank {
         s.multi = s.multi < 0 ? now : 0.7 * s.multi + 0.3 * now;   // one film in its original language only does not undo what the others showed
     }
 
+    /** A film of the site was heard in these languages, and so not in the others known of it. */
+    void heard(String site, java.util.Collection<String> languages) {
+        if (site == null || site.isEmpty() || languages.isEmpty()) return;
+        Map<String, Double> known = sites.computeIfAbsent(site, k -> new Stats()).langs;
+        for (Map.Entry<String, Double> e : known.entrySet()) e.setValue(0.7 * e.getValue() + (languages.contains(e.getKey()) ? 0.3 : 0));
+        for (String l : languages) known.putIfAbsent(l, 1.0);
+    }
+
+    /** The site was asked for this language, and had the film without it. */
+    void lacks(String site, String language) {
+        if (site == null || site.isEmpty()) return;
+        sites.computeIfAbsent(site, k -> new Stats()).langs.merge(language, 0.0, (old, none) -> 0.7 * old);
+    }
+
+    /** How often its films have the language you set, 0..1; -1 when not known. */
+    double has(String site) { Stats s = sites.get(site); return s == null ? -1 : s.langs.getOrDefault(language, -1.0); }
+
     /** Whether its films mostly come with several audio languages; `listed` (what its list says of it) while that is not known. */
     boolean multi(String site, boolean listed) { Stats s = sites.get(site); return s == null || s.multi < 0 ? listed : s.multi >= 0.5; }
 
     /** The score, with what the site's list says of its languages while none of its films was seen. */
     double score(String site, boolean listed, long now) {
         Stats s = sites.get(site);
-        return score(site, now) * (listed && (s == null || s.multi < 0) ? 1.4 : 1);
+        return score(site, now) * (listed && (s == null || s.multi < 0) && has(site) < 0 ? 1.4 : 1);
     }
 
     double score(String site, long now) {
@@ -103,7 +123,8 @@ final class SiteRank {
         double speed = s.ok > 0 ? 0.6 + 0.4 * Math.exp(-s.avgMs / 15000) : 0.8;
         double penalty = Math.pow(0.6, Math.min(s.failsInARow, 6));
         if (s.lastFail > 0 && now - s.lastFail < COOLDOWN_SECS) penalty *= 0.5;
-        return reliability * speed * penalty * (1 + MULTI * Math.max(0, s.multi)) + explore(total, s.tries());
+        double has = has(site);
+        return reliability * speed * penalty * (has < 0 ? 1 + MULTI * Math.max(0, s.multi) : 0.6 + 1.2 * has) + explore(total, s.tries());
     }
 
     /** How long this site usually takes to a stream, 0 when not known. */
@@ -140,7 +161,9 @@ final class SiteRank {
         for (Map.Entry<String, Stats> e : sites.entrySet()) {
             Stats s = e.getValue();
             b.append(e.getKey().replace('\t', ' ').replace('\n', ' ')).append('\t').append(s.ok).append('\t').append(s.fail).append('\t')
-                .append(s.avgMs).append('\t').append(s.failsInARow).append('\t').append(s.last).append('\t').append(s.lastFail).append('\t').append(s.multi).append('\n');
+                .append(s.avgMs).append('\t').append(s.failsInARow).append('\t').append(s.last).append('\t').append(s.lastFail).append('\t').append(s.multi).append('\t');
+            for (Map.Entry<String, Double> l : s.langs.entrySet()) b.append(l.getKey()).append(':').append(l.getValue()).append(' ');
+            b.append('\n');
         }
         return b.toString();
     }
@@ -156,6 +179,7 @@ final class SiteRank {
                 s.ok = Double.parseDouble(p[1]); s.fail = Double.parseDouble(p[2]); s.avgMs = Double.parseDouble(p[3]);
                 s.failsInARow = Integer.parseInt(p[4]); s.last = Long.parseLong(p[5]); s.lastFail = Long.parseLong(p[6]);
                 if (p.length > 7) s.multi = Double.parseDouble(p[7]);
+                if (p.length > 8) for (String l : p[8].trim().split(" ")) if (l.indexOf(':') > 0) s.langs.put(l.substring(0, l.indexOf(':')), Double.parseDouble(l.substring(l.indexOf(':') + 1)));
                 r.sites.put(p[0], s);
             } catch (NumberFormatException ignored) { }
         }

@@ -21,7 +21,15 @@ const TEST = t => ['-f', 'lavfi', '-t', '60', '-i', t], HLS = ['-hls_time', '4',
 execFileSync(ffmpeg, ['-v', 'error', ...TEST('testsrc2=s=640x360:r=10'), ...TEST('sine=440'), '-map', '0', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '20', ...HLS, path.join(dir, 'picture.m3u8'), '-map', '1', '-c:a', 'aac', ...HLS, path.join(dir, 'sound.m3u8')]);
 // the playlist that names both, under an address that does not look like one
 fs.writeFileSync(path.join(dir, 'names'), '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Hindi",LANGUAGE="hi",DEFAULT=YES,URI="sound.m3u8"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="English",LANGUAGE="en",URI="sound.m3u8?en"\n#EXT-X-STREAM-INF:BANDWIDTH=300000,AUDIO="a"\npicture.m3u8\n');
+// one film in English and one in Hindi, by what their playlists say; the Hindi one is named on the last site, but does not come
+const TWO = l => `#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="x",LANGUAGE="${l}",DEFAULT=YES,URI="${l === 'ta' ? 'gone' : 'sound'}.m3u8?${l}"\n#EXT-X-STREAM-INF:BANDWIDTH=300000,AUDIO="a"\npicture.m3u8\n`;
+for (const l of ['en', 'hi', 'ta']) fs.writeFileSync(path.join(dir, l + '.m3u8'), TWO(l));
 const PAGES = {
+  english: `<h1>SITE PAGE</h1><script>fetch('/en.m3u8')</script>`,
+  broken: `<h1>SITE PAGE</h1><script>fetch('/ta.m3u8')</script>`,
+  // the language is two steps away: an icon, then a row of its menu
+  hidden: `<h1>SITE PAGE</h1><div class="player-controls"><button class="audio-menu" style="width:40px;height:40px"></button><div id=m></div></div><script>fetch('/en.m3u8');
+    document.querySelector('button').onclick = () => { m.innerHTML = '<div style="cursor:pointer">English</div><div id=h style="cursor:pointer">Hindi</div>'; h.onclick = () => { fetch('/say?pressed'); fetch('/hi.m3u8'); }; }</script>`,
   silent: `<h1>SITE PAGE</h1><script>fetch('/picture.m3u8?silent')</script>`,
   apart: `<h1>SITE PAGE</h1><script>fetch('/picture.m3u8'); setTimeout(() => fetch('/sound.m3u8'), 1500)</script>`,
   named: `<h1>SITE PAGE</h1><script>fetch('/picture.m3u8'); setTimeout(() => fetch('/names'), 1500)</script>`,
@@ -94,7 +102,7 @@ const picture = name => execFileSync('powershell', ps(`Add-Type -AssemblyName Sy
     }
     const ui = await until(async () => browser.contexts().flatMap(c => c.pages()).find(p => /tauri/.test(p.url())), 20000);
     await ui.waitForSelector('.nav', { timeout: 20000 });
-    const open = l => ui.evaluate(x => window.__TAURI__.core.invoke('open_title', { line: x }), l.map(site));
+    const open = (l, want = null) => ui.evaluate(x => window.__TAURI__.core.invoke('open_title', x), { line: l.map(site), want });
     const text = s => ui.$eval(s, e => e.textContent).catch(() => '');
 
     // slow sites: the screen, Next site, Cancel
@@ -127,6 +135,21 @@ const picture = name => execFileSync('powershell', ps(`Add-Type -AssemblyName Sy
       const log = await until(async () => { const t = fs.readFileSync(mpvLog, 'utf8'); return /Audio +--aid=1/.test(t) && /restart complete/.test(t) && t; }, 40000);
       ok(log && log.includes(opens), name, log ? log.split('\n').filter(l => /--aid=|restart complete/.test(l)).slice(0, 3).join(' ') + ' ' + (log.split('\n').find(l => /audio (device|output)|no sound|\[ao/i.test(l)) || '') : fs.existsSync(mpvLog) ? fs.readFileSync(mpvLog, 'utf8').split('\n').filter(l => /error|Opening|--vid|Exiting/i.test(l)).slice(-15).join('\n') : 'no player');
     }
+    // an audio language is set: the first site has the film in English only, the second has Hindi behind a menu
+    const playing = async opens => await until(async () => { const t = fs.readFileSync(mpvLog, 'utf8'); return /restart complete/.test(t) && t.includes(opens); }, 45000);
+    const want = (code, name) => ({ code, name, anime: false, native: false });
+    await ui.evaluate(() => window.__TAURI__.core.invoke('player_stop')); await wait(1500); fs.rmSync(mpvLog, { force: true });
+    let t0 = Date.now(); await open(['english', 'hidden'], want('hi', 'Hindi'));
+    const pill = await until(async () => { const t = await text('#loading .pill'); return /Hindi/.test(t) && t; }, 15000); ok(pill, 'the pill says what happens for the language', pill || ''); picture('language');
+    ok(await playing('8791/hi.m3u8') && said.includes('pressed'), 'the film starts in the language, found behind a menu', ((Date.now() - t0) / 1000).toFixed(1) + ' s');
+    // named, but its sound does not come: the film starts as it is, and soon
+    await ui.evaluate(() => window.__TAURI__.core.invoke('player_stop')); await wait(1500); fs.rmSync(mpvLog, { force: true });
+    t0 = Date.now(); await open(['broken', 'english2'], want('ta', 'Tamil'));
+    ok(await playing('.m3u8'), 'without the language the film starts all the same', ((Date.now() - t0) / 1000).toFixed(1) + ' s');
+    // while it plays, the other sites are asked, several at once, and the film moves
+    await ui.evaluate(x => window.__TAURI__.core.invoke('player_language', x), { want: want('hi', 'Hindi'), line: ['english3', 'slow6', 'hidden2'].map(site) });
+    await wait(1500); picture('searching');
+    ok(await playing('8791/hi.m3u8'), 'the playing film moves to the site with the language'); await wait(2500); picture('moved');
     const learned = await ui.evaluate(() => window.__TAURI__.core.invoke('site_scores', { sites: ['apart', 'named'] }));
     ok(learned.named?.multi === true && learned.apart?.multi === false, 'the app learns which site has several languages', JSON.stringify(learned));
     // the subtitle list, with what the app found online

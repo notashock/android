@@ -29,6 +29,27 @@ cat > "$WWW/page.html" <<'H'
 <!DOCTYPE html><title>Test film</title><h1>Test page</h1>
 <script>setTimeout(() => AnantPlay.stream(location.origin + '/dash/video.mpd', true, location.href, ''), 3000)</script>
 H
+# A film with the sound as a stream of its own, in English on one site and in Hindi on another, there behind a menu drawn from plain boxes
+mkdir -p "$WWW/language"
+ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25 -t 60 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 50 -f hls -hls_time 4 -hls_playlist_type vod "$WWW/language/picture.m3u8"
+ffmpeg -loglevel error -f lavfi -i sine=frequency=440 -t 60 -c:a aac -f hls -hls_time 4 -hls_playlist_type vod "$WWW/language/en-sound.m3u8"
+ffmpeg -loglevel error -f lavfi -i sine=frequency=660 -t 60 -c:a aac -f hls -hls_time 4 -hls_playlist_type vod "$WWW/language/hi-sound.m3u8"
+for l in en hi; do cat > "$WWW/language/$l.m3u8" <<H
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="x",LANGUAGE="$l",DEFAULT=YES,AUTOSELECT=YES,URI="$l-sound.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=900000,AUDIO="a"
+picture.m3u8?$l
+H
+done
+echo '<!DOCTYPE html><title>Test film</title><h1>English only</h1><script>setTimeout(() => fetch("en.m3u8?page"), 1000)</script>' > "$WWW/language/english.html"
+cat > "$WWW/language/menu.html" <<'H'
+<!DOCTYPE html><title>Test film</title><h1>Hindi too</h1>
+<div class="player-controls"><button class="audio-menu" style="width:40px;height:40px"></button><div id=m></div></div>
+<script>
+setTimeout(() => fetch('en.m3u8?page'), 1000);
+document.querySelector('button').onclick = () => { m.innerHTML = '<div style="cursor:pointer">English</div><div id=h style="cursor:pointer">Hindi</div>'; h.onclick = () => fetch('hi.m3u8'); };
+</script>
+H
 python3 -m http.server 8099 --directory "$WWW" > "$OUT/server.log" 2>&1 &
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$WWW"' EXIT
 
@@ -67,6 +88,17 @@ adb shell input keyevent BACK
 adb shell am start -n $APP/.WebActivity --es site Test --es siteUrl http://10.0.2.2:8099/ --es url http://10.0.2.2:8099/page.html > /dev/null
 sleep 2; shot 3-page
 plays "a page hands its DASH video over" "chunk-stream0-00006" 4-dash
+
+# Hindi is set and the film plays in English: two other sites are asked for it behind the film, and it moves to the one that has it
+adb shell input keyevent BACK
+adb reverse tcp:8099 tcp:8099 > /dev/null
+adb shell am start -n $APP/.HuntTest > /dev/null
+for _ in $(seq 40); do grep -q "language/menu.html" "$OUT/server.log" && break; sleep 1; done
+sleep 1; shot 7-searching
+plays "a film moves to the site with the language that is set" "hi-sound[3-9].ts" 8-language
+adb logcat -d -s resolver:I | tail -12
+# not the language of the tests that follow
+adb shell am force-stop $APP; adb shell am start -n $APP/.Home > /dev/null; sleep 3
 
 # Random taps through the screens, with the player closed
 adb shell input keyevent BACK

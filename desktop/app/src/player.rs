@@ -11,6 +11,7 @@
 //! address, a fresh one from the page, another site) and loads the result into the same window at the same second.
 
 use crate::finder::{self, Entry, Found};
+use std::collections::VecDeque;
 use crate::state::{AppState, SiteContext};
 use crate::store::{now, Store};
 use crate::{browser, race, ranking};
@@ -74,6 +75,8 @@ pub struct PlayRequest {
     /// The site's key in the ranking ("" = not a catalog title on a site), and how long it took to bring this stream.
     pub key: String,
     pub found_ms: u64,
+    /// The audio language it was looked for in and counts as in, also when its tracks do not say so.
+    pub spoken: String,
 }
 
 impl PlayRequest {
@@ -127,6 +130,12 @@ struct Hunt {
     /// The language looked for right now.
     code: String,
     task: Option<tauri::async_runtime::JoinHandle<()>>,
+    /// What the pill over the film says: the language's name, how many sites were begun and how many there are, and the
+    /// sites being looked at, each with how far it is.
+    name: String,
+    began: usize,
+    all: usize,
+    open: Vec<(String, String, race::Stage)>,
     /// Looked for once already: not again by itself.
     done: bool,
     /// What played before the film moved for its language.
@@ -136,6 +145,7 @@ struct Hunt {
 impl Hunt {
     fn stop(&mut self) {
         self.code.clear();
+        self.open.clear();
         if let Some(t) = self.task.take() {
             t.abort();
         }
@@ -464,10 +474,11 @@ async fn ipc_loop(app: AppHandle, pid: u32, pipe: String, mut rx: mpsc::Unbounde
                 match ev["event"].as_str() {
                     Some("property-change") => {
                         if ev["name"] == "track-list" {
-                            if let Some(n) = languages(&ev["data"]) {
+                            if let Some(all) = languages(&ev["data"]) {
                                 let key = session(&state, pid, |p| if std::mem::replace(&mut p.counted, true) { String::new() } else { p.req.key.clone() }).unwrap_or_default();
                                 if !key.is_empty() {
-                                    ranking::speaks(&app, &key, n);
+                                    ranking::speaks(&app, &key, all.len().max(1));
+                                    ranking::heard(&app, &key, &all);
                                 }
                             }
                             continue;
@@ -524,8 +535,8 @@ async fn ipc_loop(app: AppHandle, pid: u32, pipe: String, mut rx: mpsc::Unbounde
     }
 }
 
-/// In how many languages the film can be heard, from mpv's list of tracks; None while it has none.
-fn languages(list: &Value) -> Option<usize> {
+/// The languages the film can be heard in, as far as mpv's list of tracks says; None while it has no sound.
+fn languages(list: &Value) -> Option<Vec<String>> {
     let sound: Vec<&Value> = list.as_array()?.iter().filter(|t| t["type"] == "audio").collect();
     if sound.is_empty() {
         return None;
@@ -533,7 +544,7 @@ fn languages(list: &Value) -> Option<usize> {
     let mut all: Vec<String> = sound.iter().filter_map(|t| anant_core::lang::of_track(t["lang"].as_str().unwrap_or(""), t["title"].as_str().unwrap_or(""))).collect();
     all.sort();
     all.dedup();
-    Some(all.len().max(1))
+    Some(all)
 }
 
 /// Tells the player's bar (player/anantplayer.lua) what plays and which of the app's buttons fit it.
@@ -604,7 +615,47 @@ fn player_action(app: &AppHandle, action: &str) {
 // ---- another audio language ----
 
 /// The bar's audio list: the language set, the one looked for right now, and the site the film came from before.
+/// The pill over the film: which sites are asked for the language right now, and how far each one is.
+fn tell_hunt(state: &AppState, pid: u32) {
+    let Some(news) = session(state, pid, |p| {
+        let h = &p.hunt;
+        if h.code.is_empty() {
+            return String::new();
+        }
+        let sites: Vec<_> = h.open.iter().map(|(_, site, stage)| json!([site, stage_words(*stage, &h.name)])).collect();
+        json!({"name": h.name, "at": h.began, "of": h.all, "sites": sites}).to_string()
+    }) else {
+        return;
+    };
+    command(state, json!(["script-message", "ap-search", news]));
+}
+
+fn stage_words(stage: race::Stage, language: &str) -> String {
+    match stage {
+        race::Stage::Opening => "opening".into(),
+        race::Stage::Waiting => "looking for the video".into(),
+        race::Stage::Testing => "checking the video".into(),
+        race::Stage::Language => format!("asking for {language}"),
+        race::Stage::Check => "human check".into(),
+        race::Stage::Trouble => "cannot play it".into(),
+    }
+}
+
+/// How far a site is that is looked at for the language (`finder.rs`).
+pub fn hunt_stage(app: &AppHandle, key: &str, now: race::Stage) {
+    let state = app.state::<AppState>();
+    let pid = state.player.lock().as_mut().and_then(|p| {
+        let o = p.hunt.open.iter_mut().find(|o| o.0 == key && o.2 != now)?;
+        o.2 = now;
+        Some(p.pid)
+    });
+    if let Some(pid) = pid {
+        tell_hunt(&state, pid);
+    }
+}
+
 fn tell_language(state: &AppState, pid: u32) {
+    tell_hunt(state, pid);
     let Some((code, before)) = session(state, pid, |p| (p.hunt.code.clone(), p.hunt.before.as_ref().map(|r| r.site.clone()).unwrap_or_default())) else { return };
     command(state, json!(["script-message", "ap-language", state.store.str("audioLang"), code, before]));
 }
@@ -618,26 +669,28 @@ fn language_action(app: &AppHandle, pid: u32, what: &str, code: &str) {
     match what {
         "here" | "want" => {
             session(&state, pid, |p| p.hunt.stop());
+            // asked for by hand: what a site said earlier is checked again
+            state.asked.lock().clear();
             state.store.set("audioLang", json!(code));
-            state.store.set("huntFor", json!(if what == "want" { title.as_str() } else { "" }));
-            let _ = app.emit("player-language", json!({"code": code, "hunt": what == "want", "req": req}));
+            state.store.set("huntNot", json!(""));
+            let _ = app.emit("player-language", json!({"code": code, "hunt": what == "want", "auto": false, "req": req}));
             if what == "want" && req.id.is_empty() {
                 say(&state, "This server has no other audio. Open the title from Home to look on other sites too", 6000);
             }
         }
-        // the next episode of a title you asked another language for
+        // every film is looked for in the language set, unless you said no for this one
         "missing" => {
             let first = session(&state, pid, |p| !std::mem::replace(&mut p.hunt.done, true)).unwrap_or(false);
-            if first && !req.id.is_empty() && state.store.str("huntFor") == title {
-                let _ = app.emit("player-language", json!({"code": code, "hunt": true, "req": req}));
+            if first && !req.id.is_empty() && req.spoken != code && state.store.bool("autoSwitch", true) && state.store.str("huntNot") != title {
+                let _ = app.emit("player-language", json!({"code": code, "hunt": true, "auto": true, "req": req}));
             }
         }
         "stop" => {
             session(&state, pid, |p| p.hunt.stop());
-            state.store.set("huntFor", json!(""));
+            state.store.set("huntNot", json!(format!("{} {}", req.id, state.store.str("audioLang"))));
         }
         "back" => {
-            state.store.set("huntFor", json!(""));
+            state.store.set("huntNot", json!(format!("{} {}", req.id, state.store.str("audioLang"))));
             let before = session(&state, pid, |p| {
                 p.hunt.stop();
                 p.hunt.before.take()
@@ -652,59 +705,115 @@ fn language_action(app: &AppHandle, pid: u32, what: &str, code: &str) {
     tell_language(&state, pid);
 }
 
-/// The title on one more site, for its language.
-#[derive(Clone, Debug, Deserialize)]
-pub struct LanguageEntry {
-    #[serde(flatten)]
-    pub entry: Entry,
-    /// The site is listed under that language.
-    #[serde(default)]
-    pub trusted: bool,
-}
-
 /// Looks through `line` for the title in this audio language, out of sight, while the film plays on; it moves over at the
 /// same second when one has it, and says so when none has.
 #[tauri::command]
-pub fn player_language(app: AppHandle, code: String, name: String, anime: bool, line: Vec<LanguageEntry>) {
+pub fn player_language(app: AppHandle, want: finder::Want, line: Vec<Entry>) {
     let state = app.state::<AppState>();
     let Some(pid) = state.player.lock().as_ref().filter(|p| !p.recovering).map(|p| p.pid) else { return };
-    race::stop(&app); // one page at a time
-    let (handle, wanted) = (app.clone(), code.clone());
+    race::stop(&app); // its pages would only be in the way
+    let handle = app.clone();
     session(&state, pid, |p| {
         p.hunt.stop();
         p.hunt.done = true;
-        p.hunt.code = code;
-        p.hunt.task = Some(tauri::async_runtime::spawn(async move { hunt(handle, pid, wanted, name, anime, line).await }));
+        p.hunt.code = want.code.clone();
+        p.hunt.task = Some(tauri::async_runtime::spawn(async move { hunt(handle, pid, want, line).await }));
     });
     tell_language(&state, pid);
 }
 
-async fn hunt(app: AppHandle, pid: u32, code: String, name: String, anime: bool, line: Vec<LanguageEntry>) {
+async fn hunt(app: AppHandle, pid: u32, want: finder::Want, line: Vec<Entry>) {
     let state = app.state::<AppState>();
+    let name = want.name.clone();
+    // those that have just said no are not asked again
+    let mut line: VecDeque<Entry> = line.into_iter().filter(|e| !finder::lacks(&state, &e.ctx, &want.code)).collect();
     let all = line.len();
-    for (i, e) in line.into_iter().enumerate() {
-        say(&state, &format!("Looking for {name} audio on {} ({} of {all})", e.entry.ctx.site, i + 1), 6000);
-        // a site without it is not a bad site: this says nothing for its ranking
-        let Ok(f) = finder::search(&app, &e.entry, Some(finder::Want { code: code.clone(), anime, trusted: e.trusted })).await else { continue };
-        let Some(old) = session(&state, pid, |p| {
-            p.hunt.code.clear();
-            p.hunt.task = None; // this very task: it must not be stopped half-way through the move
-            p.req.clone()
-        }) else {
-            return;
+    session(&state, pid, |p| (p.hunt.name, p.hunt.began, p.hunt.all) = (name.clone(), 0, all));
+    let (mut again, mut person) = (VecDeque::new(), Vec::<String>::new());
+    // in the language, but on a slow line: only when no other site has it
+    let mut slow: Option<finder::Found> = None;
+    let mut pages = tokio::task::JoinSet::new();
+    let mut second = false;
+    loop {
+        // the film comes first: while it waits for more, and when memory is short, no page is opened beside it
+        let Some(calm) = session(&state, pid, |p| p.stuck == 0) else { return };
+        while calm && pages.len() < finder::room() {
+            let Some(e) = line.pop_front() else { break };
+            session(&state, pid, |p| {
+                p.hunt.began += 1;
+                p.hunt.open.push((e.ctx.key.clone(), e.ctx.site.clone(), race::Stage::Opening));
+            });
+            let (app, want) = (app.clone(), want.clone());
+            pages.spawn(async move {
+                let found = finder::search(&app, &e, Some(want)).await;
+                (e, found)
+            });
+        }
+        if pages.is_empty() && calm {
+            // the slow ones and those that failed get one more chance, now that nothing else loads beside them
+            if second || again.is_empty() || slow.is_some() { break; }
+            second = true;
+            line = std::mem::take(&mut again);
+            session(&state, pid, |p| p.hunt.began -= line.len().min(p.hunt.began));
+            continue;
+        }
+        tell_hunt(&state, pid);
+        let ended = tokio::select! {
+            Some(ended) = pages.join_next() => ended,
+            _ = tokio::time::sleep(Duration::from_secs(2)) => continue, // there may be room for one more now
         };
-        let site = f.ctx.site.clone();
-        let new = move_to(&state, &old, f);
-        session(&state, pid, |p| p.hunt.before.get_or_insert_with(|| Box::new(old)).id.clone());
-        change(&app, pid, new);
-        return say(&state, &format!("{name} audio, from {site}"), 5000);
+        let Ok((e, found)) = ended else { continue };
+        session(&state, pid, |p| p.hunt.open.retain(|o| o.0 != e.ctx.key));
+        let f = match found {
+            Ok(f) if f.slow => {
+                slow.get_or_insert(f);
+                continue;
+            }
+            Ok(f) => f,
+            // a site without it is not a bad site: this says nothing for its ranking
+            Err(why) => {
+                if why == finder::PERSON {
+                    person.push(e.ctx.site.clone());
+                } else if why != finder::NOT_IN_IT && !second {
+                    again.push_back(e);
+                }
+                continue;
+            }
+        };
+        drop(pages); // the other pages close
+        return switch(&app, pid, f, &name);
+    }
+    if let Some(f) = slow {
+        return switch(&app, pid, f, &name);
     }
     session(&state, pid, |p| {
         p.hunt.code.clear();
+        p.hunt.open.clear();
         p.hunt.task = None;
     });
     tell_language(&state, pid);
-    say(&state, &format!("No site has {name} audio for this title. It plays on as it was"), 6000);
+    log::info!("no {name} audio on {all} sites; behind a human check: {person:?}");
+    let unseen = if person.is_empty() { String::new() } else { format!(". {} could not be checked: they ask if you are a person", person.join(", ")) };
+    say(&state, &format!("No site has {name} audio for this title{unseen}"), if person.is_empty() { 6000 } else { 9000 });
+}
+
+/// The film moves to the site that has it in the language.
+fn switch(app: &AppHandle, pid: u32, f: Found, name: &str) {
+    let state = app.state::<AppState>();
+    let Some(old) = session(&state, pid, |p| {
+        p.hunt.code.clear();
+        p.hunt.open.clear();
+        p.hunt.task = None; // this very task: it must not be stopped half-way through the move
+        p.req.clone()
+    }) else {
+        return;
+    };
+    let site = f.ctx.site.clone();
+    tell_hunt(&state, pid);
+    let new = move_to(&state, &old, f);
+    session(&state, pid, |p| p.hunt.before.get_or_insert_with(|| Box::new(old)).id.clone());
+    change(app, pid, new);
+    say(&state, &format!("{name} audio, from {site}"), 5000);
 }
 
 /// The film goes on from another site's stream, in the open player.
@@ -839,6 +948,18 @@ async fn climb(app: AppHandle, pid: u32, mut known: Option<Trouble>) {
         let can_spare = race::has_spare(&state, &req);
         let Some(step) = session(&state, pid, |p| p.ladder.next(t, online, can_refresh, can_spare, ready)) else { return };
         log::info!("recovery: {t:?}, {step:?} at {pos:.0} s");
+        // moved here for the language, and it does not last: the film goes on where it played before, and looks further
+        if !matches!(step, Step::WaitForNetwork) && (!started || matches!(step, Step::Spare | Step::GiveUp)) {
+            let back = session(&state, pid, |p| if p.proven || p.req.spoken.is_empty() { None } else { p.hunt.before.take() }).flatten();
+            if let Some(before) = back {
+                score_failure(&app, pid);
+                finder::remember(&app, &req.context(), &req.spoken);
+                let (from, to) = (req.site.clone(), before.site.clone());
+                session(&state, pid, |p| p.hunt.done = false);
+                change(&app, pid, *before);
+                return say(&state, &format!("{from} broke off. Back to {to}"), 5000);
+            }
+        }
         match step {
             Step::WaitForNetwork => {
                 if waited == 0 {
@@ -858,7 +979,7 @@ async fn climb(app: AppHandle, pid: u32, mut known: Option<Trouble>) {
             Step::Refresh => {
                 say(&state, "Getting a fresh link", 30_000);
                 race::stop(&app); // one page at a time
-                let page = Entry { url: req.page_url.clone(), ctx: req.context() };
+                let page = Entry { url: req.page_url.clone(), ctx: req.context(), trusted: false };
                 match finder::find(&app, &page).await {
                     Ok(f) => return load(&state, pid, Some(move_to(&state, &req, f))),
                     Err(_) => known = Some(Trouble::Gone),
@@ -899,9 +1020,10 @@ async fn climb(app: AppHandle, pid: u32, mut known: Option<Trouble>) {
 
 /// The same film from another stream: what belongs to the title stays, what belongs to the site changes.
 fn move_to(state: &AppState, old: &PlayRequest, f: Found) -> PlayRequest {
-    let new = browser::request(state, &f.ctx, &f.hit, f.subs);
+    let new = browser::request(state, &f.ctx, &f.hit, f.subs.clone());
     PlayRequest {
         found_ms: f.took.as_millis() as u64,
+        spoken: f.speaks.clone(),
         title: old.title.clone(),
         episode: old.episode.clone(),
         season: old.season,

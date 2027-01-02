@@ -60,6 +60,10 @@ pub fn code(tag: &str) -> String {
     if let Some((c, ..)) = TABLE.iter().find(|(_, three, _)| three.split(' ').any(|x| x == t)) {
         return c.to_string();
     }
+    // some write the whole name
+    if let Some((c, ..)) = TABLE.iter().find(|(.., n)| n.split('|').any(|x| x == t)) {
+        return c.to_string();
+    }
     match t.as_str() {
         "in" => "id".into(),
         "iw" => "he".into(),
@@ -95,8 +99,16 @@ pub fn tags(code: &str) -> Vec<&str> {
     std::iter::once(code).chain(three.split(' ')).filter(|t| !t.is_empty()).collect()
 }
 
-/// This label names the language ("Hindi 5.1", "Server 3 (Tamil)").
+/// How a site may shorten this language, in capitals: "HIN". In small letters such a word can be anything.
+pub fn short(code: &str) -> Vec<String> {
+    TABLE.iter().find(|(c, ..)| *c == code).map(|(_, three, _)| three.split(' ').map(str::to_uppercase).collect()).unwrap_or_default()
+}
+
+/// This label names the language ("Hindi 5.1", "Server 3 (Tamil)", "HIN 1080p").
 pub fn named(label: &str, code: &str) -> bool {
+    if label.split(|c: char| !c.is_alphanumeric()).any(|w| short(code).iter().any(|s| s == w)) {
+        return true;
+    }
     let l = label.to_lowercase();
     names(code).iter().any(|n| {
         l.match_indices(n).any(|(at, _)| {
@@ -137,13 +149,21 @@ pub fn of_playlist(text: &str) -> Vec<String> {
     out
 }
 
+/// Where an HLS master keeps the sound in this language, when that is a stream of its own.
+pub fn sound_of(master: &str, language: &str) -> Option<String> {
+    master.lines().filter(|l| l.starts_with("#EXT-X-MEDIA:") && l.contains("TYPE=AUDIO")).find(|l| {
+        let c = code(attribute(l, "LANGUAGE").unwrap_or(""));
+        if c.is_empty() { named(attribute(l, "NAME").unwrap_or(""), language) } else { c == language }
+    }).and_then(|l| attribute(l, "URI")).map(str::to_string)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn tags_become_two_letters() {
-        for (tag, want) in [("hin", "hi"), ("pt-BR", "pt"), ("fre", "fr"), ("HI", "hi"), ("in", "id"), ("und", ""), ("", ""), ("English 5.1", "")] {
+        for (tag, want) in [("hin", "hi"), ("pt-BR", "pt"), ("fre", "fr"), ("HI", "hi"), ("in", "id"), ("und", ""), ("Hindi", "hi"), ("", ""), ("English 5.1", "")] {
             assert_eq!(code(tag), want, "{tag}");
         }
         assert_eq!(tags("de"), ["de", "deu", "ger"]);
@@ -154,6 +174,7 @@ mod tests {
     #[test]
     fn labels_name_a_language() {
         assert!(named("Hindi 5.1", "hi") && named("Server 3 (TAMIL)", "ta") && named("हिन्दी", "hi") && named("English, Hindi", "hi"));
+        assert!(named("HIN 1080p", "hi") && !named("hin", "hi") && !named("THE ITALIAN JOB", "th"));
         assert!(!named("VidCloud", "hi") && !named("Thailand", "th") && !named("Hindi", "ta") && !named("Hindi", ""));
     }
 

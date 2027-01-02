@@ -146,7 +146,15 @@
     <string name="player_lang_now">%1$s ऑडियो चालू है</string>
     <string name="player_lang_only_here">यहाँ किसी और सर्वर पर %1$s ऑडियो नहीं है। दूसरी साइटों पर भी ढूँढने के लिए टाइटल को होम से खोलें</string>
     <string name="player_lang_none">इस टाइटल का %1$s ऑडियो किसी साइट पर नहीं मिला। यह पहले की तरह चलता रहेगा</string>
-    <string name="player_lang_looking">%2$s पर %1$s ऑडियो ढूँढ रहे हैं (%4$d में से %3$d)</string>
+    <string name="player_lang_person">%1$s की जाँच नहीं हो सकी: वे पूछते हैं कि क्या आप इंसान हैं</string>
+    <string name="player_lang_broke">%1$s रुक गया। वापस %2$s पर</string>
+    <string name="player_lang_stop_short">खोजना बंद करें</string>
+    <string name="player_find_head">%1$s ऑडियो खोज रहे हैं  ·  %3$d में से %2$d साइटें</string>
+    <string name="player_find_opening">खुल रही है</string>
+    <string name="player_find_waiting">वीडियो खोज रहे हैं</string>
+    <string name="player_find_testing">वीडियो की जाँच</string>
+    <string name="player_find_asking">%1$s माँग रहे हैं</string>
+    <string name="player_find_check">इंसान होने की जाँच</string>
     <string name="player_lang_from">%1$s ऑडियो, %2$s से</string>
     <string name="player_lang_stop">%1$s ढूँढना बंद करें</string>
     <string name="player_lang_back">%1$s के ऑडियो पर वापस</string>

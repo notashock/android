@@ -56,6 +56,8 @@ pub struct SiteStats {
     pub last_fail: u64,
     /// How often its films could be heard in several languages, 0..1; None before the first film.
     pub multi: Option<f64>,
+    /// How often its films could be heard in a language, 0..1, by its two letters; only languages that were seen or asked for.
+    pub langs: HashMap<String, f64>,
 }
 
 impl SiteStats {
@@ -93,6 +95,8 @@ pub struct Score {
     pub tries: f64,
     /// Its films mostly come with several audio languages; None when not known.
     pub multi: Option<bool>,
+    /// How often its films have the language you chose, 0..1; None when not known.
+    pub lang: Option<f64>,
 }
 
 impl Ranker {
@@ -140,28 +144,58 @@ impl Ranker {
         s.multi = Some(s.multi.map_or(now, |m| 0.7 * m + 0.3 * now));
     }
 
+    /// A film of the site was heard in these languages, and so not in the others known of it.
+    pub fn heard(&mut self, site: &str, languages: &[String]) {
+        if site.is_empty() || languages.is_empty() {
+            return;
+        }
+        let known = &mut self.sites.entry(site.to_string()).or_default().langs;
+        for (l, v) in known.iter_mut() {
+            *v = 0.7 * *v + if languages.contains(l) { 0.3 } else { 0.0 };
+        }
+        for l in languages {
+            known.entry(l.clone()).or_insert(1.0);
+        }
+    }
+
+    /// The site was asked for this language, and had the film without it.
+    pub fn lacks(&mut self, site: &str, language: &str) {
+        if !site.is_empty() {
+            *self.sites.entry(site.to_string()).or_default().langs.entry(language.to_string()).or_insert(0.0) *= 0.7;
+        }
+    }
+
     /// How long this site usually takes to a stream, 0 when not known.
     pub fn usual_ms(&self, site: &str) -> f64 {
         self.sites.get(site).map_or(0.0, |s| s.avg_ms)
     }
 
     pub fn score(&self, site: &str, now: u64) -> Score {
+        self.score_for(site, "", now)
+    }
+
+    /// The score for someone who listens in `language` ("" for the original): then whether the site has that one is what
+    /// counts, from x 0.6 for never to x 1.8 for always, and not how many it has.
+    pub fn score_for(&self, site: &str, language: &str, now: u64) -> Score {
         let total: f64 = self.sites.values().map(|s| decayed(s, now).tries()).sum();
         let Some(raw) = self.sites.get(site) else {
-            return Score { score: 0.5 * 0.8 + explore(total, 0.0), rate: None, avg_ms: None, tries: 0.0, multi: None };
+            return Score { score: 0.5 * 0.8 + explore(total, 0.0), rate: None, avg_ms: None, tries: 0.0, multi: None, lang: None };
         };
         let s = decayed(raw, now);
         let speed = if s.ok > 0.0 { 0.6 + 0.4 * (-s.avg_ms / 15_000.0).exp() } else { 0.8 };
+        let lang = s.langs.get(language).copied();
+        let heard = lang.map_or(1.0 + MULTI * s.multi.unwrap_or(0.0), |l| 0.6 + 1.2 * l);
         let mut penalty = 0.6f64.powi(s.fails_in_a_row.min(6) as i32);
         if s.last_fail > 0 && now.saturating_sub(s.last_fail) < COOLDOWN_SECS {
             penalty *= 0.5;
         }
         Score {
-            score: s.reliability() * speed * penalty * (1.0 + MULTI * s.multi.unwrap_or(0.0)) + explore(total, s.tries()),
+            score: s.reliability() * speed * penalty * heard + explore(total, s.tries()),
             rate: (s.tries() >= 0.5).then(|| (s.ok / s.tries() * 100.0).round() as u32),
             avg_ms: (s.ok > 0.0).then_some(s.avg_ms as u64),
             tries: s.tries(),
             multi: s.multi.map(|m| m >= 0.5),
+            lang,
         }
     }
 
@@ -265,6 +299,26 @@ mod tests {
         // stats from before the languages were counted are kept
         let old = Ranker::from_json(r#"{"sites":{"s":{"ok":2.0,"fail":0.0,"avg_ms":4000.0,"fails_in_a_row":0,"last":5,"last_fail":0}}}"#);
         assert_eq!((old.sites["s"].ok, old.sites["s"].multi), (2.0, None));
+    }
+
+    #[test]
+    fn the_language_you_chose_goes_first() {
+        let mut r = Ranker::default();
+        for s in ["hindi", "multi", "english"] {
+            (0..4).for_each(|i| r.record(s, Outcome::Worked(4_000), T0 + i));
+        }
+        r.speaks("multi", 3);
+        r.heard("hindi", &["hi".into()]);
+        r.lacks("english", "hi");
+        let order = |r: &Ranker, l: &str| {
+            let mut v = vec!["english", "multi", "hindi"];
+            v.sort_by(|a, b| r.score_for(b, l, T0 + DAY).score.total_cmp(&r.score_for(a, l, T0 + DAY).score));
+            v
+        };
+        assert_eq!(order(&r, "hi"), ["hindi", "multi", "english"]);
+        assert_eq!(order(&r, "")[0], "multi");
+        r.heard("hindi", &["en".into()]);
+        assert!((r.sites["hindi"].langs["hi"] - 0.7).abs() < 1e-9 && r.score("hindi", T0).lang.is_none());
     }
 
     #[test]

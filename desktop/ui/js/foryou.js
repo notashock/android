@@ -45,7 +45,7 @@ function country(name) {
 }
 
 /** The language a title was made in: its country's, or the one of them whose list it is on. '' when that does not say. */
-async function languageOf(t) {
+export async function languageOf(t) {
   if (t.anime) return 'Japanese';
   const own = taste.languages(country((t.country || '').split(',')[0]));
   if (own.length < 2) return own[0] || '';
