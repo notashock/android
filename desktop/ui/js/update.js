@@ -11,8 +11,11 @@ const face = () => [state.version, state.phase, state.error].join('|');
 
 export async function init() {
   $('#tb-update').onclick = open;
-  listen('update', take);
-  take(await invoke('update_status'));
+  // listening has to be in place before the status is asked for, and an event is newer than the answer
+  let told = false;
+  await listen('update', s => { told = true; take(s); });
+  const s = await invoke('update_status');
+  if (!told) take(s);
 }
 
 function take(s) {

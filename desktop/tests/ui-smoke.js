@@ -204,6 +204,19 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
   await upd({ error: 'The download broke off' }); ok(/broke off/.test(await p.$eval('#modal .wrong', m => m.textContent)), 'an error shows in the open dialog');
   await p.click('#modal .btn >> text=Skip this version'); ok(await p.evaluate(() => __calls.at(-1)) === 'update_skip', 'Skip is remembered');
   await upd({ skipped: true }); ok(await p.$eval('#tb-update', b => b.hidden), 'a skipped version has no button');
+  // the check can end at any moment while the page starts: before it listens, and between asking for the status and the answer
+  ok(await p.evaluate(async () => {
+    const T = window.__TAURI__, { listen } = T.event, { invoke } = T.core, out = { current: '0.4.0', version: '0.6.0', phase: 'idle', error: '' }, none = { ...out, version: '' }, b = document.querySelector('#tb-update'), seen = [];
+    const wait = ms => new Promise(r => setTimeout(r, ms)), { init } = await import('/js/update.js');
+    for (const early of [true, false]) {
+      let now = none, on = null; window.__on.update({ payload: none });
+      T.event.listen = async (n, f) => { await wait(30); on = f; return () => {}; };
+      T.core.invoke = async c => { const r = now; if (!early) { now = out; on?.({ payload: out }); } await wait(5); return r; };
+      const done = init(); await wait(15); if (early) now = out;   // told while nobody listens
+      await done; await wait(40); seen.push(b.textContent);
+    }
+    T.event.listen = listen; T.core.invoke = invoke; return seen.join();
+  }) === 'Update to 0.6.0,Update to 0.6.0', 'an update found while the page starts is not missed');
   // narrow window
   await p.setViewportSize({ width: 900, height: 600 }); await p.click('.nav[data-route=movies]'); await p.waitForSelector('.chips .chip'); await p.screenshot({ path: path.join(require('os').tmpdir(), 'anantplay-narrow.png') });
   ok(errs.length === 0, 'no page errors ' + errs.join(' | '));

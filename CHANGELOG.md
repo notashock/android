@@ -13,6 +13,7 @@ Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and An
 - **A circle turns until the picture is there**, not only until the player opens.
 - Gujarati, Punjabi and Urdu are in the list of audio languages.
 - Lighter: fewer sites are opened at once when memory is short, and none while the film itself is waiting for data.
+- The button for a new version no longer stays away when the app finds the update while it is still starting.
 
 ## 2.36.2
 
