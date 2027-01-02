@@ -902,6 +902,7 @@ final class Downloads {
 
         static String resolve(String base, String ref) throws IOException {
             if (ref == null) throw new IOException("a playlist line without an address");
+            if (base.startsWith("data:")) return ref;   // Probe.joined: whole addresses only
             return new URL(new URL(base), ref).toString();
         }
 
@@ -1458,6 +1459,7 @@ final class Downloads {
     }
 
     static String fetchText(Item it, String url) throws IOException {
+        if (url.startsWith(Probe.DATA)) return Probe.text(url).trim();
         HttpURLConnection c = connect(it, url, -1, -1);
         try {
             if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());

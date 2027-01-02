@@ -121,6 +121,23 @@ final class Lang {
         return out;
     }
 
+    private static final String PICTURES = ",1,2,16,27,36,51,219,", SOUNDS = ",3,4,15,17,28,129,135,207,";
+
+    /** Which tracks a piece holds: MPEG-TS, the header of an MP4, or plain AAC and MP3. 1 picture, 2 sound, 3 both; 0 when that is not certain. */
+    static int tracks(byte[] b) {
+        try {
+            if (at(b, 0, "ID3") || b.length > 2 && (b[0] & 255) == 0xFF && (b[1] & 0xE0) == 0xE0 && (b[1] & 6) != 6) return 2;
+            if (!at(b, 4, "ftyp") && !at(b, 4, "moov")) return Math.max(0, ts(b, new LinkedHashSet<>()));
+            int holds = 0;
+            boolean header = false, pieces = false;
+            for (int i = 0; i + 4 <= b.length; i++) {
+                if (b[i] == 'm') { header |= at(b, i, "moov"); pieces |= at(b, i, "mvex"); }
+                else if (b[i] == 'h' && at(b, i, "hdlr")) holds |= at(b, i + 12, "vide") ? 1 : at(b, i + 12, "soun") ? 2 : 0;
+            }
+            return header && (pieces || holds == 3) ? holds : 0;   // a header that is cut off may hold more
+        } catch (IndexOutOfBoundsException e) { return 0; }
+    }
+
     private static boolean at(byte[] b, int i, String s) {
         if (i + s.length() > b.length) return false;
         for (int k = 0; k < s.length(); k++) if (b[i + k] != s.charAt(k)) return false;
@@ -141,12 +158,13 @@ final class Lang {
     }
 
     // packets of 188 bytes: the table of programs names the packets that hold the map of streams
-    private static void ts(byte[] b, Set<String> out) {
-        int start = 0;
-        while (start < Math.min(b.length, 4096) && !(b[start] == 0x47 && start + 376 < b.length && b[start + 188] == 0x47 && b[start + 376] == 0x47)) start++;
+    // the languages of the sound go to `out`; returns what it holds, as tracks() does, or -1: something of an unknown kind
+    private static int ts(byte[] b, Set<String> out) {
+        int start = 0, holds = 0;
+        while (start < Math.min(b.length, 64 << 10) && !(b[start] == 0x47 && start + 376 < b.length && b[start + 188] == 0x47 && b[start + 376] == 0x47)) start++;
         int map = -1;
         for (int p = start; p + 188 <= b.length; p += 188) {
-            if (b[p] != 0x47) return;
+            if (b[p] != 0x47) return 0;
             int id = (b[p + 1] & 31) << 8 | b[p + 2] & 255, s = p + 4, kind = b[p + 3] >> 4 & 3;
             if ((b[p + 1] & 0x40) == 0 || (kind & 1) == 0 || id != 0 && id != map) continue;
             if ((kind & 2) != 0) s += 1 + (b[s] & 255);
@@ -156,13 +174,16 @@ final class Lang {
             if (b[s] != 2) continue;
             for (int e = s + 12 + ((b[s + 10] & 15) << 8 | b[s + 11] & 255); e + 5 <= end; ) {
                 int next = e + 5 + ((b[e + 3] & 15) << 8 | b[e + 4] & 255);
+                String kind2 = "," + (b[e] & 255) + ",";
+                if (PICTURES.contains(kind2)) holds |= holds < 0 ? 0 : 1; else if (SOUNDS.contains(kind2)) holds |= holds < 0 ? 0 : 2; else if ((b[e] & 255) != 0x15) holds = -1;   // 0x15: tags
                 boolean picture = "1,2,16,27,36,51,219,".contains((b[e] & 255) + ",") && !"3,4,6,15,17,28,".contains((b[e] & 255) + ",");
                 for (int d = e + 5; !picture && d + 2 <= Math.min(next, end); d += 2 + (b[d + 1] & 255))
                     if (b[d] == 0x0A && d + 5 <= end) add(out, "" + (char) b[d + 2] + (char) b[d + 3] + (char) b[d + 4]);
                 e = next;
             }
-            return;
+            return holds;
         }
+        return 0;
     }
 
     /** A track is in this language: its tag decides, its name when it has none. */

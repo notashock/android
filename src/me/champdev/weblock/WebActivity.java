@@ -830,6 +830,7 @@ public class WebActivity extends Activity {
             .putExtra("imdb", in.getStringExtra("imdb")).putExtra("series", in.getBooleanExtra("series", false))
             .putExtra("tmdb", in.getStringExtra("tmdb")).putExtra("anime", in.getBooleanExtra("anime", false)).putExtra("fromStart", in.getBooleanExtra("fromStart", false))
             .putExtra("season", in.getIntExtra("season", 0)).putExtra("episode", in.getIntExtra("episode", 0)).putExtra("progressive", h.progressive)
+            .putStringArrayListExtra("audio", new ArrayList<>(h.audio))
             .putExtra("rankKey", show == null ? null : rankKey()).putExtra("foundMs", took), REQ_PLAY);
         in.removeExtra("fromStart");   // Restart was for the first play: a server or quality switch carries on from where it is
     }
@@ -1666,15 +1667,24 @@ public class WebActivity extends Activity {
         if (show == null || raceOver || hit == null || hit.url.equals(tested)) return false;
         if (testing != null) return true;
         testing = hit.url;
-        Map<String, String> hd = streamHeaders(hit, web.getSettings().getUserAgentString(), web.getUrl());
+        String ua = web.getSettings().getUserAgentString(), at = web.getUrl();
         App.io.execute(() -> {
-            Probe.Result r = Probe.test(Net.probe(hd), hit.url, hit.dash, hit.progressive);
-            android.util.Log.i("web", "stream test " + r + " " + hit.url);
+            Probe.Whole w = Resolver.whole(sniffer, hit, ua, at);
+            Probe.Result r = w.test;
+            Sniffer.Hit film = ((Sniffer.Hit) w.stream.tag).with(w.audio);
+            boolean half = r.silent() || r.soundOnly();
+            android.util.Log.i("web", "stream test " + r + (half ? r.silent() ? ", no sound" : ", no picture" : film.audio.isEmpty() ? "" : ", sound apart") + " " + film.url);
             App.main.post(() -> {
                 if (!hit.url.equals(testing)) return;   // another attempt began meanwhile
                 testing = null;
                 if (isFinishing() || raceOver) return;
-                if (r.verdict != Probe.Verdict.DEAD) { tested = hit.url; onStream(); return; }
+                // half a film is for when no other site is left
+                if (r.verdict != Probe.Verdict.DEAD && !(half && (runner != null || spare != null || hasRunner(show.id)))) {
+                    tested = film.url;
+                    sniffer.choose(film);
+                    onStream();
+                    return;
+                }
                 sniffer.drop(hit.url);
                 if (sniffer.has()) { onStream(); return; }
                 if (r.refused() && runner == null && spare == null && !hasRunner(show.id)) {   // its server answers its own page only, and there is nowhere else to go

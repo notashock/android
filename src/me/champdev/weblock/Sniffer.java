@@ -16,6 +16,15 @@ final class Sniffer {
         // A plain file (MP4, WebM, MKV) the page's <video> plays straight from its server: ExoPlayer reads its container itself
         final boolean progressive;
         final Map<String, String> headers;
+        List<String> audio = Collections.emptyList();   // the sound, when it is a stream of its own (Probe.whole)
+
+        /** The same picture, with its sound. */
+        Hit with(List<String> sound) {
+            if (sound.isEmpty()) return this;
+            Hit h = new Hit(url, dash, progressive, headers);
+            h.audio = new java.util.ArrayList<>(sound);
+            return h;
+        }
 
         Hit(String url, boolean dash, Map<String, String> headers) {
             this(url, dash, false, headers);
@@ -62,12 +71,14 @@ final class Sniffer {
     /** One dead stream (its signed address expired or was refused): forget just it, so the next one the page fetches is tried instead of this one again. */
     void drop(String url) {
         manifests.removeIf(h -> h.url.equals(url));
+        if (chosen != null && chosen.url.equals(url)) chosen = null;
         if (last != null && last.url.equals(url)) last = null;
     }
 
     /** Forget what was seen and watch for the next stream (new page, or another server picked). */
     void fresh() {
         manifests.clear();
+        chosen = null;
         since = 0;
         subs.clear();
         armed = true;
@@ -220,6 +231,8 @@ final class Sniffer {
     Hit best() {
         Hit first = null, master = null, dash = null, file = null;
         Hit[] all = manifests.toArray(new Hit[0]);   // a copy: the WebView's threads add to the list meanwhile
+        Hit mine = chosen;
+        if (mine != null && (armed || since >= all.length)) return mine;
         for (int i = since < all.length ? since : 0; i < all.length; i++) {
             Hit h = all[i];
             if (h.dash) { if (dash == null) dash = h; continue; }
@@ -228,6 +241,26 @@ final class Sniffer {
             if (h.master) master = h;
         }
         return master != null ? master : first != null ? first : dash != null ? dash : file;
+    }
+
+    private volatile Hit chosen;
+
+    /** What a closer look (Probe.whole) came out at: this one it is, until another stream is played. */
+    void choose(Hit h) { chosen = h; }
+
+    boolean knows(String url) {
+        for (Hit h : manifests) if (h.url.equals(url)) return true;
+        return false;
+    }
+
+    /** The streams that came with the one that best() picks: a main playlist under another name, or its sound. */
+    List<Hit> others(String than) {
+        List<Hit> out = new java.util.ArrayList<>();
+        Hit[] all = manifests.toArray(new Hit[0]);
+        int from = since < all.length ? since : 0;
+        for (int i = 0; i < from; i++) if (all[i].url.equals(than)) from = 0;   // the one handed over: what came with it counts too
+        for (int i = from; i < all.length; i++) if (!all[i].url.equals(than) && !all[i].progressive) out.add(all[i]);
+        return out;
     }
 
     List<String> subtitles() {

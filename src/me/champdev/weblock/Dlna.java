@@ -188,7 +188,7 @@ final class Dlna implements Cast.Tv {
             local = probe.getLocalAddress();
         }
         relay = new Chromecast.Relay(local, headers);
-        String url = relay.wrap(v.getString("url"));
+        String url = relay.wrap(Chromecast.whole(v));
         String mime = Chromecast.type(v, v.getString("url"));
         try {
             soap(avt, AVT, "Stop", "<InstanceID>0</InstanceID>");   // some TVs refuse a new URI while something is loaded

@@ -31,6 +31,16 @@ final class Probe {
             return langs.contains(code) || spoken.contains(code) || pressed && langs.size() < 2 || assumed && langs.isEmpty();
         }
 
+        static final int PICTURE = 1, SOUND = 2;
+        int holds;         // what its pieces hold: PICTURE, SOUND or both; 0 = not certain
+        boolean master;    // a playlist of playlists
+
+        /** A picture for sure, and for sure no sound with it: one quality of a stream whose sound comes apart. */
+        boolean silent() { return holds == PICTURE; }
+
+        /** The sound that belongs to such a picture. */
+        boolean soundOnly() { return !master && holds == SOUND; }
+
         boolean refused() { return status == 401 || status == 403; }
 
         @Override public String toString() { return verdict + " " + why + (mbps > 0 ? String.format(Locale.ROOT, " %.1f Mbit/s", mbps) : ""); }
@@ -50,7 +60,7 @@ final class Probe {
         Answer get(String url, long from, int max) throws java.io.IOException;
     }
 
-    static final int PLAYLIST_MAX = 2 << 20, PIECE_MAX = 768 << 10;
+    static final int PLAYLIST_MAX = 2 << 20, PIECE_MAX = 768 << 10, HEADER_MAX = 64 << 10;
 
     static Result test(Http http, String url, boolean dash, boolean progressive) {
         String[] list = {null};
@@ -78,7 +88,9 @@ final class Probe {
             if (!text.contains("#EXTM3U")) return a.body.length > 0 && media(a.body) ? good("plain video") : dead(0, "not a playlist");
             String base = a.url;
             long need = 0;
-            if (text.contains("#EXT-X-STREAM-INF")) {
+            boolean master = text.contains("#EXT-X-STREAM-INF"), apart = false;
+            if (master) {
+                for (String l : text.split("\\r?\\n")) apart |= l.startsWith("#EXT-X-MEDIA:") && l.contains("TYPE=AUDIO") && l.contains("URI=");
                 Variant v = lowest(text, base);
                 if (v == null) return dead(0, "empty playlist");
                 need = v.bandwidth;
@@ -90,7 +102,11 @@ final class Probe {
             }
             Piece p = first(text, base);
             if (p == null) return text.contains("#EXT-X-ENDLIST") ? dead(0, "empty playlist") : good("live, no pieces yet");
-            return piece(http, p.url, p.from, p.plain, need);
+            Result r = piece(http, p.url, p.from, p.plain, need);
+            r.master = master;
+            if (apart) r.holds = 0;   // the pieces are silent, the stream is not
+            else if (r.holds == 0 && p.plain && r.verdict != Verdict.DEAD) header(http, text, base, r);
+            return r;
         } catch (java.io.IOException e) {
             return dead(0, "no answer: " + e.getMessage());
         } catch (RuntimeException e) {
@@ -106,8 +122,122 @@ final class Probe {
         // a tiny piece says more about the round trip than about the line
         double mbps = a.body.length >= 128 << 10 && a.ms > 0 ? a.body.length * 8 / 1000.0 / a.ms : 0;
         Result r = need > 0 && mbps > 0 && mbps * 1e6 < need * 0.8 ? new Result(Verdict.SLOW, 0, mbps, "slower than its lowest quality") : new Result(Verdict.GOOD, 0, mbps, "first piece came");
-        if (plain) r.spoken = Lang.spoken(a.body);
+        if (plain) { r.spoken = Lang.spoken(a.body); r.holds = Lang.tracks(a.body); }
         return r;
+    }
+
+    private static final Pattern MAP = Pattern.compile("(?m)^#EXT-X-MAP:.*?URI=\"([^\"]+)\"(?:.*?BYTERANGE=\"\\d+@(\\d+)\")?");
+
+    /** MP4 pieces: what they hold is written in a file of its own. No answer there says nothing. */
+    private static void header(Http http, String media, String base, Result r) {
+        Matcher m = MAP.matcher(media);
+        if (!m.find()) return;
+        try {
+            Answer a = http.get(resolve(base, m.group(1)), m.group(2) == null ? 0 : Long.parseLong(m.group(2)), HEADER_MAX);
+            if (a.status < 400) { r.holds = Lang.tracks(a.body); r.spoken = Lang.spoken(a.body); }
+        } catch (java.io.IOException | RuntimeException ignored) { }
+    }
+
+    // ---- picture and sound that come apart ----
+
+    /** A stream as the page asked for it. `tag` is the caller's. */
+    static final class Stream {
+        final String url;
+        final boolean dash;
+        final Http http;
+        final Object tag;
+
+        Stream(String url, boolean dash, Http http, Object tag) { this.url = url; this.dash = dash; this.http = http; this.tag = tag; }
+    }
+
+    static final class Whole {
+        Stream stream;                                  // the picture, or the playlist that names both
+        final List<String> audio = new ArrayList<>();   // the sound, when it is a stream of its own
+        Result test;
+    }
+
+    static final long SOUND_WAIT_MS = 5000;   // a page's sound shows up this long after its picture, or never
+
+    /**
+     * Tests a page's stream, and makes sure of its sound. Some sites send picture and sound apart; then the first thing seen may be one
+     * quality of the picture alone. `others` gives what else the page has asked for by now: the playlist that names both is taken
+     * instead, or else the sound goes along. What stays without sound keeps silent() (a sound without a picture soundOnly()). Blocks.
+     */
+    static Whole whole(Stream s, boolean progressive, java.util.function.Supplier<List<Stream>> others, long waitMs) {
+        Whole w = new Whole();
+        w.stream = s;
+        Result t = w.test = test(s.http, s.url, s.dash, progressive);
+        boolean alone = t.soundOnly();   // the sound was asked for first: then it is the picture that is missing
+        if (progressive || t.verdict == Verdict.DEAD || !t.silent() && !alone) return w;
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        seen.add(s.url);
+        long began = System.nanoTime() / 1000000, heard = 0;
+        while (true) {
+            for (Stream o : others.get()) {
+                if (!seen.add(o.url)) continue;
+                Result u = test(o.http, o.url, o.dash, false);
+                if (u.verdict == Verdict.DEAD) continue;
+                if (alone && u.silent()) {
+                    w.stream = o;
+                    w.audio.add(s.url);
+                    w.test = u;
+                    u.holds = Result.PICTURE | Result.SOUND;
+                    return w;
+                }
+                if (u.soundOnly() && !alone) {
+                    w.audio.add(o.url);
+                    if (heard == 0) heard = System.nanoTime() / 1000000;
+                } else if (!u.silent() && !u.soundOnly() && (u.master || o.dash || u.holds != 0)) {
+                    w.stream = o;
+                    w.audio.clear();
+                    w.test = u;
+                    return w;
+                }
+            }
+            long now = System.nanoTime() / 1000000;
+            if (heard > 0 && now - heard > Math.min(700, waitMs)) {   // a moment more after the first: other languages
+                t.holds = Result.PICTURE | Result.SOUND;
+                return w;
+            }
+            if (heard == 0 && now - began > waitMs) return w;
+            try { Thread.sleep(Math.min(250, waitMs)); } catch (InterruptedException e) { return w; }
+        }
+    }
+
+    /** One playlist for a picture and the sound that belongs to it, as an address the player opens (data:). */
+    static String joined(String picture, List<String> sound) {
+        StringBuilder b = new StringBuilder("#EXTM3U\n");
+        for (int i = 0; i < sound.size(); i++)
+            b.append("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"Audio ").append(i + 1).append("\",DEFAULT=").append(i == 0 ? "YES" : "NO")
+                .append(",AUTOSELECT=YES,URI=\"").append(sound.get(i)).append("\"\n");
+        b.append("#EXT-X-STREAM-INF:BANDWIDTH=4000000,AUDIO=\"a\"\n").append(picture).append('\n');
+        return DATA + java.util.Base64.getEncoder().encodeToString(b.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    static final String DATA = "data:application/vnd.apple.mpegurl;base64,";
+
+    /** The playlist in such an address. */
+    static String text(String data) { return new String(java.util.Base64.getDecoder().decode(data.substring(DATA.length())), java.nio.charset.StandardCharsets.UTF_8); }
+
+    private static final Pattern CODECS = Pattern.compile(",CODECS=\"([^\"]*)\"|CODECS=\"([^\"]*)\",?");
+
+    /**
+     * Some playlists say that they hold a picture only ("avc1...") while the sound is in the same pieces. ExoPlayer believes them and
+     * plays without sound; the browser looks. Such a claim is taken out, so the player looks too.
+     */
+    static String honest(String master) {
+        if (!master.contains("#EXT-X-STREAM-INF") || !master.contains("CODECS=\"")) return master;
+        StringBuilder out = new StringBuilder(master.length());
+        for (String l : master.split("\n", -1)) {
+            Matcher m = l.startsWith("#EXT-X-STREAM-INF") && !l.contains("AUDIO=\"") ? CODECS.matcher(l) : null;
+            if (m != null && m.find()) {
+                String c = String.valueOf(m.group(1) != null ? m.group(1) : m.group(2)).toLowerCase(Locale.ROOT);
+                if (c.matches("\\s*(avc|hvc|hev|dvh|vp0?[89]|av01|mp4v).*") && !c.matches(".*(mp4a|ac-3|ec-3|ac-4|opus|flac|dts|mp3|vorbis).*")) l = l.substring(0, m.start()) + l.substring(m.end());
+            }
+            out.append(l).append('\n');
+        }
+        out.setLength(out.length() - 1);
+        return out.toString();
     }
 
     private static Result good(String why) { return new Result(Verdict.GOOD, 0, 0, why); }

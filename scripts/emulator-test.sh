@@ -50,6 +50,9 @@ setTimeout(() => fetch('en.m3u8?page'), 1000);
 document.querySelector('button').onclick = () => { m.innerHTML = '<div style="cursor:pointer">English</div><div id=h style="cursor:pointer">Hindi</div>'; h.onclick = () => fetch('hi.m3u8'); };
 </script>
 H
+# A site that sends picture and sound apart, and a playlist that says nothing of the sound in its pieces: both were silent once
+echo '<!DOCTYPE html><title>Test film</title><h1>Sound apart</h1><script>setTimeout(() => fetch("picture.m3u8?apart"), 1000); setTimeout(() => fetch("en-sound.m3u8?apart"), 2500)</script>' > "$WWW/language/apart.html"
+printf '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,CODECS="avc1.42c01e",RESOLUTION=640x360\nvideo.m3u8\n' > "$WWW/hls/claims.m3u8"
 python3 -m http.server 8099 --directory "$WWW" > "$OUT/server.log" 2>&1 &
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$WWW"' EXIT
 
@@ -84,7 +87,17 @@ plays() {
 }
 adb shell am start -n $APP/.PlayerActivity --es url http://10.0.2.2:8099/hls/video.m3u8 --es headers '{}' --es site Test --es pageTitle Film > /dev/null
 plays "HLS plays" "video6.ts" 2-hls
-adb shell input keyevent BACK
+# $1 = what: the film has sound that this device decodes (the player says so in the log)
+heard() { adb logcat -d -s player:I | grep -q " sound audio/" && ok "$1" || { bad "$1: silent"; adb logcat -d -s player:I web:I | tail -8 | cut -c1-200; }; }
+adb shell input keyevent BACK; adb logcat -c
+adb shell am start -n $APP/.PlayerActivity --es url http://10.0.2.2:8099/hls/claims.m3u8 --es headers '{}' --es site Test --es pageTitle Claims > /dev/null
+for _ in $(seq 30); do adb logcat -d -s player:I | grep -qE " (sound audio|no sound in)" && break; sleep 1; done
+heard "a playlist that hides its sound"
+adb shell input keyevent BACK; sleep 1; adb logcat -c
+adb shell am start -n $APP/.HuntTest --ez apart true > /dev/null
+plays "picture and sound that come apart" "en-sound[3-9].ts" 9-apart
+heard "and the sound is there"
+adb shell input keyevent BACK; adb shell input keyevent BACK
 adb shell am start -n $APP/.WebActivity --es site Test --es siteUrl http://10.0.2.2:8099/ --es url http://10.0.2.2:8099/page.html > /dev/null
 sleep 2; shot 3-page
 plays "a page hands its DASH video over" "chunk-stream0-00006" 4-dash

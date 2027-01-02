@@ -167,7 +167,7 @@ public class PlayerActivity extends Activity {
             .putExtra("image", from.getStringExtra("poster")).putExtra("imdb", from.getStringExtra("imdb")).putExtra("series", from.getBooleanExtra("series", false))
             .putExtra("tmdb", from.getStringExtra("tmdb")).putExtra("anime", from.getBooleanExtra("anime", false))
             .putExtra("season", from.getIntExtra("season", 0)).putExtra("episode", from.getIntExtra("episode", 0))
-            .putExtra("progressive", f.hit.progressive).putExtra("rankKey", f.key()).putExtra("foundMs", f.ms);
+            .putExtra("progressive", f.hit.progressive).putStringArrayListExtra("audio", new ArrayList<>(f.hit.audio)).putExtra("rankKey", f.key()).putExtra("foundMs", f.ms);
     }
 
     /** The IPTV channel's own address for its records; a Stalker channel plays from a link made for this one play. */
@@ -1358,6 +1358,17 @@ public class PlayerActivity extends Activity {
             pos = 0;
             whole = false;
             buf = java.util.Arrays.copyOf(head, got);
+            if (got == head.length && new String(head, java.nio.charset.StandardCharsets.ISO_8859_1).startsWith("#EXTM3U")) {   // a playlist: what it says of its sound (Probe.honest)
+                java.io.ByteArrayOutputStream text = new java.io.ByteArrayOutputStream(1 << 14);
+                text.write(head, 0, got);
+                byte[] part = new byte[1 << 14];
+                for (int r; text.size() < Probe.PLAYLIST_MAX && (r = up.read(part, 0, part.length)) > 0; ) text.write(part, 0, r);
+                buf = text.toByteArray();
+                if (buf.length >= Probe.PLAYLIST_MAX) return length;   // a giant one goes on as it comes
+                buf = Probe.honest(new String(buf, java.nio.charset.StandardCharsets.UTF_8)).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                whole = true;
+                return buf.length;
+            }
             if (!Unpng.png(head, got)) return length;
             java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream(1 << 21);
             all.write(head, 0, got);
@@ -1407,13 +1418,19 @@ public class PlayerActivity extends Activity {
     }
 
     /** The stream in the intent as ExoPlayer takes it: its type and its page's subtitle files. */
+    /** The address to open for the whole film: a playlist of our own where the picture and the sound come apart. */
+    String whole(String url) {
+        ArrayList<String> audio = getIntent().getStringArrayListExtra("audio");
+        return audio == null || audio.isEmpty() ? url : Probe.joined(url, audio);
+    }
+
     MediaItem.Builder describe(String url) {
         // IPTV passes its own media type ("" = let ExoPlayer read it off the URL); pages hand over HLS, DASH or a live FLV
         // A plain file the page's <video> played (WebM, MKV, an address with no extension): no type, ExoPlayer reads the container itself
         String mime = getIntent().hasExtra("mime") ? getIntent().getStringExtra("mime") : getIntent().getBooleanExtra("dash", false) ? MimeTypes.APPLICATION_MPD
             : Sniffer.path(url).endsWith(".flv") ? MimeTypes.VIDEO_FLV : Sniffer.path(url).endsWith(".mp4") ? MimeTypes.VIDEO_MP4
             : getIntent().getBooleanExtra("progressive", false) ? "" : MimeTypes.APPLICATION_M3U8;
-        MediaItem.Builder item = mediaItem = new MediaItem.Builder().setUri(url);
+        MediaItem.Builder item = mediaItem = new MediaItem.Builder().setUri(whole(url));
         if (!mime.isEmpty()) item.setMimeType(mime);
         List<MediaItem.SubtitleConfiguration> subs = subList = new ArrayList<>();
         List<String> found = getIntent().getStringArrayListExtra("subs");
@@ -1554,7 +1571,7 @@ public class PlayerActivity extends Activity {
                 refreshChips();
             }
 
-            @Override public void onTracksChanged(Tracks t) { restoreQuality(t); startLanguage(t); refreshChips(); }
+            @Override public void onTracksChanged(Tracks t) { restoreQuality(t); if (!soundless(t)) startLanguage(t); refreshChips(); }
 
             @Override public void onPlaybackParametersChanged(androidx.media3.common.PlaybackParameters p) { refreshChips(); }
 
@@ -2048,7 +2065,7 @@ public class PlayerActivity extends Activity {
         android.content.Intent in = getIntent();
         List<MediaItem.SubtitleConfiguration> mine = new ArrayList<>();   // subtitles you added yourself come along
         for (MediaItem.SubtitleConfiguration c : subList) if ("file".equals(c.uri.getScheme())) mine.add(c);
-        in.putExtra("url", f.hit.url).putExtra("dash", f.hit.dash).putExtra("progressive", f.hit.progressive).putExtra("headers", new JSONObject(f.headers).toString())
+        in.putExtra("url", f.hit.url).putExtra("dash", f.hit.dash).putExtra("progressive", f.hit.progressive).putStringArrayListExtra("audio", new ArrayList<>(f.hit.audio)).putExtra("headers", new JSONObject(f.headers).toString())
             .putStringArrayListExtra("subs", new ArrayList<>(f.subs)).putExtra("subLabels", f.subLabels).putExtra("pageUrl", f.pageUrl);
         if (otherSite) {
             in.putExtra("site", f.site()).putExtra("siteUrl", f.from.getStringExtra("siteUrl")).putExtra("pageTitle", f.pageTitle).putExtra("rankKey", f.key()).putExtra("foundMs", f.ms);
@@ -2514,6 +2531,50 @@ public class PlayerActivity extends Activity {
         return l.isEmpty() ? code.equals("en") : Lang.code(l).equals(code);   // most of the catalog is in English, and says nothing of it
     }
 
+    String soundless = "";   // the stream that was looked into for having no sound
+
+    /**
+     * A film without sound: none came, or none this device can decode. Its page may have asked for the sound apart; else another site
+     * gets its turn while there is one. True when it is looked into.
+     */
+    boolean soundless(Tracks tracks) {
+        boolean picture = false, listed = false;
+        for (Tracks.Group g : tracks.getGroups()) {
+            if (g.getType() == C.TRACK_TYPE_AUDIO && g.isSupported()) { Log.i(TAG, "sound " + g.getTrackFormat(0).sampleMimeType); return false; }
+            picture |= g.getType() == C.TRACK_TYPE_VIDEO;
+            listed |= g.getType() == C.TRACK_TYPE_AUDIO;
+        }
+        if (!picture || recovering || getIntent().hasExtra("mime") || getIntent().getBooleanExtra("live", false) || soundless.equals(streamUrl)) return false;
+        String url = soundless = streamUrl;
+        Log.w(TAG, (listed ? "no decoder for the sound of " : "no sound in ") + url);
+        WebActivity page = WebActivity.active;
+        boolean apart = !listed && !getIntent().getBooleanExtra("dash", false) && !getIntent().getBooleanExtra("progressive", false) && page != null && page.web != null && page.sniffer.knows(url);
+        if (!apart) { App.main.post(() -> noSound(url)); return true; }
+        Sniffer.Hit hit = new Sniffer.Hit(url, false, new HashMap<>(streamHeaders));
+        String ua = streamUa, at = getIntent().getStringExtra("pageUrl");
+        App.io.execute(() -> {
+            Probe.Whole w = Resolver.whole(page.sniffer, hit, ua, at);
+            Sniffer.Hit film = ((Sniffer.Hit) w.stream.tag).with(w.audio);
+            App.main.post(() -> {
+                if (isFinishing() || player == null || !url.equals(streamUrl)) return;
+                if (film.audio.isEmpty() && film.url.equals(url)) { noSound(url); return; }
+                Log.i(TAG, "its sound is at " + (film.audio.isEmpty() ? film.url : film.audio));
+                Resolver.Found f = playing();
+                f.hit = film;
+                f.headers = WebActivity.streamHeaders(film, ua, at);
+                if (player.getPlaybackState() != Player.STATE_IDLE) lastPos = player.getCurrentPosition();
+                moveTo(f, false);
+            });
+        });
+        return true;
+    }
+
+    private void noSound(String url) {
+        if (isFinishing() || player == null || recovering || !url.equals(streamUrl)) return;
+        if (App.prefs.getBoolean("autoSwitch", true) && (before != null && movedFor != null || warmSpare() != null || finder != null || WebActivity.hasRunner(titleId()))) recover(Recovery.Trouble.BAD_DATA);
+        else say(App.t(R.string.player_no_audio), 4000);
+    }
+
     /** A stream began: the language you set, also when its tracks carry only a name; else other sites are looked at, unless you said no for this title. */
     void startLanguage(Tracks tracks) {
         String code = setLanguage();
@@ -2717,7 +2778,8 @@ public class PlayerActivity extends Activity {
         Resolver.Found f = new Resolver.Found();
         f.from = WebActivity.open(this, in.getStringExtra("site"), String.valueOf(in.getStringExtra("siteUrl")), in.getStringExtra("pageUrl"));
         f.headers = new java.util.HashMap<>(streamHeaders);
-        f.hit = new Sniffer.Hit(streamUrl, in.getBooleanExtra("dash", false), in.getBooleanExtra("progressive", false), f.headers);
+        f.hit = new Sniffer.Hit(streamUrl, in.getBooleanExtra("dash", false), in.getBooleanExtra("progressive", false), f.headers)
+            .with(in.getStringArrayListExtra("audio") == null ? new ArrayList<>() : in.getStringArrayListExtra("audio"));
         f.subs = in.getStringArrayListExtra("subs") == null ? new ArrayList<>() : new ArrayList<>(in.getStringArrayListExtra("subs"));
         f.subLabels = in.getStringExtra("subLabels");
         f.pageUrl = in.getStringExtra("pageUrl");
@@ -3107,7 +3169,7 @@ public class PlayerActivity extends Activity {
         int playing = vf == null ? 0 : vf.height;   // when the playlist does not say how tall the picture is
         say(App.t(R.string.dl_checking));
         App.io.execute(() -> {
-            Downloads.Plan plan = Downloads.plan(url, headers, dash);
+            Downloads.Plan plan = Downloads.plan(whole(url), headers, dash);
             if (plan.height == 0) plan.height = playing;
             runOnUiThread(() -> { if (plan.error != null) say(plan.error, 4000); else showConfirm(base, plan, null); });   // nothing is started for a stream that cannot be saved
         });
@@ -3132,7 +3194,7 @@ public class PlayerActivity extends Activity {
     void download(String base, Downloads.Plan plan) {
         if (android.os.Build.VERSION.SDK_INT >= 33 && !App.tv && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 77);   // so the progress shows in the notification shade
-        Downloads.Item it = Downloads.enqueue(getIntent().getStringExtra("url"), getIntent().getStringExtra("headers"), base, getIntent().getBooleanExtra("dash", false), plan);
+        Downloads.Item it = Downloads.enqueue(whole(getIntent().getStringExtra("url")), getIntent().getStringExtra("headers"), base, getIntent().getBooleanExtra("dash", false), plan);
         say(App.t(R.string.dl_added, it.name + "." + it.ext));
     }
 
@@ -3723,7 +3785,7 @@ public class PlayerActivity extends Activity {
         if (player == null || player.isCurrentMediaItemLive() || getIntent().hasExtra("mime")) return;   // live: nothing ahead to fetch
         long from = AudioScan.densest(cues, Math.max(0, player.getCurrentPosition() - 30000));
         SpeechMeter m = scanMeter = new SpeechMeter();
-        String url = streamUrl;
+        String url = whole(streamUrl);
         Map<String, String> h = new HashMap<>(streamHeaders);
         h.put("User-Agent", streamUa);   // the way the player asks, its User-Agent too: a CDN that refuses Java's own would refuse the scan
         String headers = new JSONObject(h).toString();

@@ -235,26 +235,40 @@ final class Resolver {
         f.hit = hit;
         f.pageUrl = String.valueOf(web.getUrl());
         f.pageTitle = String.valueOf(web.getTitle());
-        f.headers = WebActivity.streamHeaders(hit, web.getSettings().getUserAgentString(), web.getUrl());
+        String ua = web.getSettings().getUserAgentString(), page = web.getUrl();
         tests++;
         stage("testing");
         App.io.execute(() -> {
-            Probe.Result r = Probe.test(Net.probe(f.headers), hit.url, hit.dash, hit.progressive);
+            Probe.Whole w = whole(sniffer, hit, ua, page);
+            Probe.Result r = w.test;
+            Sniffer.Hit film = f.hit = ((Sniffer.Hit) w.stream.tag).with(w.audio);
+            f.headers = WebActivity.streamHeaders(film, ua, page);
+            boolean half = r.silent() || r.soundOnly();
             // that the playlist names the language is not enough: its sound has to come
-            boolean silent = want != null && !hit.dash && r.verdict != Probe.Verdict.DEAD && r.langs.contains(want) && !Probe.voice(Net.probe(f.headers), hit.url, want);
-            android.util.Log.i("resolver", from.getStringExtra("site") + " " + r + " " + hit.url);
+            boolean silent = want != null && !film.dash && r.verdict != Probe.Verdict.DEAD && r.langs.contains(want) && !Probe.voice(Net.probe(f.headers), film.url, want);
+            android.util.Log.i("resolver", from.getStringExtra("site") + " " + r + (half ? r.silent() ? ", no sound" : ", no picture" : film.audio.isEmpty() ? "" : ", sound apart") + " " + film.url);
             App.main.post(() -> {
                 tests--;
                 if (over) return;
-                if (r.verdict == Probe.Verdict.DEAD) {   // the page may try another server by itself
+                if (r.verdict == Probe.Verdict.DEAD || half) {   // the page may try another server by itself
                     sniffer.drop(hit.url);
                     if (sniffer.has()) stream(); else sniffer.fresh();
                     return;
                 }
-                if (want != null && (silent || !r.speaks(want, pressed, trusted))) { notInIt(hit, r); return; }
+                if (want != null && (silent || !r.speaks(want, pressed, trusted))) { if (film != hit) sniffer.drop(hit.url); for (String a : film.audio) sniffer.drop(a); notInIt(film, r); return; }
                 finish(f, r);
             });
         });
+    }
+
+    /** Tests a page's stream, and finds its sound when that comes apart (Probe.whole). Not on the main thread. */
+    static Probe.Whole whole(Sniffer sniffer, Sniffer.Hit hit, String ua, String page) {
+        java.util.function.Function<Sniffer.Hit, Probe.Stream> as = h -> new Probe.Stream(h.url, h.dash, Net.probe(WebActivity.streamHeaders(h, ua, page)), h);
+        return Probe.whole(as.apply(hit), hit.progressive, () -> {
+            List<Probe.Stream> out = new ArrayList<>();
+            for (Sniffer.Hit h : sniffer.others(hit.url)) out.add(as.apply(h));
+            return out;
+        }, Probe.SOUND_WAIT_MS);
     }
 
     private void finish(Found f, Probe.Result r) {

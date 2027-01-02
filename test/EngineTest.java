@@ -27,11 +27,56 @@ public class EngineTest {
         };
     }
 
-    public static void main(String[] a) {
+    static byte[] fixture(String name) throws java.io.IOException { return java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("test/fixtures", name)); }
+
+    static String whole(Map<String, Object> web, String url, String... others) {
+        Probe.Http h = http(web, 1);
+        java.util.List<Probe.Stream> more = new java.util.ArrayList<>();
+        for (String o : others) more.add(new Probe.Stream(o, false, h, o));
+        Probe.Whole w = Probe.whole(new Probe.Stream(url, false, h, url), false, () -> more, 20);
+        return w.stream.url.replace("https://c.x/", "") + w.audio.toString().replace("https://c.x/", "") + (w.test.silent() ? " silent" : w.test.soundOnly() ? " no picture" : "");
+    }
+
+    /** Picture and sound that come apart (one site's films were silent). */
+    static void sound() throws Exception {
+        byte[] both = fixture("head-av.ts"), picture = fixture("head-video.ts");
+        check("tracks", Lang.tracks(both) + " " + Lang.tracks(picture) + " " + Lang.tracks(fixture("init-av.mp4")) + " " + Lang.tracks(fixture("init-video.mp4")) + " " + Lang.tracks(new byte[]{'I', 'D', '3', 4}) + " " + Lang.tracks(new byte[500]), "3 1 3 1 2 0");
+        String list = "#EXTM3U\n#EXTINF:4,\n%s\n#EXT-X-ENDLIST\n", master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=9\n%s\n";
+        Map<String, Object> web = new HashMap<>();
+        web.put("https://c.x/v.ts", picture);
+        web.put("https://c.x/av.ts", both);
+        web.put("https://c.x/a.aac", new byte[]{'I', 'D', '3', 4, 0, 0, 0, 0});
+        for (String s : new String[]{"v.ts", "av.ts", "a.aac"}) web.put("https://c.x/" + s.replaceAll("\\..*", ".m3u8"), String.format(list, s));
+        web.put("https://c.x/a2.m3u8", String.format(list, "a.aac"));
+        web.put("https://c.x/vm.m3u8", String.format(master, "v.m3u8"));
+        web.put("https://c.x/i.mp4", fixture("init-video.mp4"));
+        web.put("https://c.x/1.m4s", new byte[]{1, 2, 3});
+        web.put("https://c.x/f.m3u8", "#EXTM3U\n#EXT-X-MAP:URI=\"i.mp4\"\n#EXTINF:4,\n1.m4s\n");
+        web.put("https://c.x/both.m3u8", "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"x\",URI=\"a.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=9,AUDIO=\"a\"\nv.m3u8\n");
+        check("whole film", whole(web, "https://c.x/av.m3u8", "https://c.x/a.m3u8"), "av.m3u8[]");
+        check("named in one playlist", whole(web, "https://c.x/both.m3u8", "https://c.x/a.m3u8"), "both.m3u8[]");
+        check("sound beside it, in two languages", whole(web, "https://c.x/v.m3u8", "https://c.x/v.m3u8", "https://c.x/a.m3u8", "https://c.x/a2.m3u8"), "v.m3u8[a.m3u8, a2.m3u8]");
+        check("main playlist of a silent picture", whole(web, "https://c.x/vm.m3u8", "https://c.x/v.m3u8", "https://c.x/a.m3u8"), "vm.m3u8[a.m3u8]");
+        check("MP4 pieces", whole(web, "https://c.x/f.m3u8", "https://c.x/a.m3u8"), "f.m3u8[a.m3u8]");
+        check("the playlist with both wins", whole(web, "https://c.x/v.m3u8", "https://c.x/both.m3u8", "https://c.x/a.m3u8"), "both.m3u8[]");
+        check("the sound was asked for first", whole(web, "https://c.x/a.m3u8", "https://c.x/v.m3u8"), "v.m3u8[a.m3u8]");
+        check("no sound at all", whole(web, "https://c.x/v.m3u8", "https://c.x/gone.m3u8"), "v.m3u8[] silent");
+        check("no picture", whole(web, "https://c.x/a.m3u8"), "a.m3u8[] no picture");
+        String joined = Probe.joined("https://c.x/v.m3u8", Arrays.asList("https://c.x/a.m3u8", "https://c.x/a2.m3u8"));
+        check("joined", joined.startsWith("data:") + " " + Probe.text(joined).split("\n").length + " " + Probe.text(joined).contains("NAME=\"Audio 2\",DEFAULT=NO,AUTOSELECT=YES,URI=\"https://c.x/a2.m3u8\""), "true 5 true");
+        String inf = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=9,CODECS=\"%s\",RESOLUTION=1x1%s\nv.m3u8\n";
+        check("a claim without sound goes", Probe.honest(String.format(inf, "avc1.64001f", "")), "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=9,RESOLUTION=1x1\nv.m3u8\n");
+        for (String[] k : new String[][]{{"avc1.64001f,mp4a.40.2", ""}, {"avc1.64001f", ",AUDIO=\"a\""}, {"mp4a.40.2", ""}}) check("an honest one stays", Probe.honest(String.format(inf, k[0], k[1])), String.format(inf, k[0], k[1]));
+        check("first and only", Probe.honest("#EXT-X-STREAM-INF:CODECS=\"hvc1.1\",BANDWIDTH=9\nx"), "#EXT-X-STREAM-INF:BANDWIDTH=9\nx");
+    }
+
+    public static void main(String[] a) throws Exception {
         check("new site", Race.delay(0), 5000);
         check("quick site", Race.delay(1000), 2500);
         check("usual site", Race.delay(4000), 6000);
         check("slow site", Race.delay(60000), 8000);
+
+        sound();
 
         Recovery r = new Recovery();
         check("offline waits", r.next(Recovery.Trouble.NETWORK, false, true, true, false), "WAIT_FOR_NETWORK");
